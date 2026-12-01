@@ -1,0 +1,126 @@
+# electron-vite output
+out/
+
+# deps
+node_modules/
+
+# logs
+*.log
+npm-debug.log*
+
+# editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# os
+.DS_Store
+
+# project files (binary, generated)
+*.ctt
+
+# generated ketcher static assets (copied at build time)
+public/ketcher/
+
+# generated Pyodide distribution (copied from node_modules by scripts/copy-pyodide.mjs)
+pyodide-dist/
+# Draw.io (diagrams.net) webapp — fetched by scripts/fetch-drawio.mjs at build time
+resources/drawio-webapp/
+
+# Built installers / unpacked output (distributed via GitHub Releases, not git)
+release/
+dist/
+dist-web/
+
+# build resources: whitelist (icons + entitlements only; skip backups/generated)
+build/*
+!build/icon.icns
+!build/icon.ico
+!build/icon.png
+!build/ctt.svg
+!build/entitlements.mac.plist
+
+# Python (backend venv + caches)
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# platform app sources — separate projects, not part of this repo
+harmonyos/
+ios/
+website/
+server/
+
+# Project-local data (not source, not for publish)
+.workbuddy/
+.playwright-cli/
+
+# electron-vite temp config leftovers (real config is electron.vite.config.ts)
+electron.vite.config.*.mjs
+
+# test/build caches & ad-hoc captures
+tsconfig.tsbuildinfo
+art.yaml
+home.yaml
+
+# Binary installer extensions (safety net; release/ already ignored)
+*.dmg
+*.exe
+*.AppImage
+*.deb
+*.zip
+*.blockmap
+
+# ===== Private / sensitive — must NOT be published =====
+# 软著登记材料（含身份/申请材料）、合同模板、营销文案 —— 私密，不进公开仓库
+软著登记材料/
+软件开发合作协议书_模板.md
+小红书文案_ChemThisTry.md
+
+# Redundant pnpm files (project uses npm; package-lock.json is source of truth)
+pnpm-lock.yaml
+pnpm-workspace.yaml
+
+# Security audit / hardening docs — keep internal, do not publish弱点细节
+SECURITY_AUDIT.md
+SECURITY_HARDENING_PLAN.md
+
+# Software design spec — software-copyright material, keep local
+ChemThisTry_软件设计说明书.txt
+# ===== Internal design / proposal / planning docs — NOT for public repo =====
+ChemThisTry_*.md
+ChemThisTry_*.txt
+chemthistry-dataviewer-design.md
+chemthistry-sketcher-technical-proposal.md
+graphviewer-technical-design.md
+chemthistry-global-framework.md
+RELEASE_NOTES_DRAFT.md
+
+# HarmonyOS NEXT build/sign material (source kept out above; kept for clarity)
+harmonyos/**/rawfile/www/
+harmonyos/oh_modules/
+harmonyos/.hvigor/
+harmonyos/entry/build/
+harmonyos/entry/.preview/
+harmonyos/local.properties
+harmonyos/**/*.hap
+harmonyos/**/*.hsp
+harmonyos/**/*.har
+harmonyos/**/sign/
+harmonyos/signing/
+
+# ===== Generated / exported media (regenerable) =====
+generated-images/
+outputs/
+
+# ===== Deploy artifacts (built tarball, not source) =====
+chemthistry-web-deploy.tar.gz
+*-deploy.tar.gz
+
+# ===== Scratch / ad-hoc scripts (not project source) =====
+ssr_pos.mjs
+
+# ===== docs: 只保留 AGENT_GUIDE.md，其余全部忽略 =====
+docs/**
+!docs/AGENT_GUIDE.md

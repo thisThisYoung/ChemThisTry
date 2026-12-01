@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ChemThisTry</title>
+    <!-- Polyfill Node-ish globals that third-party libs (ketcher-react) reference
+         at module-eval time. `global` must point at the real browser `window` so
+         that `global.localStorage` / `global.FileReader` / `global.Blob` resolve
+         to the actual browser APIs. Runs before the module bundle (modules are
+         deferred), so it is in place before ketcher is lazily imported. -->
+    <script>
+      window.global = window;
+      // Minimal `process` shim for the browser/web build. Ketcher's CJS bundle
+      // reads `process.env.NODE_DEBUG` at module-eval time and uses
+      // `process.nextTick` / `process.stderr`. `process.env.*` is statically
+      // replaced by Vite (see vite.web.config.ts `define`), but `process`
+      // itself must still exist at runtime for `process.nextTick`. Provided
+      // here, before the deferred module bundle executes.
+      if (!window.process) window.process = {};
+      window.process.env = window.process.env || { NODE_ENV: 'development', NODE_DEBUG: '' };
+      if (!window.process.nextTick) {
+        window.process.nextTick = function (cb) {
+          var args = Array.prototype.slice.call(arguments, 1);
+          Promise.resolve().then(function () { cb.apply(null, args); });
+        };
+      }
+      window.process.platform = window.process.platform || 'browser';
+      window.process.browser = true;
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "ChemThisTry",
+  "short_name": "ChemThisTry",
+  "description": "All-in-one scientific drawing & plotting app — data graphs, chemical structures, 3D molecules, and publication-ready canvases.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

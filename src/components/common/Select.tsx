@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState, CSSProperties, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+
+export interface SelectOption {
+  value: string
+  label: string
+  group?: string
+}
+
+interface SelectProps {
+  value: string
+  options: SelectOption[]
+  onChange: (v: string) => void
+  minWidth?: number
+  title?: string
+  style?: CSSProperties
+  /** Optional extra class added to the outer wrapper (size constraints etc.). */
+  className?: string
+  /** Optional extra class added to the trigger button (e.g. full-width). */
+  triggerClassName?: string
+  /** Disabled state — grays out the trigger and blocks opening. */
+  disabled?: boolean
+}
+
+/**
+ * Custom dropdown used in property panels (GraphViewer, DataViewer Plot
+ * Console, etc.). Replaces the native <select> for two reasons:
+ *
+ *  1. A native <select> popup is rendered by the OS on macOS and ignores our
+ *     font-size, so the opened menu looked oversized next to the labels
+ *     (`--fs-xs` = 11px) around it.
+ *  2. The popup is portaled to <body> with fixed positioning, so it is never
+ *     clipped by the scrollable settings panel (overflow:auto). It also
+ *     tracks viewport scrolling/resizing while open.
+ */
+export function Select({ value, options, onChange, minWidth, title, style, className, triggerClassName, disabled }: SelectProps) {
+  const [open, setOpen] = useState(false)
+  const [hi, setHi] = useState(-1)
+  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 0 })
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const current = options.find((o) => o.value === value)
+
+  const place = () => {
+    const el = triggerRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    setPos({ top: r.bottom + 4, left: r.left, width: r.width })
+  }
+
+  useEffect(() => {
+    if (!open) return
+    place()
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (rootRef.current?.contains(t)) return
+      if ((t as Element)?.closest?.('.gv-select-pop')) return
+      setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+      else if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setHi((i) => (i + 1 >= options.length ? 0 : i + 1))
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setHi((i) => (i <= 0 ? options.length - 1 : i - 1))
+      } else if (e.key === 'Enter') {
+        if (hi >= 0 && hi < options.length) {
+          onChange(options[hi].value)
+          setOpen(false)
+        }
+      }
+    }
+    const onScroll = () => place()
+    const onResize = () => place()
+    document.addEventListener('mousedown', onDoc)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
+    return () => {
+      document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [open, hi, options, onChange])
+
+  const toggle = () => {
+    if (disabled) return
+    if (!open) {
+      setHi(options.findIndex((o) => o.value === value))
+      setOpen(true)
+    } else setOpen(false)
+  }
+
+  let lastGroup: string | undefined = undefined
+  const pop = (
+    <div
+      className="gv-select-pop"
+      role="listbox"
+      style={{ position: 'fixed', top: pos.top, left: pos.left, minWidth: pos.width }}
+    >
+      {options.map((o, i) => {
+        const out: ReactNode[] = []
+        if (o.group !== lastGroup) {
+          lastGroup = o.group
+          if (o.group) out.push(<div key={'g' + i} className="gv-select-group">{o.group}</div>)
+        }
+        out.push(
+          <div
+            key={o.value}
+            role="option"
+            aria-selected={o.value === value}
+            className={'gv-select-opt' + (o.value === value ? ' sel' : '') + (i === hi ? ' hi' : '')}
+            onMouseEnter={() => setHi(i)}
+            onMouseDown={(e) => {
+              e.preventDefault()
+              onChange(o.value)
+              setOpen(false)
+            }}
+          >
+            {o.label}
+          </div>
+        )
+        return out
+      })}
+    </div>
+  )
+
+  return (
+    <div className={className ? `gv-select ${className}` : 'gv-select'} ref={rootRef} style={{ ...(minWidth ? { minWidth } : {}), ...style }}>
+      <button
+        type="button"
+        ref={triggerRef}
+        className={`gv-select-trigger${disabled ? ' disabled' : ''}${triggerClassName ? ' ' + triggerClassName : ''}`}
+        title={title}
+        onClick={toggle}
+        disabled={disabled}
+      >
+        <span className="gv-select-value">{current?.label ?? value}</span>
+        <span className="gv-select-caret" aria-hidden>▾</span>
+      </button>
+      {open && createPortal(pop, document.body)}
+    </div>
+  )
+}

@@ -1,0 +1,180 @@
+/* Sketcher 5-region layout.
+ *
+ * We render our own chrome (top bar / left toolbox / right panel / bottom status
+ * bar) via ViewerFrame and move the render-settings into a "Page" popover. Ketcher
+ * ships its own built-in toolbars (top, left, right, bottom) which would
+ * otherwise double up with our chrome. Hide them, scoped under `.sketcher-host`
+ * so the selector can never leak into other viewers. The selectors use
+ * Ketcher's stable `data-testid` attributes.
+ *
+ * IMPORTANT: `display:none` (not removal) is deliberate — the buttons stay in
+ * the DOM so we can proxy-click the two dialog entries that have no public API
+ * (`template-lib` lives in the bottom toolbar, `period-table` in the right
+ * one). See TOOL_ACTIONS / activateTool in Sketcher.tsx.
+ *
+ * `floating-tools` (the contextual toolbar that pops up next to a selection) is
+ * deliberately left visible: it is anchored to the selection rather than to a
+ * fixed edge, so it never collides with our five-region chrome. */
+.sketcher-host [data-testid='left-toolbar'],
+.sketcher-host [data-testid='right-toolbar'],
+.sketcher-host [data-testid='top-toolbar'],
+.sketcher-host [data-testid='bottom-toolbar'] {
+  display: none !important;
+}
+
+/* Belt-and-suspenders for the initial paint: even if the rule above is missed
+ * by a runtime, also collapse the whole region (Layout.Left/Right/Top/Bottom —
+ * the direct parent of each edge toolbar) so the space it reserves is reclaimed.
+ *
+ * IMPORTANT: collapse via ZERO SIZE + overflow:hidden, NOT `display:none`.
+ * `display:none` removes the region from the flex flow entirely, which makes
+ * Ketcher's canvas (a sibling of Layout.Left in the same flex row) mis-measure
+ * and stop receiving pointer events — the "canvas visible but clicks dead"
+ * regression. Zero-size keeps the region IN the flow so Ketcher's layout stays
+ * consistent and the canvas fills + stays interactive. `:has()` is supported by
+ * the Chromium build shipped with Electron 34 / modern WebViews. The JS in
+ * Sketcher.tsx applies the same thing inline as the primary mechanism. */
+.sketcher-host div:has(> [data-testid='left-toolbar']),
+.sketcher-host div:has(> [data-testid='right-toolbar']),
+.sketcher-host div:has(> [data-testid='top-toolbar']),
+.sketcher-host div:has(> [data-testid='bottom-toolbar']) {
+  width: 0 !important;
+  min-width: 0 !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  border: 0 !important;
+  margin: 0 !important;
+}
+
+/* Pin Ketcher's root to a definite size so the canvas fills the host
+ * INDEPENDENTLY of the (now collapsed) edge regions. Ketcher's own CSS gives
+ * `.Ketcher-root` no dimensions, so the whole grid (.Ketcher-root -> editor
+ * (.Editor-module_editor, 100%x100%) -> .App-module_app, the CSS-grid editor
+ * layout) has no definite height once the regions are zero-sized — the canvas
+ * then measures 0x0 and nothing can be drawn (the "canvas visible but clicks
+ * dead" bug). By absolutely filling the editor container (which is itself
+ * inset:0 over .sketcher-canvas), the chain gets a definite size from the host,
+ * not from the regions. Scoped under .sketcher-host so it never leaks elsewhere. */
+.sketcher-host .Ketcher-root {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Make the drawing surface fill the canvas grid cell.
+ *
+ * Ketcher's editor is a CSS grid (.App-module_app, grid-template-areas with a
+ * `canvas` cell in the middle row/column, grid-template-rows:auto 1fr auto).
+ * The grid container itself is sized correctly (height:100%;width:100% of
+ * .editor -> 908x505). BUT the inner canvas wrapper (.StructEditor-module_canvas)
+ * is declared only with `position:relative;overflow:hidden` — it has NO explicit
+ * height/width. As a block child of the grid cell it therefore collapses to its
+ * content height, and Ketcher's ResizeObserver measures that tiny box and sizes
+ * the <canvas>/<svg> drawing surface to match — a self-reinforcing 15x15
+ * collapse (the "canvas visible but nothing is drawn / clicks dead" symptom).
+ *
+ * Fix: pin the canvas grid cell (.App-module_canvas) to a definite size and let
+ * the inner wrapper (.StructEditor-module_canvas) absolutely fill it (inset:0),
+ * then force the drawing <canvas>/<svg> to 100%. We target by stable class
+ * PREFIX (the build-hash suffix varies between Ketcher builds) and scope under
+ * .sketcher-host. Absolute fill is used (not flex:1) so it is robust to any
+ * intermediate wrapper Ketcher renders between the grid cell and the canvas. */
+/* The grid container (.App-module_app) ships `container-type:size` +
+ * `height:100%`. Its height resolves through a percentage chain that passes
+ * flex wrappers (RowMain/Column/Row$1) which have NO definite height, so the
+ * grid collapses to 0x0 and the canvas inside measures 0 (the 15x15 symptom).
+ * Pin it ABSOLUTELY to .editor (which is itself inset:0 over .sketcher-canvas
+ * and is position:relative + definite height) so it fills regardless of the
+ * indefinite flex chain above it. This is the same proven pattern used for
+ * .Ketcher-root. */
+.sketcher-host [class*='App-module_app'] {
+  position: absolute !important;
+  inset: 0 !important;
+  /* Pure inset stretch — NO width/height:100%. Ketcher's grid ships
+   * `height:100%`; combined with absolute positioning that forms a circular
+   * size dependency, Chromium collapses the box to 0x0 even though the parent
+   * (.Ketcher-root) is definite. Stretching via `inset:0` (auto width/height)
+   * sidesteps percentage resolution entirely. cleanupKetcherLayout also pins
+   * concrete px as a final safeguard (see JS net below). */
+  container-type: normal !important;
+  /* Ketcher's grid reserves `minmax(36px, max-content)` for the left/right
+   * columns (35px in the small-editor variant) so its built-in toolbars have
+   * room to live. We HIDE those toolbars and collapse the region items to 0,
+   * but the grid TRACK minimum (36px) is independent of item size and still
+   * reserves two ~36px blank columns flanking the canvas (1fr) cell — drawing
+   * in those side columns does nothing. Override the track minimums to 0 so
+   * the hidden-toolbar columns collapse fully and the 1fr canvas cell fills
+   * the entire grid. Same fix applied to rows (auto → minmax(0, auto)) as
+   * defense-in-depth in case a toolbar region ever re-acquires content. */
+  grid-template-columns: minmax(0, max-content) 1fr minmax(0, max-content) !important;
+  grid-template-rows: minmax(0, auto) 1fr minmax(0, auto) !important;
+}
+
+.sketcher-host [class*='App-module_canvas'] {
+  position: relative !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+.sketcher-host [class*='StructEditor-module_canvas'] {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.sketcher-host [class*='StructEditor-module_canvas'] canvas,
+.sketcher-host [class*='StructEditor-module_canvas'] svg {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Top-bar Ketcher mirror: copy dropdown menu and the zoom-% label button.
+ * Theme tokens (--bg-*, --border-*, --text-*) are resolved per light/dark. */
+.tb-copy-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  min-width: 120px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--bg-secondary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+.tb-copy-menu button {
+  text-align: left;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.tb-copy-menu button:hover {
+  background: var(--bg-tertiary);
+}
+.tb-zoom {
+  height: 26px;
+  min-width: 48px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-tertiary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 4px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.tb-zoom:hover {
+  background: var(--bg-secondary);
+}

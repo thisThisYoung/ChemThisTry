@@ -1,0 +1,196 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -53033,11 +53033,15 @@
+         };
+       }
+     } else {
+-      const result = lowlightInstance.highlightAuto(code);
++      // Unlabeled fence: render as plain, escaped text instead of
++      // running lowlight auto-detect, which mangles single-line /
++      // non-code content (renders as a blank space). This also
++      // yields an empty language so the open fence shows a plain
++      // ``` with no spurious "text" label.
+       return {
+-        html: hastToHtml(result),
+-        language: result.data?.language || "text",
+-        detected: true
++        html: escapeHtml(code),
++        language: "",
++        detected: false
+       };
+     }
+   } catch {
+@@ -53184,19 +53188,13 @@
+       });
+     }
+     const allLines = [];
+-    allLines.push(
+-      `<span class="cm-codeblock-line cm-codeblock-fence" data-line-index="-1">${this.escapeHtml(openFence)}</span>`
+-    );
+-    originalLines.forEach((_, index) => {
++        originalLines.forEach((_, index) => {
+       const lineHtml = highlightedLines[index] || " ";
+       allLines.push(
+         `<span class="cm-codeblock-line" data-line-index="${index}">${lineHtml}</span>`
+       );
+     });
+-    allLines.push(
+-      `<span class="cm-codeblock-line cm-codeblock-fence" data-line-index="-2">\`\`\`</span>`
+-    );
+-    codeEl.innerHTML = allLines.join("");
++        codeEl.innerHTML = allLines.join("");
+     pre.appendChild(codeEl);
+     container.appendChild(pre);
+     return container;
+@@ -54215,13 +54213,19 @@
+     display: "block",
+     position: "relative",
+     overflow: "hidden",
+-    backgroundColor: "hsl(var(--muted, 220 14% 96%))"
++    background: "#f6f7f9",
++    border: "1px solid #e6e8eb",
++    borderRadius: "6px",
++    padding: "12px 14px",
++    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
++    fontSize: "13px",
++    lineHeight: "1.6"
+   },
+   ".cm-codeblock-widget pre": {
+     margin: "0",
+     padding: "0",
+-    overflow: "auto",
+-    fontFamily: "'JetBrains Mono', 'Fira Code', monospace"
++    overflowX: "auto",
++    fontFamily: "inherit"
+   },
+   ".cm-codeblock-widget code": {
+     fontFamily: "inherit",
+@@ -54230,18 +54234,23 @@
+     display: "block"
+   },
+   ".cm-codeblock-line": {
+-    display: "block",
+-    padding: "0 16px",
+-    fontSize: "16px",
+-    lineHeight: "1.75",
+-    minHeight: "28px"
++    display: "block"
+   },
++  // Page-mode code blocks (tiptap StarterKit `CodeBlock`) render plain,
++  // monochrome text in the grey box — NO syntax highlighting. To keep the
++  // source view visually identical to the page view, neutralize the library's
++  // `.hljs-*` GitHub colours so labelled fences also render plain here.
++  ".cm-codeblock-widget span[class^='hljs-']": {
++    color: "inherit",
++    fontWeight: "inherit",
++    fontStyle: "inherit"
++  },
+   ".cm-codeblock-fence": {
+     color: "hsl(var(--muted-foreground, 220 9% 46%) / 0.5)"
+   },
+   ".cm-codeblock-copy": {
+     position: "absolute",
+-    top: "8px",
++    top: "4px",
+     right: "8px",
+     padding: "4px 8px",
+     border: "none",
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -53031,11 +53031,15 @@
+         };
+       }
+     } else {
+-      const result = lowlightInstance.highlightAuto(code);
++      // Unlabeled fence: render as plain, escaped text instead of
++      // running lowlight auto-detect, which mangles single-line /
++      // non-code content (renders as a blank space). This also
++      // yields an empty language so the open fence shows a plain
++      // ``` with no spurious "text" label.
+       return {
+-        html: hastToHtml(result),
+-        language: result.data?.language || "text",
+-        detected: true
++        html: escapeHtml(code),
++        language: "",
++        detected: false
+       };
+     }
+   } catch {
+@@ -53182,19 +53186,13 @@
+       });
+     }
+     const allLines = [];
+-    allLines.push(
+-      `<span class="cm-codeblock-line cm-codeblock-fence" data-line-index="-1">${this.escapeHtml(openFence)}</span>`
+-    );
+-    originalLines.forEach((_, index) => {
++        originalLines.forEach((_, index) => {
+       const lineHtml = highlightedLines[index] || " ";
+       allLines.push(
+         `<span class="cm-codeblock-line" data-line-index="${index}">${lineHtml}</span>`
+       );
+     });
+-    allLines.push(
+-      `<span class="cm-codeblock-line cm-codeblock-fence" data-line-index="-2">\`\`\`</span>`
+-    );
+-    codeEl.innerHTML = allLines.join("");
++        codeEl.innerHTML = allLines.join("");
+     pre.appendChild(codeEl);
+     container.appendChild(pre);
+     return container;
+@@ -54213,13 +54211,19 @@
+     display: "block",
+     position: "relative",
+     overflow: "hidden",
+-    backgroundColor: "hsl(var(--muted, 220 14% 96%))"
++    background: "#f6f7f9",
++    border: "1px solid #e6e8eb",
++    borderRadius: "6px",
++    padding: "12px 14px",
++    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
++    fontSize: "13px",
++    lineHeight: "1.6"
+   },
+   ".cm-codeblock-widget pre": {
+     margin: "0",
+     padding: "0",
+-    overflow: "auto",
+-    fontFamily: "'JetBrains Mono', 'Fira Code', monospace"
++    overflowX: "auto",
++    fontFamily: "inherit"
+   },
+   ".cm-codeblock-widget code": {
+     fontFamily: "inherit",
+@@ -54228,18 +54232,23 @@
+     display: "block"
+   },
+   ".cm-codeblock-line": {
+-    display: "block",
+-    padding: "0 16px",
+-    fontSize: "16px",
+-    lineHeight: "1.75",
+-    minHeight: "28px"
++    display: "block"
+   },
++  // Page-mode code blocks (tiptap StarterKit `CodeBlock`) render plain,
++  // monochrome text in the grey box — NO syntax highlighting. To keep the
++  // source view visually identical to the page view, neutralize the library's
++  // `.hljs-*` GitHub colours so labelled fences also render plain here.
++  ".cm-codeblock-widget span[class^='hljs-']": {
++    color: "inherit",
++    fontWeight: "inherit",
++    fontStyle: "inherit"
++  },
+   ".cm-codeblock-fence": {
+     color: "hsl(var(--muted-foreground, 220 9% 46%) / 0.5)"
+   },
+   ".cm-codeblock-copy": {
+     position: "absolute",
+-    top: "8px",
++    top: "4px",
+     right: "8px",
+     padding: "4px 8px",
+     border: "none",

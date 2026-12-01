@@ -1,0 +1,816 @@
+diff --git a/dist/cjs/index.js b/dist/cjs/index.js
+index 9b79a9c35450822c68313880dadaafb3d72f7fae..23f019b55a08fba2d863be2b361f92df665b242e 100644
+--- a/dist/cjs/index.js
++++ b/dist/cjs/index.js
+@@ -19646,7 +19646,40 @@ var createCopyOfSelected = function createCopyOfSelected(editor, point) {
+   struct.setImplicitHydrogen();
+   struct.setStereoLabelsToAtoms();
+   struct.markFragments();
+-  var _fromPaste = ketcherCore.fromPaste(restruct, struct, point),
++  // CTT: fromPaste() places getStructCenter(struct) at `point`. Passing the
++  // mouse position anchors the copy on the cursor's click, so Shift axis-lock
++  // aligns it with the click instead of with the original selection. Anchor on
++  // the selection's own centre (same definition as ketcher-core's
++  // getStructCenter for plain atom structures) so the copy starts exactly on
++  // top of the original and the drag delta then moves it -- matching the
++  // Canvas "original stays, clone drags" semantics.
++  var cttPasteCenter = point;
++  try {
++    var cttContractedSGroup = false;
++    if (struct.sgroups.size === 1) {
++      var cttSgIt = struct.sgroups.keys().next();
++      if (!cttSgIt.done) {
++        var cttSg = struct.sgroups.get(cttSgIt.value);
++        cttContractedSGroup = !!(cttSg && cttSg.isContracted && cttSg.isContracted());
++      }
++    }
++    if (!cttContractedSGroup && struct.atoms.size > 0) {
++      var cttXmin = 1e50,
++        cttYmin = 1e50,
++        cttXmax = -1e50,
++        cttYmax = -1e50;
++      struct.atoms.forEach(function (cttAtom) {
++        cttXmin = Math.min(cttXmin, cttAtom.pp.x);
++        cttYmin = Math.min(cttYmin, cttAtom.pp.y);
++        cttXmax = Math.max(cttXmax, cttAtom.pp.x);
++        cttYmax = Math.max(cttYmax, cttAtom.pp.y);
++      });
++      cttPasteCenter = new ketcherCore.Vec2((cttXmin + cttXmax) / 2, (cttYmin + cttYmax) / 2);
++    }
++  } catch (cttErr) {
++    cttPasteCenter = point;
++  }
++  var _fromPaste = ketcherCore.fromPaste(restruct, struct, cttPasteCenter),
+     _fromPaste2 = _slicedToArray__default["default"](_fromPaste, 3),
+     action = _fromPaste2[0],
+     items = _fromPaste2[2];
+@@ -19673,6 +19706,206 @@ var Direction;
+ })(Direction || (Direction = {}));
+ var _mode = new WeakMap();
+ var _lassoHelper = new WeakMap();
++// CTT live-modifier drag helpers (ChemThisTry #1262).
++// Ketcher's SelectTool decides "copy" once at mousedown. We instead reconcile
++// the desired mode (MOVE / COPY / ALIGN_MOVE / ALIGN_COPY) on every mousemove
++// and on every modifier-key transition while the mouse is held down.
++function cttCloneSelection(sel) {
++  if (!sel) return null;
++  var out = {};
++  Object.keys(sel).forEach(function (cttKey) {
++    var cttVal = sel[cttKey];
++    out[cttKey] = Array.isArray(cttVal) ? cttVal.slice() : cttVal;
++  });
++  return out;
++}
++function cttWantCopy(tool) {
++  return !tool.cttEscLocked && !!(tool.cttMods && tool.cttMods.ctrl);
++}
++function cttWantAlign(tool) {
++  return !tool.cttEscLocked && !!(tool.cttMods && tool.cttMods.shift);
++}
++function cttSyncDragMode(tool, editor, dragCtx, point) {
++  var cttWant = cttWantCopy(tool);
++  if (cttWant === !!tool.cttCopyActive) return false;
++  var cttRestruct = editor.render.ctab;
++  // Ketcher action factories apply the forward operation and return its
++  // INVERSE, so perform() on dragCtx.action undoes the in-flight displacement.
++  // The caller replays the same delta afterwards: no snap-back on mode change.
++  if (dragCtx.action) {
++    dragCtx.action.perform(cttRestruct);
++    dragCtx.action = null;
++  }
++  editor.selection(null);
++  if (cttWant) {
++    editor.selection(cttCloneSelection(tool.cttOriginalSelection));
++    try {
++      // createCopyOfSelected() applies fromPaste() and selects the new items.
++      var cttCopy = createCopyOfSelected(editor, point);
++      dragCtx.copyAction = cttCopy.action;
++      // createCopyOfSelected() only returns the new ids; the CALLER owns
++      // selecting them. Without this, fromMultipleMove() moves the ORIGINAL
++      // structure and the duplicate stays parked at the drag origin.
++      editor.selection(cttCopy.items);
++      tool.cttCopyActive = true;
++    } catch (cttErr) {
++      dragCtx.copyAction = null;
++      tool.cttCopyActive = false;
++      tool.cttEscLocked = true;
++      if (typeof console !== 'undefined' && console.warn) console.warn('CTT copy failed', cttErr);
++    }
++  } else {
++    if (dragCtx.copyAction) {
++      // Inverted fromPaste action -> removes the duplicate atoms/bonds/fragments.
++      dragCtx.copyAction.perform(cttRestruct);
++      dragCtx.copyAction = null;
++    }
++    editor.selection(cttCloneSelection(tool.cttOriginalSelection));
++    tool.cttCopyActive = false;
++  }
++  editor.hover(null);
++  editor.update(true);
++  return true;
++}
++// CTT: Escape cancels the drag (ChemThisTry #1265). The hover plates can
++// become detached from tool.ci, so editor.hover(null) alone is not enough --
++// sweep every ReObject collection, same as the mouseup cleanup does.
++function cttSweepHoverPlates(editor) {
++  var cttRender = editor.render;
++  var cttRestruct = cttRender.ctab;
++  ['atoms', 'bonds', 'sgroups', 'sgroupData', 'functionalGroups', 'texts', 'simpleObjects', 'images', 'rxnArrows', 'rxnPluses', 'multitailArrows', 'frags', 'rgroups'].forEach(function (cttMap) {
++    var cttColl = cttRestruct[cttMap];
++    if (!cttColl || typeof cttColl.forEach !== 'function') return;
++    cttColl.forEach(function (cttItem) {
++      if (cttItem && typeof cttItem.setHover === 'function' && (cttItem.hover || cttItem.hovering)) {
++        try {
++          cttItem.setHover(false, cttRender, false);
++        } catch (cttErr) {}
++        try {
++          if (cttItem.hovering && typeof cttItem.hovering.remove === 'function') cttItem.hovering.remove();
++        } catch (cttErr2) {}
++      }
++    });
++  });
++  if (cttRender.combinedHover && cttRender.combinedHover.paths) {
++    cttRender.combinedHover.paths.forEach(function (cttPath) {
++      try {
++        cttPath.remove();
++      } catch (cttErr3) {}
++    });
++    cttRender.combinedHover = null;
++  }
++}
++function cttCancelDrag(tool) {
++  if (tool.cttDragCancelled) return;
++  var cttEditor = tool.editor;
++  var cttRestruct = cttEditor.render.ctab;
++  var cttDrag = tool.dragCtx;
++  if (cttDrag && cttDrag.stopTapping) cttDrag.stopTapping();
++  // Action factories return the INVERSE operation: perform() undoes the
++  // in-flight displacement / removes the duplicate. Undo the move FIRST --
++  // it references the currently selected (possibly duplicated) ids, so
++  // deleting the duplicate beforehand would act on already-removed atoms.
++  if (cttDrag && cttDrag.action) {
++    cttDrag.action.perform(cttRestruct);
++    cttDrag.action = null;
++  }
++  if (cttDrag && cttDrag.copyAction) {
++    cttDrag.copyAction.perform(cttRestruct);
++    cttDrag.copyAction = null;
++  }
++  cttEditor.selection(null);
++  cttEditor.hover(null);
++  cttSweepHoverPlates(cttEditor);
++  // editor.update(true) is a redraw only -- no action reaches historyStack.
++  cttEditor.update(true);
++  cttDetachKeyListeners(tool);
++  tool.cttDragCancelled = true;
++  tool.cttCopyActive = false;
++  tool.cttOriginalSelection = null;
++  tool.dragCtx = null;
++  cttEditor.event.message.dispatch({ info: false });
++  cttEditor.rotateController.rerender();
++}
++function cttRefreshFromLastMouse(tool) {
++  if (!tool.isMouseDown || !tool.dragCtx) return;
++  var cttPrev = tool.previousMouseMoveEvent;
++  if (!cttPrev) return;
++  var cttM = tool.cttMods || { ctrl: false, shift: false };
++  // Replaying a synthetic mousemove re-evaluates the state machine at the last
++  // cursor position, so releasing a modifier with a stationary mouse still
++  // cancels copy / alignment immediately.
++  var cttFake = {
++    clientX: cttPrev.clientX,
++    clientY: cttPrev.clientY,
++    pageX: cttPrev.pageX,
++    pageY: cttPrev.pageY,
++    screenX: cttPrev.screenX,
++    screenY: cttPrev.screenY,
++    ctrlKey: !!cttM.ctrl,
++    metaKey: !!cttM.ctrl,
++    shiftKey: !!cttM.shift,
++    altKey: !!cttPrev.altKey,
++    button: 0,
++    buttons: 1,
++    type: 'mousemove',
++    target: cttPrev.target,
++    preventDefault: function () {},
++    stopPropagation: function () {}
++  };
++  try {
++    tool.mousemove(cttFake);
++  } catch (cttErr) {
++    // A synthetic replay must never break the real drag.
++  } finally {
++    // Keep the real event for the rAF edge-scroll loop.
++    tool.previousMouseMoveEvent = cttPrev;
++  }
++}
++function cttAttachKeyListeners(tool) {
++  cttDetachKeyListeners(tool);
++  var cttHandler = function cttHandler(event) {
++    if (!tool.isMouseDown || !tool.dragCtx) return;
++    var cttKey = event.key || '';
++    if (cttKey === 'Escape' || cttKey === 'Esc' || event.keyCode === 27) {
++      // Escape CANCELS the entire drag: roll the structure back to its
++      // mousedown position, drop any duplicate, and make the pending mouseup
++      // a no-op. It must not reach ketcher's global hotkey handler, which
++      // would switch tools and tear the drag down with its own cleanup.
++      if (event.preventDefault) event.preventDefault();
++      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
++      else if (event.stopPropagation) event.stopPropagation();
++      cttCancelDrag(tool);
++      return;
++    } else {
++      var cttDown = event.type === 'keydown';
++      if (cttKey === 'Control' || cttKey === 'Meta') {
++        tool.cttMods.ctrl = cttDown ? true : !!(event.ctrlKey || event.metaKey);
++      } else if (cttKey === 'Shift') {
++        tool.cttMods.shift = cttDown;
++      } else {
++        tool.cttMods.ctrl = !!(event.ctrlKey || event.metaKey);
++        tool.cttMods.shift = !!event.shiftKey;
++      }
++    }
++    cttRefreshFromLastMouse(tool);
++  };
++  tool.cttKeyHandler = cttHandler;
++  if (typeof document !== 'undefined') {
++    document.addEventListener('keydown', cttHandler, true);
++    document.addEventListener('keyup', cttHandler, true);
++  }
++}
++function cttDetachKeyListeners(tool) {
++  var cttHandler = tool.cttKeyHandler;
++  if (!cttHandler) return;
++  tool.cttKeyHandler = null;
++  if (typeof document !== 'undefined') {
++    document.removeEventListener('keydown', cttHandler, true);
++    document.removeEventListener('keyup', cttHandler, true);
++  }
++}
++
+ var SelectTool = function () {
+   function SelectTool(editor, mode) {
+     _classCallCheck__default["default"](this, SelectTool);
+@@ -19689,6 +19922,12 @@ var SelectTool = function () {
+     _defineProperty__default["default"](this, "isReadyForCopy", false);
+     _defineProperty__default["default"](this, "isCopied", false);
+     _defineProperty__default["default"](this, "isMoving", false);
++    this.cttMods = { ctrl: false, shift: false };
++    this.cttEscLocked = false;
++    this.cttDragCancelled = false;
++    this.cttCopyActive = false;
++    this.cttOriginalSelection = null;
++    this.cttKeyHandler = null;
+     this.editor = editor;
+     this.multitailArrowMoveTool = new MultitailArrowMoveTool(editor);
+     this.reactionArrowMoveTool = new ReactionArrowMoveTool(editor);
+@@ -19696,6 +19935,11 @@ var SelectTool = function () {
+     _classPrivateFieldSet__default["default"](this, _lassoHelper, new LassoHelper(_classPrivateFieldGet__default["default"](this, _mode) === 'lasso' ? 0 : 1, editor, _classPrivateFieldGet__default["default"](this, _mode) === 'fragment'));
+   }
+   _createClass__default["default"](SelectTool, [{
++    key: "cancel",
++    value: function cancel() {
++      cttDetachKeyListeners(this);
++    }
++  }, {
+     key: "isSelectionRunning",
+     value: function isSelectionRunning() {
+       return _classPrivateFieldGet__default["default"](this, _lassoHelper).running();
+@@ -19768,33 +20012,42 @@ var SelectTool = function () {
+         this.editor.selection(null);
+         this.editor.selection(isSelected(selection, ci) ? selection : sel);
+       }
++      // CTT: snapshot the selection BEFORE the rAF edge-scroll loop can
++      // replay a mousemove, and start listening for modifier / Escape changes.
++      this.cttOriginalSelection = cttCloneSelection(this.editor.selection());
++      this.cttEscLocked = false;
++      this.cttDragCancelled = false;
++      this.cttCopyActive = false;
++      this.cttMods = {
++        ctrl: !!(event.ctrlKey || event.metaKey),
++        shift: !!event.shiftKey
++      };
++      cttAttachKeyListeners(this);
+       this.handleMoveCloseToEdgeOfCanvas();
+       this.isReadyForCopy = false;
+       this.isCopied = false;
+-      if (ketcherCore.isControlKey(event) && this.dragCtx) {
+-        this.isReadyForCopy = true;
+-      }
+     }
+   }, {
+     key: "mousemove",
+     value: function mousemove(event) {
++      // CTT: Escape cancelled this drag. Ignore every remaining mousemove
++      // until mouseup so neither displacement nor hover can leak back in.
++      if (this.cttDragCancelled) return true;
++      // CTT: a real mousemove carries fresh modifier bits. The rAF replay in
++      // handleMoveCloseToEdgeOfCanvas re-uses the SAME event object, so it must
++      // not overwrite the keyboard state with stale modifiers.
++      if (event !== this.previousMouseMoveEvent) {
++        this.cttMods = {
++          ctrl: !!(event.ctrlKey || event.metaKey),
++          shift: !!event.shiftKey
++        };
++      }
+       this.previousMouseMoveEvent = event;
+       var editor = this.editor;
+       var rnd = editor.render;
+       var restruct = editor.render.ctab;
+       var dragCtx = this.dragCtx;
+-      if (this.isReadyForCopy && !this.isCopied) {
+-        var point = ketcherCore.CoordinateTransformation.pageToModel(event, rnd);
+-        var _createCopyOfSelected = createCopyOfSelected(editor, point),
+-          action = _createCopyOfSelected.action,
+-          items = _createCopyOfSelected.items;
+-        editor.selection(items);
+-        if (dragCtx) {
+-          dragCtx.copyAction = action;
+-        }
+-        this.isCopied = true;
+-        return;
+-      }
++      // CTT: copy is now reconciled live by cttSyncDragMode() below.
+       if (dragCtx !== null && dragCtx !== void 0 && dragCtx.stopTapping) dragCtx.stopTapping();
+       if (isArrowDragContext(dragCtx)) {
+         if (dragCtx.action) {
+@@ -19841,11 +20094,23 @@ var SelectTool = function () {
+         if (selectionDragCtx.item.map === 'functionalGroups' && !selectionDragCtx.action) {
+           editor.event.showInfo.dispatch(null);
+         }
++        // CTT: reconcile COPY before computing the delta. Switching mode
++        // undoes the in-flight move, adds/removes the duplicate and restores
++        // the right selection; the delta below then replays continuously.
++        cttSyncDragMode(this, editor, selectionDragCtx, ketcherCore.CoordinateTransformation.pageToModel(event, editor.render));
+         if (selectionDragCtx.action) {
+           selectionDragCtx.action.perform(restruct);
+         }
+         var expSel = editor.explicitSelected();
+-        selectionDragCtx.action = ketcherCore.fromMultipleMove(restruct, expSel, ketcherCore.CoordinateTransformation.pageToModel(event, editor.render).sub(selectionDragCtx.xy0));
++        var moveDelta = ketcherCore.CoordinateTransformation.pageToModel(event, editor.render).sub(selectionDragCtx.xy0);
++        if (cttWantAlign(this)) {
++          if (Math.abs(moveDelta.x) >= Math.abs(moveDelta.y)) {
++            moveDelta.y = 0;
++          } else {
++            moveDelta.x = 0;
++          }
++        }
++        selectionDragCtx.action = ketcherCore.fromMultipleMove(restruct, expSel, moveDelta);
+         var visibleSelectedItems = filterNotInContractedSGroup(expSel, this.editor.struct());
+         selectionDragCtx.mergeItems = ketcherCore.getItemsToFuse(editor, visibleSelectedItems);
+         editor.hover(ketcherCore.getHoverToFuse(selectionDragCtx.mergeItems));
+@@ -19868,8 +20133,26 @@ var SelectTool = function () {
+       if (!this.isMouseDown) {
+         return;
+       }
++      // CTT: Escape already rolled the drag back. Skipping dropAndMerge here
++      // is exactly what keeps a cancelled move out of the undo history.
++      if (this.cttDragCancelled) {
++        this.isMouseDown = false;
++        cttDetachKeyListeners(this);
++        this.cttDragCancelled = false;
++        this.cttEscLocked = false;
++        this.cttCopyActive = false;
++        this.cttOriginalSelection = null;
++        this.dragCtx = null;
++        this.editor.event.message.dispatch({ info: false });
++        this.editor.rotateController.rerender();
++        return;
++      }
+       this.isMouseDown = false;
+       this.isReadyForCopy = false;
++      cttDetachKeyListeners(this);
++      this.cttEscLocked = false;
++      this.cttCopyActive = false;
++      this.cttOriginalSelection = null;
+       var editor = this.editor;
+       var selected = editor.selection();
+       var struct = editor.render.ctab;
+@@ -19899,6 +20182,10 @@ var SelectTool = function () {
+         if (!isMergingToMacroMolecule(this.editor, dragCtx)) {
+           dropAndMerge(editor, dragCtx.mergeItems, dragCtx.action, dragCtx.copyAction);
+         }
++        if (dragCtx.action || dragCtx.copyAction) {
++          editor.selection(null);
++          cttSweepHoverPlates(editor);
++        }
+       } else {
+         onSelectionEnd(event, this.editor, _classPrivateFieldGet__default["default"](this, _lassoHelper));
+       }
+@@ -20020,6 +20307,8 @@ var SelectTool = function () {
+   }, {
+     key: "mouseleave",
+     value: function mouseleave() {
++      cttDetachKeyListeners(this);
++      if (this.cttDragCancelled) return;
+       var _this$dragCtx, _this$dragCtx2;
+       if ((_this$dragCtx = this.dragCtx) !== null && _this$dragCtx !== void 0 && _this$dragCtx.stopTapping) this.dragCtx.stopTapping();
+       if ((_this$dragCtx2 = this.dragCtx) !== null && _this$dragCtx2 !== void 0 && _this$dragCtx2.action) {
+diff --git a/dist/index.js b/dist/index.js
+index 0a4e349029be19e58a370ecf71a1bee02c329bb3..42dcfadef4dc4769c03de59c7290511114ea7c48 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -19584,7 +19584,40 @@ var createCopyOfSelected = function createCopyOfSelected(editor, point) {
+   struct.setImplicitHydrogen();
+   struct.setStereoLabelsToAtoms();
+   struct.markFragments();
+-  var _fromPaste = fromPaste(restruct, struct, point),
++  // CTT: fromPaste() places getStructCenter(struct) at `point`. Passing the
++  // mouse position anchors the copy on the cursor's click, so Shift axis-lock
++  // aligns it with the click instead of with the original selection. Anchor on
++  // the selection's own centre (same definition as ketcher-core's
++  // getStructCenter for plain atom structures) so the copy starts exactly on
++  // top of the original and the drag delta then moves it -- matching the
++  // Canvas "original stays, clone drags" semantics.
++  var cttPasteCenter = point;
++  try {
++    var cttContractedSGroup = false;
++    if (struct.sgroups.size === 1) {
++      var cttSgIt = struct.sgroups.keys().next();
++      if (!cttSgIt.done) {
++        var cttSg = struct.sgroups.get(cttSgIt.value);
++        cttContractedSGroup = !!(cttSg && cttSg.isContracted && cttSg.isContracted());
++      }
++    }
++    if (!cttContractedSGroup && struct.atoms.size > 0) {
++      var cttXmin = 1e50,
++        cttYmin = 1e50,
++        cttXmax = -1e50,
++        cttYmax = -1e50;
++      struct.atoms.forEach(function (cttAtom) {
++        cttXmin = Math.min(cttXmin, cttAtom.pp.x);
++        cttYmin = Math.min(cttYmin, cttAtom.pp.y);
++        cttXmax = Math.max(cttXmax, cttAtom.pp.x);
++        cttYmax = Math.max(cttYmax, cttAtom.pp.y);
++      });
++      cttPasteCenter = new Vec2((cttXmin + cttXmax) / 2, (cttYmin + cttYmax) / 2);
++    }
++  } catch (cttErr) {
++    cttPasteCenter = point;
++  }
++  var _fromPaste = fromPaste(restruct, struct, cttPasteCenter),
+     _fromPaste2 = _slicedToArray$1(_fromPaste, 3),
+     action = _fromPaste2[0],
+     items = _fromPaste2[2];
+@@ -19611,6 +19644,206 @@ var Direction;
+ })(Direction || (Direction = {}));
+ var _mode = new WeakMap();
+ var _lassoHelper = new WeakMap();
++// CTT live-modifier drag helpers (ChemThisTry #1262).
++// Ketcher's SelectTool decides "copy" once at mousedown. We instead reconcile
++// the desired mode (MOVE / COPY / ALIGN_MOVE / ALIGN_COPY) on every mousemove
++// and on every modifier-key transition while the mouse is held down.
++function cttCloneSelection(sel) {
++  if (!sel) return null;
++  var out = {};
++  Object.keys(sel).forEach(function (cttKey) {
++    var cttVal = sel[cttKey];
++    out[cttKey] = Array.isArray(cttVal) ? cttVal.slice() : cttVal;
++  });
++  return out;
++}
++function cttWantCopy(tool) {
++  return !tool.cttEscLocked && !!(tool.cttMods && tool.cttMods.ctrl);
++}
++function cttWantAlign(tool) {
++  return !tool.cttEscLocked && !!(tool.cttMods && tool.cttMods.shift);
++}
++function cttSyncDragMode(tool, editor, dragCtx, point) {
++  var cttWant = cttWantCopy(tool);
++  if (cttWant === !!tool.cttCopyActive) return false;
++  var cttRestruct = editor.render.ctab;
++  // Ketcher action factories apply the forward operation and return its
++  // INVERSE, so perform() on dragCtx.action undoes the in-flight displacement.
++  // The caller replays the same delta afterwards: no snap-back on mode change.
++  if (dragCtx.action) {
++    dragCtx.action.perform(cttRestruct);
++    dragCtx.action = null;
++  }
++  editor.selection(null);
++  if (cttWant) {
++    editor.selection(cttCloneSelection(tool.cttOriginalSelection));
++    try {
++      // createCopyOfSelected() applies fromPaste() and selects the new items.
++      var cttCopy = createCopyOfSelected(editor, point);
++      dragCtx.copyAction = cttCopy.action;
++      // createCopyOfSelected() only returns the new ids; the CALLER owns
++      // selecting them. Without this, fromMultipleMove() moves the ORIGINAL
++      // structure and the duplicate stays parked at the drag origin.
++      editor.selection(cttCopy.items);
++      tool.cttCopyActive = true;
++    } catch (cttErr) {
++      dragCtx.copyAction = null;
++      tool.cttCopyActive = false;
++      tool.cttEscLocked = true;
++      if (typeof console !== 'undefined' && console.warn) console.warn('CTT copy failed', cttErr);
++    }
++  } else {
++    if (dragCtx.copyAction) {
++      // Inverted fromPaste action -> removes the duplicate atoms/bonds/fragments.
++      dragCtx.copyAction.perform(cttRestruct);
++      dragCtx.copyAction = null;
++    }
++    editor.selection(cttCloneSelection(tool.cttOriginalSelection));
++    tool.cttCopyActive = false;
++  }
++  editor.hover(null);
++  editor.update(true);
++  return true;
++}
++// CTT: Escape cancels the drag (ChemThisTry #1265). The hover plates can
++// become detached from tool.ci, so editor.hover(null) alone is not enough --
++// sweep every ReObject collection, same as the mouseup cleanup does.
++function cttSweepHoverPlates(editor) {
++  var cttRender = editor.render;
++  var cttRestruct = cttRender.ctab;
++  ['atoms', 'bonds', 'sgroups', 'sgroupData', 'functionalGroups', 'texts', 'simpleObjects', 'images', 'rxnArrows', 'rxnPluses', 'multitailArrows', 'frags', 'rgroups'].forEach(function (cttMap) {
++    var cttColl = cttRestruct[cttMap];
++    if (!cttColl || typeof cttColl.forEach !== 'function') return;
++    cttColl.forEach(function (cttItem) {
++      if (cttItem && typeof cttItem.setHover === 'function' && (cttItem.hover || cttItem.hovering)) {
++        try {
++          cttItem.setHover(false, cttRender, false);
++        } catch (cttErr) {}
++        try {
++          if (cttItem.hovering && typeof cttItem.hovering.remove === 'function') cttItem.hovering.remove();
++        } catch (cttErr2) {}
++      }
++    });
++  });
++  if (cttRender.combinedHover && cttRender.combinedHover.paths) {
++    cttRender.combinedHover.paths.forEach(function (cttPath) {
++      try {
++        cttPath.remove();
++      } catch (cttErr3) {}
++    });
++    cttRender.combinedHover = null;
++  }
++}
++function cttCancelDrag(tool) {
++  if (tool.cttDragCancelled) return;
++  var cttEditor = tool.editor;
++  var cttRestruct = cttEditor.render.ctab;
++  var cttDrag = tool.dragCtx;
++  if (cttDrag && cttDrag.stopTapping) cttDrag.stopTapping();
++  // Action factories return the INVERSE operation: perform() undoes the
++  // in-flight displacement / removes the duplicate. Undo the move FIRST --
++  // it references the currently selected (possibly duplicated) ids, so
++  // deleting the duplicate beforehand would act on already-removed atoms.
++  if (cttDrag && cttDrag.action) {
++    cttDrag.action.perform(cttRestruct);
++    cttDrag.action = null;
++  }
++  if (cttDrag && cttDrag.copyAction) {
++    cttDrag.copyAction.perform(cttRestruct);
++    cttDrag.copyAction = null;
++  }
++  cttEditor.selection(null);
++  cttEditor.hover(null);
++  cttSweepHoverPlates(cttEditor);
++  // editor.update(true) is a redraw only -- no action reaches historyStack.
++  cttEditor.update(true);
++  cttDetachKeyListeners(tool);
++  tool.cttDragCancelled = true;
++  tool.cttCopyActive = false;
++  tool.cttOriginalSelection = null;
++  tool.dragCtx = null;
++  cttEditor.event.message.dispatch({ info: false });
++  cttEditor.rotateController.rerender();
++}
++function cttRefreshFromLastMouse(tool) {
++  if (!tool.isMouseDown || !tool.dragCtx) return;
++  var cttPrev = tool.previousMouseMoveEvent;
++  if (!cttPrev) return;
++  var cttM = tool.cttMods || { ctrl: false, shift: false };
++  // Replaying a synthetic mousemove re-evaluates the state machine at the last
++  // cursor position, so releasing a modifier with a stationary mouse still
++  // cancels copy / alignment immediately.
++  var cttFake = {
++    clientX: cttPrev.clientX,
++    clientY: cttPrev.clientY,
++    pageX: cttPrev.pageX,
++    pageY: cttPrev.pageY,
++    screenX: cttPrev.screenX,
++    screenY: cttPrev.screenY,
++    ctrlKey: !!cttM.ctrl,
++    metaKey: !!cttM.ctrl,
++    shiftKey: !!cttM.shift,
++    altKey: !!cttPrev.altKey,
++    button: 0,
++    buttons: 1,
++    type: 'mousemove',
++    target: cttPrev.target,
++    preventDefault: function () {},
++    stopPropagation: function () {}
++  };
++  try {
++    tool.mousemove(cttFake);
++  } catch (cttErr) {
++    // A synthetic replay must never break the real drag.
++  } finally {
++    // Keep the real event for the rAF edge-scroll loop.
++    tool.previousMouseMoveEvent = cttPrev;
++  }
++}
++function cttAttachKeyListeners(tool) {
++  cttDetachKeyListeners(tool);
++  var cttHandler = function cttHandler(event) {
++    if (!tool.isMouseDown || !tool.dragCtx) return;
++    var cttKey = event.key || '';
++    if (cttKey === 'Escape' || cttKey === 'Esc' || event.keyCode === 27) {
++      // Escape CANCELS the entire drag: roll the structure back to its
++      // mousedown position, drop any duplicate, and make the pending mouseup
++      // a no-op. It must not reach ketcher's global hotkey handler, which
++      // would switch tools and tear the drag down with its own cleanup.
++      if (event.preventDefault) event.preventDefault();
++      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
++      else if (event.stopPropagation) event.stopPropagation();
++      cttCancelDrag(tool);
++      return;
++    } else {
++      var cttDown = event.type === 'keydown';
++      if (cttKey === 'Control' || cttKey === 'Meta') {
++        tool.cttMods.ctrl = cttDown ? true : !!(event.ctrlKey || event.metaKey);
++      } else if (cttKey === 'Shift') {
++        tool.cttMods.shift = cttDown;
++      } else {
++        tool.cttMods.ctrl = !!(event.ctrlKey || event.metaKey);
++        tool.cttMods.shift = !!event.shiftKey;
++      }
++    }
++    cttRefreshFromLastMouse(tool);
++  };
++  tool.cttKeyHandler = cttHandler;
++  if (typeof document !== 'undefined') {
++    document.addEventListener('keydown', cttHandler, true);
++    document.addEventListener('keyup', cttHandler, true);
++  }
++}
++function cttDetachKeyListeners(tool) {
++  var cttHandler = tool.cttKeyHandler;
++  if (!cttHandler) return;
++  tool.cttKeyHandler = null;
++  if (typeof document !== 'undefined') {
++    document.removeEventListener('keydown', cttHandler, true);
++    document.removeEventListener('keyup', cttHandler, true);
++  }
++}
++
+ var SelectTool = function () {
+   function SelectTool(editor, mode) {
+     _classCallCheck$2(this, SelectTool);
+@@ -19627,6 +19860,12 @@ var SelectTool = function () {
+     _defineProperty$1(this, "isReadyForCopy", false);
+     _defineProperty$1(this, "isCopied", false);
+     _defineProperty$1(this, "isMoving", false);
++    this.cttMods = { ctrl: false, shift: false };
++    this.cttEscLocked = false;
++    this.cttDragCancelled = false;
++    this.cttCopyActive = false;
++    this.cttOriginalSelection = null;
++    this.cttKeyHandler = null;
+     this.editor = editor;
+     this.multitailArrowMoveTool = new MultitailArrowMoveTool(editor);
+     this.reactionArrowMoveTool = new ReactionArrowMoveTool(editor);
+@@ -19634,6 +19873,11 @@ var SelectTool = function () {
+     _classPrivateFieldSet(this, _lassoHelper, new LassoHelper(_classPrivateFieldGet(this, _mode) === 'lasso' ? 0 : 1, editor, _classPrivateFieldGet(this, _mode) === 'fragment'));
+   }
+   _createClass$2(SelectTool, [{
++    key: "cancel",
++    value: function cancel() {
++      cttDetachKeyListeners(this);
++    }
++  }, {
+     key: "isSelectionRunning",
+     value: function isSelectionRunning() {
+       return _classPrivateFieldGet(this, _lassoHelper).running();
+@@ -19706,33 +19950,42 @@ var SelectTool = function () {
+         this.editor.selection(null);
+         this.editor.selection(isSelected(selection, ci) ? selection : sel);
+       }
++      // CTT: snapshot the selection BEFORE the rAF edge-scroll loop can
++      // replay a mousemove, and start listening for modifier / Escape changes.
++      this.cttOriginalSelection = cttCloneSelection(this.editor.selection());
++      this.cttEscLocked = false;
++      this.cttDragCancelled = false;
++      this.cttCopyActive = false;
++      this.cttMods = {
++        ctrl: !!(event.ctrlKey || event.metaKey),
++        shift: !!event.shiftKey
++      };
++      cttAttachKeyListeners(this);
+       this.handleMoveCloseToEdgeOfCanvas();
+       this.isReadyForCopy = false;
+       this.isCopied = false;
+-      if (isControlKey(event) && this.dragCtx) {
+-        this.isReadyForCopy = true;
+-      }
+     }
+   }, {
+     key: "mousemove",
+     value: function mousemove(event) {
++      // CTT: Escape cancelled this drag. Ignore every remaining mousemove
++      // until mouseup so neither displacement nor hover can leak back in.
++      if (this.cttDragCancelled) return true;
++      // CTT: a real mousemove carries fresh modifier bits. The rAF replay in
++      // handleMoveCloseToEdgeOfCanvas re-uses the SAME event object, so it must
++      // not overwrite the keyboard state with stale modifiers.
++      if (event !== this.previousMouseMoveEvent) {
++        this.cttMods = {
++          ctrl: !!(event.ctrlKey || event.metaKey),
++          shift: !!event.shiftKey
++        };
++      }
+       this.previousMouseMoveEvent = event;
+       var editor = this.editor;
+       var rnd = editor.render;
+       var restruct = editor.render.ctab;
+       var dragCtx = this.dragCtx;
+-      if (this.isReadyForCopy && !this.isCopied) {
+-        var point = CoordinateTransformation.pageToModel(event, rnd);
+-        var _createCopyOfSelected = createCopyOfSelected(editor, point),
+-          action = _createCopyOfSelected.action,
+-          items = _createCopyOfSelected.items;
+-        editor.selection(items);
+-        if (dragCtx) {
+-          dragCtx.copyAction = action;
+-        }
+-        this.isCopied = true;
+-        return;
+-      }
++      // CTT: copy is now reconciled live by cttSyncDragMode() below.
+       if (dragCtx !== null && dragCtx !== void 0 && dragCtx.stopTapping) dragCtx.stopTapping();
+       if (isArrowDragContext(dragCtx)) {
+         if (dragCtx.action) {
+@@ -19779,11 +20032,23 @@ var SelectTool = function () {
+         if (selectionDragCtx.item.map === 'functionalGroups' && !selectionDragCtx.action) {
+           editor.event.showInfo.dispatch(null);
+         }
++        // CTT: reconcile COPY before computing the delta. Switching mode
++        // undoes the in-flight move, adds/removes the duplicate and restores
++        // the right selection; the delta below then replays continuously.
++        cttSyncDragMode(this, editor, selectionDragCtx, CoordinateTransformation.pageToModel(event, editor.render));
+         if (selectionDragCtx.action) {
+           selectionDragCtx.action.perform(restruct);
+         }
+         var expSel = editor.explicitSelected();
+-        selectionDragCtx.action = fromMultipleMove(restruct, expSel, CoordinateTransformation.pageToModel(event, editor.render).sub(selectionDragCtx.xy0));
++        var moveDelta = CoordinateTransformation.pageToModel(event, editor.render).sub(selectionDragCtx.xy0);
++        if (cttWantAlign(this)) {
++          if (Math.abs(moveDelta.x) >= Math.abs(moveDelta.y)) {
++            moveDelta.y = 0;
++          } else {
++            moveDelta.x = 0;
++          }
++        }
++        selectionDragCtx.action = fromMultipleMove(restruct, expSel, moveDelta);
+         var visibleSelectedItems = filterNotInContractedSGroup(expSel, this.editor.struct());
+         selectionDragCtx.mergeItems = getItemsToFuse(editor, visibleSelectedItems);
+         editor.hover(getHoverToFuse(selectionDragCtx.mergeItems));
+@@ -19806,8 +20071,26 @@ var SelectTool = function () {
+       if (!this.isMouseDown) {
+         return;
+       }
++      // CTT: Escape already rolled the drag back. Skipping dropAndMerge here
++      // is exactly what keeps a cancelled move out of the undo history.
++      if (this.cttDragCancelled) {
++        this.isMouseDown = false;
++        cttDetachKeyListeners(this);
++        this.cttDragCancelled = false;
++        this.cttEscLocked = false;
++        this.cttCopyActive = false;
++        this.cttOriginalSelection = null;
++        this.dragCtx = null;
++        this.editor.event.message.dispatch({ info: false });
++        this.editor.rotateController.rerender();
++        return;
++      }
+       this.isMouseDown = false;
+       this.isReadyForCopy = false;
++      cttDetachKeyListeners(this);
++      this.cttEscLocked = false;
++      this.cttCopyActive = false;
++      this.cttOriginalSelection = null;
+       var editor = this.editor;
+       var selected = editor.selection();
+       var struct = editor.render.ctab;
+@@ -19837,6 +20120,10 @@ var SelectTool = function () {
+         if (!isMergingToMacroMolecule(this.editor, dragCtx)) {
+           dropAndMerge(editor, dragCtx.mergeItems, dragCtx.action, dragCtx.copyAction);
+         }
++        if (dragCtx.action || dragCtx.copyAction) {
++          editor.selection(null);
++          cttSweepHoverPlates(editor);
++        }
+       } else {
+         onSelectionEnd(event, this.editor, _classPrivateFieldGet(this, _lassoHelper));
+       }
+@@ -19958,6 +20245,8 @@ var SelectTool = function () {
+   }, {
+     key: "mouseleave",
+     value: function mouseleave() {
++      cttDetachKeyListeners(this);
++      if (this.cttDragCancelled) return;
+       var _this$dragCtx, _this$dragCtx2;
+       if ((_this$dragCtx = this.dragCtx) !== null && _this$dragCtx !== void 0 && _this$dragCtx.stopTapping) this.dragCtx.stopTapping();
+       if ((_this$dragCtx2 = this.dragCtx) !== null && _this$dragCtx2 !== void 0 && _this$dragCtx2.action) {

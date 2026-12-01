@@ -1,0 +1,5219 @@
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
+import ViewerFrame, { ToolButton, ViewerStatusBar, ExtraInfoButton } from '../workspace/ViewerFrame'
+import { PortalFlyout } from '../workspace/PortalFlyout'
+import { useCanvasExport, moleculerLinkBus } from '../../lib/canvasExport'
+import { requestArticlerInsert } from '../../lib/articlerExport'
+import { exportRasterToPdf, insertIntoPowerPoint } from '../../lib/vectorExport'
+import { isTouchWeb, webShareOrOpen, showInAppPreview } from '../../lib/webExport'
+import { useProjectStore } from '../../store/projectStore'
+import { useConsoleStore } from '../../store/consoleStore'
+import { useResponsiveStore } from '../../store/responsiveStore'
+import { parseCif, assignAtomsToSites, computeOrbits, buildCrystal, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, type CellParams, type BuiltCrystal } from './symmetry'
+import type { MoleculeView } from '../../types'
+import { optimize3D, exportStructure } from '../../lib/rdkitUtils'
+import { exportFormatRegistry } from '../../plugins/registry'
+import {
+  MousePointer2,
+  Ruler,
+  Trash2,
+  FolderOpen,
+  RotateCcw,
+  Code,
+  Upload,
+  Eye,
+  Box,
+  Layers,
+  Square,
+  Atom,
+  Hexagon,
+  Axis3d,
+} from 'lucide-react'
+import { PeriodicTableModal, RingIcon, FragTemplate, cpk } from './fragments'
+import { AngleIcon, DihedralIcon, AddHIcon, DeleteAtomIcon } from './measureIcons'
+import { useT } from '../../i18n'
+import { ExportButton } from '../common/ExportButton'
+import { ClearableNumber } from '../common/ClearableNumber'
+import { ColorField } from '../common/ColorField'
+import { detectPointGroup } from '../../lib/pointGroup'
+import {
+  getUserPrefs,
+  PREFS_CHANGED_EVENT,
+  type MoleculerControlScheme,
+} from '../../lib/userPrefs'
+
+// Minimal inline PDB (ethane) so the viewer renders offline without network.
+// Default structure: copper (Cu) FCC unit cell in CIF format. 3Dmol natively
+// parses CIF and renders the unit cell with periodic boundary visualization.
+// Default structure: face-centred cubic copper (space group Fm-3m, No. 225).
+// Only the asymmetric unit (one Cu on the 4a site at the origin) is listed;
+// buildCrystal() in symmetry.ts applies the F-lattice centering to generate the
+// full cell content by SYMMETRY (→ 4 atoms), then adds boundary periodic images
+// for display (→ the classic 14-atom cube). All 14 collapse to a single
+// crystallographic site ("Cu"), exactly as a crystal viewer shows FCC Cu.
+const DEFAULT_MOL = `data_Cu
+_cell_length_a      3.615
+_cell_length_b      3.615
+_cell_length_c      3.615
+_cell_angle_alpha   90
+_cell_angle_beta    90
+_cell_angle_gamma   90
+_symmetry_space_group_name_H-M   'F m -3 m'
+loop_
+_atom_site_label
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Cu  0.0  0.0  0.0
+`
+const DEFAULT_MOL_FORMAT = 'cif'
+
+// Default 3D scene background — follows the theme so the Moleculer viewer isn't a
+// glaring white surface in dark mode. We read the *store* theme (not the
+// `data-theme` DOM attribute) so the value is correct even on first paint, before
+// the attribute-setting effect has run. A document that explicitly sets a custom
+// bgColor (via the colour picker) keeps that value; this only affects the default.
+function defaultSceneBg(): string {
+  return useProjectStore.getState().theme === 'dark' ? '#1a1c22' : '#ffffff'
+}
+
+// The two built-in "auto" backgrounds. A saved doc whose bgColor equals one of
+// these is treated as "not explicitly customised", so it re-resolves to the
+// current theme (prevents a white auto-default persisting in dark mode).
+function isAutoBgColor(b: string | undefined): boolean {
+  if (!b) return true
+  const v = b.toLowerCase()
+  return v === '#ffffff' || v === '#1a1c22' || v === '#fff' || v === 'white' || v === 'transparent'
+}
+
+// ---- Add-Hydrogen geometry helpers (3Dmol 2.5.5 has no addHydrogens) ----
+type V3 = [number, number, number]
+// A pre-built ring fragment: atoms (local coords, centred at origin) + bonds [a,b,order].
+// `h` = hydrogens to add to that atom once the ring is placed (so saturated rings
+// come pre-hydrogenated).
+type RingFrag = {
+  atoms: { elem: string; x: number; y: number; z: number; h?: number }[]
+  bonds: [number, number, number][]
+}
+const vsub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const vadd = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+const vscale = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s]
+const vdot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const vcross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const vlen = (a: V3) => Math.hypot(a[0], a[1], a[2])
+const vunit = (a: V3): V3 => { const l = vlen(a) || 1; return [a[0] / l, a[1] / l, a[2] / l] }
+
+// Fractional coordinate helper: wraps a Cartesian coordinate into [0, 1).
+// Atoms lying on the far cell boundary (x ≈ len) are wrapped back to 0 to
+// keep all equivalent boundary positions in the same cluster.
+const fracOf = (x: number, len: number) => {
+  let f = ((x % len) + len) % len / len
+  let fr = Math.round(f * 1000) / 1000
+  if (fr >= 1) fr = 0
+  return fr
+}
+
+
+// Covalent (single-bond) radii in Å. Used to place fragment atoms at
+// chemically sensible distances instead of a single fixed offset.
+const COVALENT_R: Record<string, number> = {
+  H: 0.31, He: 0.28, Li: 1.28, Be: 0.96, B: 0.84, C: 0.76, N: 0.71, O: 0.66,
+  F: 0.57, Ne: 0.58, Na: 1.66, Mg: 1.41, Al: 1.21, Si: 1.11, P: 1.07, S: 1.05,
+  Cl: 1.02, Ar: 1.06, K: 2.03, Ca: 1.76, Sc: 1.70, Ti: 1.60, V: 1.53, Cr: 1.39,
+  Mn: 1.61, Fe: 1.52, Co: 1.50, Ni: 1.24, Cu: 1.32, Zn: 1.22, Ga: 1.22, Ge: 1.20,
+  As: 1.19, Se: 1.20, Br: 1.20, Kr: 1.16, Rb: 2.20, Sr: 1.95, Y: 1.90, Zr: 1.75,
+  Nb: 1.64, Mo: 1.54, I: 1.39, Xe: 1.40, W: 1.85, Pt: 1.75, Au: 1.66, Hg: 1.55,
+  Pb: 1.46, Bi: 1.48,
+}
+const DEFAULT_R = 0.75
+// Single-bond length between two elements = sum of covalent radii.
+const bondLength = (a: string, b: string): number => {
+  const ra = COVALENT_R[(a || '').toUpperCase()] ?? DEFAULT_R
+  const rb = COVALENT_R[(b || '').toUpperCase()] ?? DEFAULT_R
+  return ra + rb
+}
+
+// rotation mapping unit vector f -> t (Rodrigues' formula)
+function rotAlign(f: V3, t: V3): (v: V3) => V3 {
+  const ff = vunit(f), tt = vunit(t)
+  const c = Math.min(1, Math.max(-1, vdot(ff, tt)))
+  const axis = vcross(ff, tt)
+  if (vlen(axis) < 1e-6) return (v) => v
+  const u = vunit(axis)
+  const ang = Math.acos(c)
+  const s = Math.sin(ang), co = Math.cos(ang)
+  return (v: V3): V3 => {
+    const cr = vcross(u, v)
+    const d = vdot(u, v)
+    return [v[0] * co + cr[0] * s + u[0] * d * (1 - co), v[1] * co + cr[1] * s + u[1] * d * (1 - co), v[2] * co + cr[2] * s + u[2] * d * (1 - co)]
+  }
+}
+
+// canonical direction set for `total` substituents (tetra/trigonal/linear…)
+function canonicalDirs(total: number): V3[] {
+  if (total <= 1) return [[0, 0, 1]]
+  if (total === 2) return [[0, 0, 1], [0, 0, -1]]
+  if (total === 3) {
+    const out: V3[] = []
+    for (let k = 0; k < 3; k++) { const a = (k * 2 * Math.PI) / 3; out.push([Math.cos(a), Math.sin(a), 0]) }
+    return out
+  }
+  if (total === 4) {
+    const t = 1 / Math.sqrt(3)
+    return [[-t, -t, -t], [-t, t, t], [t, -t, t], [t, t, -t]] // tetrahedral
+  }
+  if (total === 5) {
+    // trigonal bipyramidal: 3 equatorial + 2 axial
+    const out: V3[] = []
+    for (let k = 0; k < 3; k++) { const a = (k * 2 * Math.PI) / 3; out.push([Math.cos(a), Math.sin(a), 0]) }
+    out.push([0, 0, 1], [0, 0, -1])
+    return out
+  }
+  if (total === 6) {
+    // octahedral
+    return [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+  }
+  // > 6: generic Fibonacci-sphere distribution (never return undefined)
+  const out: V3[] = []
+  const golden = Math.PI * (3 - Math.sqrt(5))
+  for (let i = 0; i < total; i++) {
+    const y = total === 1 ? 1 : 1 - (i / (total - 1)) * 2
+    const r = Math.sqrt(Math.max(0, 1 - y * y))
+    const theta = golden * i
+    out.push([Math.cos(theta) * r, y, Math.sin(theta) * r])
+  }
+  return out
+}
+
+// Given existing neighbour directions and #H to add, return H directions.
+
+// distance from point (px,py) to segment (x1,y1)-(x2,y2)
+function distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number) {
+  const dx = x2 - x1, dy = y2 - y1
+  const l2 = dx * dx + dy * dy
+  if (l2 === 0) return Math.hypot(px - x1, py - y1)
+  let t = ((px - x1) * dx + (py - y1) * dy) / l2
+  t = Math.max(0, Math.min(1, t))
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+}
+function centroidOf(model: any): V3 {
+  const atoms: any[] = model?.atoms || []
+  if (!atoms.length) return [0, 0, 0]
+  let s: V3 = [0, 0, 0]
+  for (const a of atoms) s = vadd(s, [a.x, a.y, a.z])
+  return vscale(s, 1 / atoms.length)
+}
+// Unit vector pointing from the molecule centroid outward through tpos.
+function outwardDir(tpos: V3, model: any): V3 {
+  const d = vsub(tpos, centroidOf(model))
+  return vlen(d) < 1e-6 ? [1, 0, 0] : vunit(d)
+}
+// A placement point outside the molecule (offset along +x by its span).
+function standaloneCenter(model: any, extra = 0): V3 {
+  const c = centroidOf(model)
+  const atoms: any[] = model?.atoms || []
+  let span = 0
+  for (const a of atoms) span = Math.max(span, vlen(vsub([a.x, a.y, a.z], c)))
+  return vadd(c, [span + extra + 2, 0, 0])
+}
+
+type StyleKey = 'ballstick' | 'sphere' | 'stick' | 'line' | 'cartoon' | 'ribbon'
+type ColorScheme = 'cpk' | 'uniform' | 'chain'
+type SurfaceKey = 'none' | 'sas' | 'ses' | 'vdw'
+// True rendering styles (outline), distinct from the molecular representation
+// chosen by `StyleKey`. Uses 3Dmol's native `setViewStyle` outline switch.
+//   standard → no outline (default 3Dmol look)
+//   outline  → black/colored edge outline
+// (Ambient-occlusion "realistic" presets were removed — 3Dmol's public API
+// drops the AO radius and only honours a fixed strength, so the effect was
+// too weak to be useful.)
+type RenderStyleKey = 'standard' | 'outline'
+type MeasureMode = 'select' | 'distance' | 'angle' | 'dihedral' | 'addH' | 'deleteAtom' | 'fragment'
+
+type AtomPick = { serial: number; x: number; y: number; z: number; elem: string }
+type Measurement = {
+  id: number
+  type: MeasureMode
+  atoms: AtomPick[]
+  value: number
+}
+
+// View state kept in a single ref so the (once-registered) mouse/pick handlers
+// and the 3Dmol apply logic always read fresh values without stale closures.
+interface ViewState {
+  style: StyleKey
+  atomScale: number
+  bondRadius: number
+  colorScheme: ColorScheme
+  uniformColor: string
+  showUnitCell: boolean
+  showAxes: boolean
+  spin: boolean
+  spinSpeed: number
+  bgColor: string
+  showAtoms: boolean
+  showBonds: boolean
+  showPolyhedra: boolean
+  showBoundaryAtoms: boolean
+  showAtomLabels: boolean
+  showAtomIndices: boolean
+  cellLineWidth: number
+  bondVis: Record<string, boolean>
+  atomOverrides: Record<number, { color?: string; scale?: number; visible?: boolean }>
+  surface: SurfaceKey
+  surfaceOpacity: number
+  renderStyle: RenderStyleKey
+  outlineColor: string
+  outlineWidth: number
+}
+
+const MEASURE_NEED: Record<MeasureMode, number> = { select: 0, distance: 2, angle: 3, dihedral: 4, addH: 1, deleteAtom: 1, fragment: 0 }
+
+const MEASURE_UNIT: Record<MeasureMode, string> = {
+  select: '',
+  distance: ' Å',
+  angle: '°',
+  dihedral: '°',
+  addH: '',
+  deleteAtom: '',
+  fragment: '',
+}
+
+// Elements treated as coordination-polyhedra centres by default.
+const METALS = new Set([
+  'Li','Be','Na','Mg','Al','K','Ca','Sc','Ti','V','Cr','Mn','Fe','Co','Ni','Cu','Zn',
+  'Ga','Rb','Sr','Y','Zr','Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','In','Sn','Cs','Ba',
+  'La','Hf','Ta','W','Re','Os','Ir','Pt','Au','Hg','Tl','Pb','Bi','Ce','Pr','Nd','Sm','Eu','Gd',
+])
+
+// Per-atom display colours mirror the palette exported from `fragments` (as
+// `cpk`) so the periodic table, the Outliner swatches and the 3D spheres all
+// agree on element colours (and none are grey except the approved Carbon).
+const cpkColor = cpk
+
+// The colour an atom is actually displayed with, mirroring the styling applied
+// to the spheres (per-atom override > uniform scheme > CPK by element). Bonds
+// use this so a two-tone bond's halves always match the atoms they connect.
+const atomColorOf = (v: ViewState, serial: number, elem: string): string => {
+  const ov = v.atomOverrides[serial]
+  if (ov && ov.color) return ov.color
+  if (v.colorScheme === 'uniform') return v.uniformColor
+  return cpkColor(elem)
+}
+
+// Elements offered in the "change element" dropdown (common organic / inorganic).
+const COMMON_ELEMENTS = [
+  'H','C','N','O','F','P','S','Cl','Br','I',
+  'B','Si','Na','Mg','Al','K','Ca','Ti','Cr','Mn',
+  'Fe','Co','Ni','Cu','Zn','Ga','Ge','As','Se','Sn','Sb','Te','Au','Ag','Pt','Pb',
+]
+
+// ---- Ring fragment library (GaussView-like building blocks) -------------
+const ringPolygon = (n: number, radius: number, elem = 'C', order = 1, h = 0): RingFrag => {
+  const atoms: { elem: string; x: number; y: number; z: number; h?: number }[] = []
+  const bonds: [number, number, number][] = []
+  for (let i = 0; i < n; i++) {
+    const ang = (i * 2 * Math.PI) / n
+    atoms.push({ elem, x: radius * Math.cos(ang), y: radius * Math.sin(ang), z: 0, h })
+  }
+  for (let i = 0; i < n; i++) bonds.push([i, (i + 1) % n, order])
+  return { atoms, bonds }
+}
+const benzeneRing = ringPolygon(6, 1.39, 'C', 1, 1)
+for (let i = 0; i < 6; i++) benzeneRing.bonds[i][2] = i % 2 === 0 ? 2 : 1 // Kekulé
+const pyridineRing = ringPolygon(6, 1.39, 'C', 1, 1)
+pyridineRing.atoms[0].elem = 'N' // N also gets h=1 (3 bonds total)
+for (let i = 0; i < 6; i++) pyridineRing.bonds[i][2] = i % 2 === 0 ? 2 : 1
+// Saturated ring radii from a typical C–C single bond (1.51–1.54 Å) so that
+// assignBonds / our manual wiring produces the intended connectivity.
+const RING_LIBRARY: Record<string, RingFrag> = {
+  Cyclopropane: ringPolygon(3, 1.51 / (2 * Math.sin(Math.PI / 3)), 'C', 1, 2),
+  Cyclobutane: ringPolygon(4, 1.54 / (2 * Math.sin(Math.PI / 4)), 'C', 1, 2),
+  Cyclopentane: ringPolygon(5, 1.54 / (2 * Math.sin(Math.PI / 5)), 'C', 1, 2),
+  Cyclohexane: ringPolygon(6, 1.54 / (2 * Math.sin(Math.PI / 6)), 'C', 1, 2),
+  Benzene: benzeneRing,
+  Pyridine: pyridineRing,
+  Cycloheptane: ringPolygon(7, 1.54 / (2 * Math.sin(Math.PI / 7)), 'C', 1, 2),
+}
+// Derive RingIcon props (n-gon sides, aromatic, hetero) from a ring library key.
+const ringIconProps = (value: string) => {
+  const ring = RING_LIBRARY[value]
+  if (!ring) return { n: 6, aromatic: false, hetero: false }
+  const n = ring.atoms.length
+  const aromatic = ring.bonds.some((b: any) => (b[2] as number) >= 2)
+  const hetero = ring.atoms.some((a: any) => (a.elem || 'C') !== 'C')
+  return { n, aromatic, hetero }
+}
+
+// ---- geometry helpers ----------------------------------------------------
+function dist3(a: AtomPick, b: AtomPick) {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+function cross(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
+  return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+function dot(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
+  return a.x * b.x + a.y * b.y + a.z * b.z
+}
+function angleBetween(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
+  const la = Math.hypot(a.x, a.y, a.z) || 1
+  const lb = Math.hypot(b.x, b.y, b.z) || 1
+  const c = dot(a, b) / (la * lb)
+  return (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI
+}
+function computeValue(type: MeasureMode, atoms: AtomPick[]): number {
+  if (type === 'distance') return dist3(atoms[0], atoms[1])
+  if (type === 'angle') {
+    const [a, b, c] = atoms
+    const v1 = { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+    const v2 = { x: c.x - b.x, y: c.y - b.y, z: c.z - b.z }
+    const d1 = Math.hypot(v1.x, v1.y, v1.z)
+    const d2 = Math.hypot(v2.x, v2.y, v2.z)
+    const cos = dot(v1, v2) / (d1 * d2 || 1)
+    return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI
+  }
+  const [p1, p2, p3, p4] = atoms
+  const b1 = { x: p1.x - p2.x, y: p1.y - p2.y, z: p1.z - p2.z }
+  const b2 = { x: p3.x - p2.x, y: p3.y - p2.y, z: p3.z - p2.z }
+  const b3 = { x: p4.x - p3.x, y: p4.y - p3.y, z: p4.z - p3.z }
+  const n1 = cross(b1, b2)
+  const n2 = cross(b2, b3)
+  const m1 = cross(n1, b2)
+  const x = dot(n1, n2)
+  const y = dot(m1, n2)
+  return Math.abs((Math.atan2(y, x) * 180) / Math.PI)
+}
+
+function computeFormula(atoms: Array<{ elem?: string }>): string {
+  const counts: Record<string, number> = {}
+  for (const a of atoms) {
+    const e = (a.elem || 'X').toUpperCase()
+    counts[e] = (counts[e] || 0) + 1
+  }
+  const order = Object.keys(counts).sort((p, q) => {
+    const wp = p === 'C' ? 0 : p === 'H' ? 1 : 2
+    const wq = q === 'C' ? 0 : q === 'H' ? 1 : 2
+    if (wp !== wq) return wp - wq
+    return p.localeCompare(q)
+  })
+  return order.map((e) => e + (counts[e] > 1 ? counts[e] : '')).join(' ') || '—'
+}
+
+function detectFormat(name: string): string {
+  const n = name.toLowerCase()
+  if (n.endsWith('.cif')) return 'cif'
+  if (n.endsWith('.xyz')) return 'xyz'
+  if (n.endsWith('.mol') || n.endsWith('.mol2')) return 'mol'
+  if (n.endsWith('.sdf')) return 'sdf'
+  if (n.endsWith('.pqr')) return 'pqr'
+  if (n.endsWith('.gjf')) return 'gjf'                    // Gaussian input
+  if (n.endsWith('.log') || n.endsWith('.out')) return 'gaussian' // Gaussian output
+  // Extension-less VASP files are matched by file NAME (POSCAR/CONTCAR/XDATCAR).
+  if (n === 'poscar' || n === 'contcar' || n === 'concar') return 'poscar'
+  if (n === 'xdatcar') return 'xdatcar'
+  return 'pdb'
+}
+
+// Content sniffing for extension-less structure files that name detection
+// missed (renamed POSCAR / CONTCAR / XDATCAR / Gaussian outputs).
+function sniffMoleculeFormat(text: string): string | null {
+  const head = text.slice(0, 3000)
+  if (/Standard orientation:|Input orientation:/i.test(head)) return 'gaussian'
+  if (/^.*\bgaussian\b.*$/im.test(head)) return 'gaussian'
+  if (/Direct configuration/i.test(head)) return 'xdatcar'
+  const lines = head.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  // POSCAR / CONTCAR share the shape: comment, scale number, 3×3 lattice.
+  if (
+    lines.length >= 5 &&
+    /^[-+]?\d/.test(lines[1] || '') &&
+    lines.slice(2, 5).every((l) => /^[-+0-9.eE\s]+$/.test(l) && l.split(/\s+/).filter(Boolean).length === 3)
+  ) {
+    return 'poscar'
+  }
+  return null
+}
+
+// Extension → 3Dmol trajectory frame format. These are multi-frame files that
+// must be loaded with addModelsAsFrames() (NOT the single-frame addModel()) so
+// the viewer exposes getNumFrames()/setFrame()/animate().
+const TRAJ_FORMATS: Record<string, string> = {
+  '.xtc': 'xtc',
+  '.dcd': 'dcd',
+  '.trr': 'trr',
+  '.gro': 'gro',
+  '.nc': 'nc',
+}
+const isTrajName = (name: string) => {
+  const n = name.toLowerCase()
+  return Object.keys(TRAJ_FORMATS).some((ext) => n.endsWith(ext))
+}
+// Flat set of 3Dmol trajectory frame formats (for quick membership tests).
+const TRAJ_SET = new Set(Object.values(TRAJ_FORMATS))
+
+// Count frames in a TEXT multi-frame document (distinct from the binary MD
+// formats in TRAJ_SET above). These are the structure families in #650 that
+// the parser layer previously collapsed to a single frame: multi-MODEL PDB,
+// multi-step XYZ and multi-data-block CIF. Returns 1 for a single structure.
+const countTextFrames = (text: string, format: string): number => {
+  if (format === 'pdb') {
+    const models = (text.match(/^\s*MODEL\s/gm) || []).length
+    if (models > 1) return models
+    const endmdl = (text.match(/^\s*ENDMDL\s/gm) || []).length
+    return endmdl > 1 ? endmdl : 1
+  }
+  if (format === 'xyz') {
+    // An XYZ frame is an integer atom-count line, a comment line, then that
+    // many coordinate lines. Walk the blocks (rather than trusting a regex
+    // over the whole file) so trailing blank lines don't inflate the count.
+    const lines = text.split(/\r?\n/)
+    let count = 0
+    let i = 0
+    while (i < lines.length) {
+      const m = /^\s*(\d+)\s*$/.exec(lines[i])
+      if (!m) { i++; continue }
+      const n = parseInt(m[1], 10)
+      if (!Number.isFinite(n) || n < 0) { i++; continue }
+      i += 2 + n // count line + comment line + n coordinate lines
+      count++
+    }
+    return Math.max(1, count)
+  }
+  if (format === 'cif') {
+    const blocks = (text.match(/^\s*data_\S*/gm) || []).length
+    return Math.max(1, blocks)
+  }
+  if (format === 'sdf') {
+    // Multi-molecule SDF: frames are separated by the `$$$$` delimiter line.
+    const delims = (text.match(/^\$\$\$\$\s*$/gm) || []).length
+    return Math.max(1, delims)
+  }
+  return 1
+}
+
+// ---- Gaussian / VASP output parsers -------------------------------------
+// Atomic number → symbol (1..92; enough for routine Gaussian outputs).
+const ELEMS = ['', 'H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne', 'Na', 'Mg', 'Al', 'Si', 'P', 'S', 'Cl', 'Ar',
+  'K', 'Ca', 'Sc', 'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Ga', 'Ge', 'As', 'Se', 'Br', 'Kr', 'Rb', 'Sr',
+  'Y', 'Zr', 'Nb', 'Mo', 'Tc', 'Ru', 'Rh', 'Pd', 'Ag', 'Cd', 'In', 'Sn', 'Sb', 'Te', 'I', 'Xe', 'Cs', 'Ba', 'La', 'Ce',
+  'Pr', 'Nd', 'Pm', 'Sm', 'Eu', 'Gd', 'Tb', 'Dy', 'Ho', 'Er', 'Tm', 'Yb', 'Lu', 'Hf', 'Ta', 'W', 'Re', 'Os', 'Ir', 'Pt',
+  'Au', 'Hg', 'Tl', 'Pb', 'Bi', 'Po', 'At', 'Rn', 'Fr', 'Ra', 'Ac', 'Th', 'Pa', 'U']
+
+// Extract every geometry step from a Gaussian .log/.out as an XYZ document.
+// Each "Standard orientation" block is one frame → a multi-step optimisation
+// becomes a playable trajectory; a single-point run yields one frame.
+const parseGaussianLog = (text: string): string[] => {
+  const frames: string[] = []
+  const lines = text.split(/\r?\n/)
+  const collect = (marker: RegExp): boolean => {
+    let i = 0
+    let found = false
+    while (i < lines.length) {
+      while (i < lines.length && !marker.test(lines[i])) i++
+      if (i >= lines.length) break
+      i++
+      while (i < lines.length && !/Center\s+Atomic/i.test(lines[i])) i++
+      if (i >= lines.length) break
+      i++
+      // The block has a second header line (Number/Type/X/Y/Z) plus a separator
+      // before the data rows — jump straight to the first data row.
+      while (i < lines.length && !/^\s*\d+\s+\d+/.test(lines[i])) i++
+      const atoms: { elem: string; x: number; y: number; z: number }[] = []
+      while (i < lines.length) {
+        const t = lines[i].trim()
+        if (!t || /^[-=]+\s*$/.test(t)) break
+        const m = /^(\d+)\s+(\d+)\s+\d+\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*$/.exec(t)
+        if (!m) break
+        const znum = parseInt(m[2], 10)
+        atoms.push({ elem: ELEMS[znum] || `E${znum}`, x: parseFloat(m[3]), y: parseFloat(m[4]), z: parseFloat(m[5]) })
+        i++
+      }
+      if (atoms.length > 0) {
+        found = true
+        frames.push(`${atoms.length}\nGaussian frame\n${atoms.map((a) => `${a.elem} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join('\n')}`)
+      }
+    }
+    return found
+  }
+  if (!collect(/Standard orientation:/i) && !collect(/Input orientation:/i)) {
+    return []
+  }
+  return frames
+}
+
+// Parse a Gaussian .gjf input (cartesian coordinates after the "charge
+// multiplicity" line) into a single XYZ document. Z-matrix inputs return null.
+const parseGaussianGjf = (text: string): string | null => {
+  const atoms: { elem: string; x: number; y: number; z: number }[] = []
+  let started = false
+  for (const raw of text.split(/\r?\n/)) {
+    const t = raw.trim()
+    if (/^[-+]?\d+\s+[-+]?\d+\s*$/.test(t)) { started = true; continue }
+    if (!started) continue
+    if (!t) { if (atoms.length > 0) break; continue }
+    if (t.startsWith('#')) break
+    const m = /^([A-Za-z]{1,3})\s+(-?\d+\.?\d*)\s+(-?\d+\.?\d*)\s+(-?\d+\.?\d*)\s*$/.exec(t)
+    if (m) {
+      atoms.push({ elem: m[1], x: parseFloat(m[2]), y: parseFloat(m[3]), z: parseFloat(m[4]) })
+    } else if (atoms.length > 0) {
+      break
+    }
+  }
+  if (atoms.length === 0) return null
+  return `${atoms.length}\nGaussian input\n${atoms.map((a) => `${a.elem} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join('\n')}`
+}
+
+// Parse a VASP XDATCAR trajectory: every ionic step is a POSCAR-shaped block
+// (title, scale, lattice, species, counts, [Selective dynamics], Direct
+// coordinates). Fractional → Cartesian is applied via the (scaled) lattice.
+// Returns one XYZ document per frame.
+const parseXdatcar = (text: string): string[] => {
+  const lines = text.split(/\r?\n/).map((l) => l.trim())
+  const frames: string[] = []
+  let i = 0
+  const skip = () => { while (i < lines.length && lines[i] === '') i++ }
+  while (true) {
+    skip()
+    if (i >= lines.length) break
+    const title = lines[i] // may be empty (already skipped) or any label
+    i++
+    skip()
+    if (i >= lines.length) break
+    const scaleTok = lines[i].split(/\s+/).map(Number)
+    if (scaleTok.length === 0 || scaleTok.some((n) => isNaN(n))) break
+    const perVec = scaleTok.length >= 3 ? scaleTok : null
+    const scale = perVec ? 1 : scaleTok[0] || 1
+    i++
+    const readVec = (): number[] => {
+      skip()
+      const v = lines[i].split(/\s+/).map(Number)
+      i++
+      return v
+    }
+    const va0 = readVec(), vb0 = readVec(), vc0 = readVec()
+    if (va0.length < 3 || vb0.length < 3 || vc0.length < 3) break
+    const va = va0.map((x, k) => x * (perVec ? (perVec[k] ?? 1) : scale))
+    const vb = vb0.map((x, k) => x * (perVec ? (perVec[k] ?? 1) : scale))
+    const vc = vc0.map((x, k) => x * (perVec ? (perVec[k] ?? 1) : scale))
+    skip()
+    const tok = lines[i].split(/\s+/)
+    let symbols: string[] = []
+    let counts: number[] = []
+    if (tok.length > 0 && tok.every((t) => /^\d+(\.\d+)?$/.test(t))) {
+      counts = tok.map(Number)
+      symbols = counts.map((_, k) => `X${k + 1}`)
+      i++
+    } else {
+      symbols = tok
+      i++
+      skip()
+      counts = lines[i].split(/\s+/).map(Number)
+      i++
+    }
+    if (counts.length === 0 || counts.length !== symbols.length) break
+    skip()
+    if (/selective dynamics/i.test(lines[i] || '')) { i++; skip() }
+    const ctype = (lines[i] || 'Direct').charAt(0).toUpperCase()
+    i++
+    const atoms: { elem: string; x: number; y: number; z: number }[] = []
+    let ok = true
+    for (let s = 0; s < symbols.length && ok; s++) {
+      for (let n = 0; n < (counts[s] || 0); n++) {
+        skip()
+        if (i >= lines.length) { ok = false; break }
+        const p = lines[i].split(/\s+/).map(Number)
+        i++
+        if (p.length < 3 || p.slice(0, 3).some((v) => isNaN(v))) { ok = false; break }
+        let x = p[0], y = p[1], z = p[2]
+        if (ctype === 'D') {
+          x = va[0] * p[0] + vb[0] * p[1] + vc[0] * p[2]
+          y = va[1] * p[0] + vb[1] * p[1] + vc[1] * p[2]
+          z = va[2] * p[0] + vb[2] * p[1] + vc[2] * p[2]
+        }
+        atoms.push({ elem: symbols[s], x, y, z })
+      }
+    }
+    if (!ok || atoms.length === 0) break
+    frames.push(`${atoms.length}\n${title || 'XDATCAR frame'}\n${atoms.map((a) => `${a.elem} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join('\n')}`)
+  }
+  return frames
+}
+
+// Split a multi-data-block CIF into its individual `data_` blocks so each can
+// be symmetry-expanded by buildCrystal() and concatenated into a multi-frame
+// XYZ document (the only text multi-frame format addModelsAsFrames parses).
+const splitCifDataBlocks = (text: string): string[] => {
+  const blocks: string[] = []
+  const lines = text.split(/\r?\n/)
+  let cur: string[] = []
+  const flush = () => { if (cur.length) { blocks.push(cur.join('\n')); cur = [] } }
+  for (const ln of lines) {
+    if (/^\s*data_\S*/.test(ln)) { flush(); cur.push(ln) }
+    else cur.push(ln)
+  }
+  flush()
+  return blocks
+}
+
+// Extension → 3Dmol volumetric format for charge-density isosurfaces.
+// cube / dx / vasp are text; ccp4 / mrc / map are binary (read as a typed
+// array and passed to VolumeData.ccp4). Boolean flag marks the binary ones.
+const VOL_FORMATS: Record<string, { fmt: string; binary: boolean }> = {
+  '.cube': { fmt: 'cube', binary: false },
+  '.dx': { fmt: 'dx', binary: false },
+  '.vasp': { fmt: 'vasp', binary: false },
+  '.chgcar': { fmt: 'vasp', binary: false },
+  '.ccp4': { fmt: 'ccp4', binary: true },
+  '.mrc': { fmt: 'ccp4', binary: true },
+  '.map': { fmt: 'ccp4', binary: true },
+}
+const volFormatOf = (name: string): { fmt: string; binary: boolean } | null => {
+  const n = name.toLowerCase()
+  for (const ext of Object.keys(VOL_FORMATS)) {
+    if (n.endsWith(ext)) return VOL_FORMATS[ext]
+  }
+  return null
+}
+
+// Build the 3Dmol per-atom style spec from the current UI state.
+// NOTE: bonds are drawn by drawBonds() (in rebuildScene) rather than by
+// 3Dmol's built-in stick/line, so that individual bonds can be toggled.
+function buildStyleSpec(
+  s: ViewState,
+): Record<string, unknown> {
+  const spec: Record<string, unknown> = {}
+  // IMPORTANT: hide 3Dmol's built-in stick/line bond rendering.
+  // We draw our own cylinder bonds in drawBonds() (rebuildScene) so that
+  // individual bonds can be toggled visible and styled per-bond. If we
+  // don't hide the defaults here, 3Dmol draws orange/yellow sticks on
+  // top of our cylinders → "yellow lines" artifact (follow-up #99).
+  spec.stick = { hidden: true }
+  spec.line = { hidden: true }
+  // Polymer representations. NOTE: 3Dmol 2.5.5 has NO standalone `ribbon`
+  // style key — `ribbon` is a *boolean option* of the cartoon spec
+  // (CartoonStyleSpec.ribbon = "constant strand width, disregarding
+  // secondary structure"). So both cartoon and ribbon are driven through the
+  // single `cartoon` key; ribbon simply sets cartoon.ribbon = true. A separate
+  // `spec.ribbon = {...}` would be silently ignored by 3Dmol → blank trace.
+  // Hidden unless a polymer style is selected, so switching away cleanly
+  // removes the trace. Colouring follows the active scheme.
+  const polySpec = (): Record<string, unknown> => {
+    if (s.colorScheme === 'uniform') return { color: s.uniformColor }
+    if (s.colorScheme === 'chain') return { colorscheme: 'chain' }
+    return { colorscheme: 'ssPyramid' }
+  }
+  if (s.style === 'cartoon' || s.style === 'ribbon') {
+    const opt: Record<string, unknown> = { ...polySpec() }
+    if (s.style === 'ribbon') opt.ribbon = true
+    spec.cartoon = opt
+  } else {
+    spec.cartoon = { hidden: true }
+  }
+  if (s.style === 'ballstick') {
+    spec.sphere = { scale: s.atomScale }
+  } else if (s.style === 'sphere') {
+    spec.sphere = { scale: Math.max(s.atomScale, 0.9) }
+  } else if (s.style === 'stick') {
+    // atoms invisible; bonds rendered as cylinders by drawBonds()
+    spec.sphere = { hidden: true }
+  } else if (s.style === 'line') {
+    spec.sphere = { scale: 0.18 }
+  } else if (s.style === 'cartoon' || s.style === 'ribbon') {
+    // polymer trace — hide the atomic balls
+    spec.sphere = { hidden: true }
+  }
+  // 3Dmol's drawAtomSphere reads sphere geometry, colour AND visibility
+  // from atom.style.sphere — so the "hide all atoms" flag must live
+  // *inside* the sphere object, not at the top level.
+  if (s.showAtoms === false && spec.sphere) (spec.sphere as Record<string, unknown>).hidden = true
+  // Colour is applied per-atom in applyAllStyles (explicit CPK / uniform /
+  // override colour nested inside sphere), so it always reflects the current
+  // element and updates instantly when an atom's element changes.
+  return spec
+}
+
+export default function Moleculer({ docId }: { docId: string }) {
+  const t = useT()
+
+  const STYLE_LABELS: Record<StyleKey, string> = {
+    ballstick: t('moleculer.style.ballstick'),
+    sphere: t('moleculer.style.spacefill'),
+    stick: t('moleculer.style.stick'),
+    line: t('moleculer.style.line'),
+    cartoon: t('moleculer.style.cartoon'),
+    ribbon: t('moleculer.style.ribbon'),
+  }
+
+  const RENDER_STYLE_LABELS: Record<RenderStyleKey, string> = {
+    standard: t('moleculer.renderStyle.standard'),
+    outline: t('moleculer.renderStyle.outline'),
+  }
+
+  const MEASURE_TITLE: Record<MeasureMode, string> = {
+    select: t('moleculer.measure.select'),
+    distance: t('moleculer.measure.bondLength'),
+    angle: t('moleculer.measure.bondAngle'),
+    dihedral: t('moleculer.measure.dihedral'),
+    addH: t('moleculer.measure.addH'),
+    deleteAtom: t('moleculer.measure.deleteAtom'),
+    fragment: t('moleculer.measure.fragment'),
+  }
+
+  const hostRef = useRef<HTMLDivElement>(null)
+  const viewerRef = useRef<any>(null)
+  const savedCamRef = useRef<Record<string, unknown> | undefined>(undefined)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const modelRef = useRef<any>(null)
+  const savedModel = useRef<{ text: string; format: string; bonds?: Array<{ i: number; j: number; order?: number }> }>({ text: DEFAULT_MOL, format: DEFAULT_MOL_FORMAT })
+  const atomsRef = useRef<any[]>([])
+  const $3dmolRef = useRef<any>(null)
+  // Fixed anchor point for clickWorldPoint — saved at model load time so it
+  // never changes as fragments are added (preventing coordinate drift).
+  const originAnchorRef = useRef<V3>([0, 0, 0])
+  // The "home" view captured on first load, guaranteed to read as a
+  // right-handed frame. Used by the "Standard RH view" reset button.
+  const homeViewRef = useRef<number[] | null>(null)
+
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [ui, setUi] = useState<ViewState>({
+    style: 'ballstick',
+    atomScale: 0.3,
+    bondRadius: 0.12,
+    colorScheme: 'cpk',
+    uniformColor: '#4f8cf7',
+    showUnitCell: true,
+    showAxes: true,
+    spin: false,
+    spinSpeed: 1,
+    bgColor: defaultSceneBg(),
+    showAtoms: true,
+    showBonds: true,
+    showPolyhedra: false,
+    showBoundaryAtoms: true,
+    showAtomLabels: false,
+    showAtomIndices: false,
+    cellLineWidth: 2,
+    bondVis: {},
+    atomOverrides: {},
+    surface: 'none',
+    surfaceOpacity: 0.6,
+    renderStyle: 'standard',
+    outlineColor: '#000000',
+    outlineWidth: 0.1,
+  })
+  const viewRef = useRef<ViewState>(ui)
+  const setView = (patch: Partial<ViewState>) => {
+    viewRef.current = { ...viewRef.current, ...patch }
+    setUi((v) => ({ ...v, ...patch }))
+  }
+
+  // Theme-aware 3D scene background: when the app theme changes, re-colour the
+  // 3Dmol canvas. We only auto-update built-in auto values (#ffffff / #1a1c22 /
+  // transparent); a user-picked custom colour is always preserved. This also
+  // fixes the first-paint race where the viewer was created before the theme
+  // attribute effect ran.
+  const theme = useProjectStore((s) => s.theme)
+  useEffect(() => {
+    const v = viewerRef.current
+    if (!v) return
+    const cur = (viewRef.current?.bgColor ?? '').toLowerCase()
+    if (!isAutoBgColor(cur)) return
+    const next = defaultSceneBg()
+    setView({ bgColor: next })
+    try { v.setBackgroundColor(next, 1) } catch { /* noop */ }
+  }, [theme])
+
+  const [info, setInfo] = useState<{ formula: string; atoms: number; format: string }>({
+    formula: '—',
+    atoms: 0,
+    format: 'pdb',
+  })
+  const [measureMode, setMeasureMode] = useState<MeasureMode>('select')
+  const [measurements, setMeasurements] = useState<Measurement[]>([])
+  const [pendingCount, setPendingCount] = useState(0)
+  const [activeAtom, setActiveAtom] = useState<number | null>(null)
+  const [symResult, setSymResult] = useState<import('../../lib/pointGroup').SymmetryResult | null>(null)
+  // Relative zoom readout for the bottom status bar. 3Dmol has no absolute zoom
+  // percentage, so we track a factor where 100% == the fitted view (zoomTo).
+  // Button clicks and pinch-zoom multiply it; Reset/Fit refit and return to 100%.
+  const [molZoom, setMolZoom] = useState(1)
+  const molZoomBy = (factor: number) => {
+    const v = viewerRef.current
+    if (!v) return
+    v.zoom(factor)
+    v.render()
+    setMolZoom((z) => Math.max(0.05, Math.min(20, z * factor)))
+  }
+  const molFit = () => {
+    const v = viewerRef.current
+    if (!v) return
+    v.zoomTo()
+    v.render()
+    computeAxisDirs()
+    setMolZoom(1)
+  }
+  const [atomsList, setAtomsList] = useState<Array<{ serial: number; elem: string }>>([])
+  const [atomGroups, setAtomGroups] = useState<Array<{ elem: string; fx: number; fy: number; fz: number; count: number; serials: number[]; representative: { x: number; y: number; z: number } }>>([])
+  const [bondsList, setBondsList] = useState<Array<{ i: number; j: number; order: number; ei: string; ej: string }>>([])
+  const bondsListRef = useRef<Array<{ i: number; j: number; order: number; ei: string; ej: string }>>([])
+  const [polyCenters, setPolyCenters] = useState<Array<{ serial: number; elem: string; cn: number }>>([])
+  // Track original atom serials (pre-unit-cell-expansion) so the boundary-atom
+  // toggle can distinguish between asymmetry-unit atoms and their copies by
+  // serial number — 3Dmol's model.atoms ordering does not match serial order.
+  const origSerialsRef = useRef(new Set<number>())
+  // serial → group label ("Cu0", "Fe1", ...) built in computeInfo from atomGroups
+  const serialLabelRef = useRef(new Map<number, string>())
+  // serial → group index, built ONCE in computeInfo so both the 3D labels and
+  // the Outliner atom list use the exact same grouping (1:1 correspondence).
+  const serialGiRef = useRef(new Map<number, number>())
+  // Cell parameters for the loaded crystal, set by loadModel when we expand a
+  // CIF ourselves via buildCrystal(). Mirrors the role of 3Dmol's unreliable
+  // getCrystData()/modelData.cryst: preferred by computeInfo for grouping.
+  const cellRef = useRef<CellParams | null>(null)
+  const polyCentersRef = useRef<Array<{ serial: number; elem: string; cn: number }>>([])
+  interface BondRule { id: number; a: string; b: string; min: number; max: number; order: number; enabled: boolean }
+  const DEFAULT_RULES: BondRule[] = [
+    { id: 1, a: 'C', b: 'C', min: 0.5, max: 2.0, order: 1, enabled: true },
+    { id: 2, a: 'C', b: 'H', min: 0.5, max: 1.5, order: 1, enabled: true },
+    { id: 3, a: 'C', b: 'O', min: 0.5, max: 1.8, order: 1, enabled: true },
+    { id: 4, a: 'C', b: 'N', min: 0.5, max: 1.8, order: 1, enabled: true },
+    { id: 5, a: 'N', b: 'H', min: 0.5, max: 1.5, order: 1, enabled: true },
+    { id: 6, a: 'O', b: 'H', min: 0.5, max: 1.5, order: 1, enabled: true },
+    { id: 7, a: 'C', b: 'S', min: 0.5, max: 2.0, order: 1, enabled: true },
+    { id: 8, a: 'N', b: 'N', min: 0.5, max: 1.8, order: 1, enabled: true },
+    { id: 9, a: 'O', b: 'O', min: 0.5, max: 1.8, order: 1, enabled: true },
+    // Metal–metal bonds for crystal structures (CIF / XYZ with no explicit bonds).
+    // Ranges cover nearest-neighbour distances in common FCC/BCC/HCP lattices
+    // (e.g. Cu 2.56 Å, Fe 2.48 Å, Ni 2.49 Å, Pt 2.77 Å, Au 2.88 Å, Al 2.86 Å).
+    // Element symbols MUST be uppercase: autoBond calls .toUpperCase() on atom elem.
+    { id: 20, a: 'CU', b: 'CU', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 21, a: 'FE', b: 'FE', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 22, a: 'NI', b: 'NI', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 23, a: 'PT', b: 'PT', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 24, a: 'AU', b: 'AU', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 25, a: 'AG', b: 'AG', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 26, a: 'AL', b: 'AL', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 27, a: 'ZN', b: 'ZN', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 28, a: 'TI', b: 'TI', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 29, a: 'CO', b: 'CO', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 30, a: 'PD', b: 'PD', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 31, a: 'W', b: 'W', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 32, a: 'MO', b: 'MO', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 33, a: 'MG', b: 'MG', min: 2.0, max: 4.0, order: 1, enabled: true },
+  ]
+  let nextRuleId = 34
+  const [bondRules, setBondRules] = useState<BondRule[]>(DEFAULT_RULES)
+  const bondRulesRef = useRef<BondRule[]>(DEFAULT_RULES)
+  const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null)
+  const [bondModalOpen, setBondModalOpen] = useState(false)
+  type ArmedFrag = { kind: 'element'; tpl: FragTemplate } | { kind: 'ring'; value: string }
+  const [armedFragment, setArmedFragment] = useState<ArmedFrag | null>(null)
+  const [fragMenu, setFragMenu] = useState<'ring' | null>(null)
+  const fragGroupRef = useRef<HTMLDivElement>(null)
+  const [elementModalOpen, setElementModalOpen] = useState(false)
+  const [selectedRing, setSelectedRing] = useState<string | null>(null)
+  const [sourceText, setSourceText] = useState('')
+  // Extra-info source editor: which format to parse the edited text as.
+  // null = follow the currently loaded model's format; an explicit choice overrides it.
+  const [srcFormat, setSrcFormat] = useState<string | null>(null)
+  // Live debug overlays: world-coordinate under the cursor, and the on-screen
+  // direction of the X/Y/Z axes (so the placement-offset bug is easy to see).
+  const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
+  const [axisDirs, setAxisDirs] = useState<{ x: [number, number]; y: [number, number]; z: [number, number]; rh: boolean } | null>(null)
+  const consoleLog = useConsoleStore((s) => s.log)
+
+  // Export dialog state
+  type ExportMode = 'fullwindow' | 'specified' | 'molecule'
+  const [exportModalOpen, setExportModalOpen] = useState(false)
+  const [exportMode, setExportMode] = useState<ExportMode>('fullwindow')
+  const [exportWidth, setExportWidth] = useState(800)
+  const [exportHeight, setExportHeight] = useState(600)
+  const [transparentExport, setTransparentExport] = useState(true)
+  // Molecule-Only padding percentage (total, split evenly across all four
+  // sides). Adjustable in the export dialog. Default 14 % gives enough room
+  // for the visual sphere radius around edge atoms so nothing is clipped.
+  const [moleculeMargin, setMoleculeMargin] = useState(0)
+
+  // Structural-format export (PDB / CIF / XYZ / …) via the Python sidecar.
+  // `.mlcl` is the odd one out: it serialises the whole ChemThisTry scene
+  // (structure + view state + measurements) instead of a bare structure, but
+  // it is listed here so scene / structure export share one entry point.
+  const STRUCT_FORMATS = [
+    { value: 'mlcl', label: 'ChemThisTry scene (.mlcl)', ext: 'mlcl' },
+    { value: 'pdb', label: 'PDB (.pdb)', ext: 'pdb' },
+    { value: 'cif', label: 'CIF (.cif)', ext: 'cif' },
+    { value: 'xyz', label: 'XYZ (.xyz)', ext: 'xyz' },
+    { value: 'extxyz', label: 'Extended XYZ (.xyz)', ext: 'xyz' },
+    { value: 'vasp', label: 'POSCAR / VASP', ext: 'vasp' },
+    { value: 'gen', label: 'GEN / DFTB+ (.gen)', ext: 'gen' },
+    { value: 'cfg', label: 'CFG / LAMMPS (.cfg)', ext: 'cfg' },
+    // Custom structure formats registered by plugins
+    ...Array.from(exportFormatRegistry.values())
+      .filter((e) => e.kind === 'structure')
+      .map((e) => ({ value: e.id, label: e.label, ext: e.extensions[0] ?? e.id })),
+  ]
+  const [exportStructOpen, setExportStructOpen] = useState(false)
+  const [exportFmt, setExportFmt] = useState<string>('pdb')
+
+  // Refs mirroring measure/selection state for the once-registered handlers.
+  const modeRef = useRef<MeasureMode>('select')
+  const armedRef = useRef<ArmedFrag | null>(null)
+  const pendingRef = useRef<AtomPick[]>([])
+  const selectedRef = useRef<Set<number>>(new Set())
+  const selectedBondsRef = useRef<Set<string>>(new Set())   // "i-j" keys
+  const measurementsRef = useRef<Measurement[]>([])
+  const idRef = useRef(1)
+  const bgFallbackRef = useRef<string>(defaultSceneBg())
+
+  // ---- Trajectory (multi-frame) state ----------------------------------
+  // count: total frames in the loaded trajectory (1 = single structure)
+  // current: active frame index; playing: animation running; speed: animate step rate
+  const [traj, setTraj] = useState<{ count: number; current: number; playing: boolean; speed: number; loop: boolean }>({
+    count: 1, current: 0, playing: false, speed: 1, loop: false,
+  })
+  // Mirror of `traj` for use inside interval/timeout callbacks, where the
+  // closure would otherwise read a stale render's state.
+  const trajRef = useRef(traj)
+  useEffect(() => { trajRef.current = traj }, [traj])
+  // Self-driven playback timer (setTimeout handle; null when paused). We drive
+  // playback ourselves instead of 3Dmol's animate() so the frame indicator and
+  // custom cylinder bonds stay in sync and the speed control actually changes
+  // the cadence (animate() ignores interval/duration).
+  const trajTimerRef = useRef<number | null>(null)
+  // Frame requested by a restored view (from the persisted MoleculeView),
+  // applied once the multi-frame model has finished loading.
+  const pendingFrameRef = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (trajTimerRef.current != null) {
+      clearTimeout(trajTimerRef.current)
+      clearInterval(trajTimerRef.current)
+      trajTimerRef.current = null
+    }
+  }, [])
+  // ---- Charge-density (volumetric) state -------------------------------
+  // volParams drives the isosurface appearance; volDataRef holds the raw data
+  // (and 3Dmol format) so rebuildScene can re-add it after removeAllShapes().
+  const [volParams, setVolParams] = useState<{
+    isoval: number; color: string; opacity: number; negIso: boolean; negColor: string
+  }>({ isoval: 0.01, color: '#2f7ed8', opacity: 0.85, negIso: true, negColor: '#d62728' })
+  const [hasVolume, setHasVolume] = useState(false)
+  const volDataRef = useRef<{ data: any; format: string } | null>(null)
+  const volShapeRef = useRef<any>(null)
+  const volFileRef = useRef<HTMLInputElement | null>(null)
+  // Molecular surface (SAS/SES/VDW) is a GLShape cleared by removeAllShapes(),
+  // so it must be re-added on every rebuild (same register-then-rebuild
+  // pattern as the charge-density isosurface / cartoon / ribbon).
+  const surfaceShapeRef = useRef<any>(null)
+
+  const { requestExport, notify, modal } = useCanvasExport()
+
+  // ---- Scene helpers ----------------------------------------------------
+  const applyHighlights = (v: any) => {
+    if (!v) return
+    const sel = [...selectedRef.current]
+    if (sel.length) {
+      // NOTE: we must keep stick:hidden + line:hidden here. 3Dmol's setStyle
+      // MERGES into the atom's style, so omitting stick would leave the
+      // built-in bond rendering enabled and draw orange sticks on top of our
+      // cylinders (the "yellow lines" artifact, follow-ups #99/#101). Bond highlighting
+      // is already handled by drawBonds (orange two-tone cylinders).
+      v.setStyle(
+        { serial: { $in: sel } },
+        { sphere: { scale: 1.0, color: '#ff8c00' }, stick: { hidden: true }, line: { hidden: true } }
+      )
+    }
+    const pend = pendingRef.current.map((a) => a.serial)
+    if (pend.length) {
+      v.setStyle(
+        { serial: { $in: pend } },
+        { sphere: { scale: 0.9, color: '#00e5ff' }, stick: { hidden: true }, line: { hidden: true } }
+      )
+    }
+  }
+
+  // Draw orange crosshair lines centered on each selected atom.
+  // Also draws a translucent orange halo sphere for the outline effect.
+  const drawSelectionOverlay = (v: any) => {
+    if (!v) return
+    const sel = [...selectedRef.current]
+    if (!sel.length) return
+    const col = '#ff8c00'
+    const hl = 0.6  // half-length of crosshair arms (Å)
+    const cr = 0.03 // crosshair cylinder radius
+
+    // We need model.atoms — find the viewer's first model
+    const model: any = modelRef.current
+    if (!model?.atoms) return
+    for (const serial of sel) {
+      const a = model.atoms.find((x: any) => x.serial === serial)
+      if (!a) continue
+      const c = { x: a.x, y: a.y, z: a.z }
+
+      // Crosshairs: 3 perpendicular cylinders along X, Y, Z
+      v.addCylinder({ start: { x: c.x - hl, y: c.y, z: c.z }, end: { x: c.x + hl, y: c.y, z: c.z }, color: col, radius: cr })
+      v.addCylinder({ start: { x: c.x, y: c.y - hl, z: c.z }, end: { x: c.x, y: c.y + hl, z: c.z }, color: col, radius: cr })
+      v.addCylinder({ start: { x: c.x, y: c.y, z: c.z - hl }, end: { x: c.x, y: c.y, z: c.z + hl }, color: col, radius: cr })
+
+      // Halo: translucent orange sphere slightly larger than the atom
+      v.addSphere({ center: c, radius: 0.6, color: col })
+    }
+  }
+
+  // Remove selection overlay shapes (crosshairs + halo) from the viewer.
+  // We don't use removeAllShapes here because that would clear measurements too.
+  // Instead, the overlay is drawn fresh on every rebuildScene call, so old
+  // shapes get overwritten — shapes are removed first in rebuildScene anyway.
+  // But we need a dedicated cleanup for intermediate style-only calls.
+
+  // Safely re-render, catching any 3Dmol exception and scheduling a deferred
+  // frame as a belt-and-braces refresh after a model mutation. A thrown
+  // exception inside render() would otherwise silently freeze the canvas
+  // (outliner/console keep updating, but nothing is redrawn).
+  const safeRender = (v: any, label: string) => {
+    if (!v) return
+    try { v.render() } catch (e) { console.error(`[Moleculer] render failed (${label})`, e) }
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        try { v.render() } catch (e) { console.error(`[Moleculer] deferred render failed (${label})`, e) }
+      })
+    }
+    // Keep the screen-fixed coordinate-axes triad aligned with the camera.
+    if (viewRef.current?.showAxes) computeAxisDirs()
+  }
+
+  // Apply base style + per-atom overrides + selection highlights.
+  // Per-atom colour is set *explicitly* (CPK / uniform / override) so that
+  // changing an atom's element recolours its sphere on the very next render.
+  // Iterating every atom also forces 3Dmol to discard its cached GL object,
+  // guaranteeing a full scene rebuild after structural edits (new rings,
+  // added H, changed elements, …).
+  //
+  // IMPORTANT: 3Dmol's drawAtomSphere reads sphere colour/visibility from
+  // atom.style.sphere (NOT from the top-level style). A top-level { color }
+  // is silently ignored for spheres, and setStyle's Object.assign of a bare
+  // scalar string would also mangle the value — so colour, colorscheme and
+  // hidden MUST all live *inside* the sphere object.
+  const applyAllStyles = (v: any) => {
+    if (!v) return
+    const s = viewRef.current
+    const base = buildStyleSpec(s)
+    v.setStyle({}, base)
+    // Cartoon/ribbon are coarse polymer traces rendered entirely by 3Dmol's
+    // own style engine (colouring handled in buildStyleSpec). Skip the
+    // per-atom colour loop so we don't paint overlapping atomic balls on top
+    // of the trace. Selection highlights (applyHighlights) still run so chosen
+    // residues remain visible.
+    if (s.style === 'cartoon' || s.style === 'ribbon') {
+      applyHighlights(v)
+      safeRender(v, 'applyAllStyles')
+      return
+    }
+    const matoms: any[] = modelRef.current?.atoms || []
+    // Pre-compute stick/line hidden once (avoid recreating objects in loop)
+    const hideBond = { hidden: true }
+    const origSet = origSerialsRef.current
+    for (const a of matoms) {
+      const serial = a.serial as number
+      const ov = s.atomOverrides[serial]
+      // CRITICAL: include stick:hidden + line:hidden in EVERY atom-level
+      // style so that 3Dmol's built-in bond rendering is suppressed even for
+      // this specific atom. Without this, setStyle({serial}, {sphere})
+      // replaces atom.style and the global stick:hidden is lost → yellow lines.
+      const sphere: any = { ...(base.sphere || {}), stick: hideBond, line: hideBond }
+      if (ov?.color) sphere.color = ov.color
+      else if (s.colorScheme === 'uniform') sphere.color = s.uniformColor
+      else if (s.colorScheme === 'chain') sphere.colorscheme = 'chain'
+      else sphere.color = cpkColor(a.elem)
+      if (ov?.scale != null) sphere.scale = ov.scale
+      if (ov?.visible === false) sphere.hidden = true
+      else if (ov?.visible === true) delete sphere.hidden
+      // Hide boundary (replicated) atoms when the toggle is off
+      const isCopy = origSet.size > 0 && !origSet.has(serial)
+      if (isCopy) {
+        if (!s.showBoundaryAtoms) sphere.hidden = true
+        else delete sphere.hidden
+      }
+      v.setStyle({ serial }, { sphere, stick: hideBond, line: hideBond })
+    }
+    applyHighlights(v)
+    safeRender(v, 'applyAllStyles')
+  }
+
+  // Coordination polyhedra: for each central atom, connect neighbours whose
+  // inter-neighbour angle is <= ~100° (excludes opposite/diagonal pairs),
+  // drawing a translucent cage with addCylinder. Robust, no convex hull.
+  const drawPolyhedra = (v: any) => {
+    try {
+      const atoms = atomsRef.current
+      if (!atoms.length) return
+      for (const a of atoms) {
+        const isCentral = METALS.has((a.elem || '').toUpperCase()) || (a.bonds && a.bonds.length >= 4)
+        if (!isCentral) continue
+        const neigh = (a.bonds || [])
+          .map((bi: number) => atoms[bi])
+          .filter(Boolean)
+          .map((b: any) => ({ x: b.x as number, y: b.y as number, z: b.z as number }))
+        if (neigh.length < 3) continue
+        const c = { x: a.x as number, y: a.y as number, z: a.z as number }
+        for (let i = 0; i < neigh.length; i++) {
+          for (let j = i + 1; j < neigh.length; j++) {
+            const v1 = { x: neigh[i].x - c.x, y: neigh[i].y - c.y, z: neigh[i].z - c.z }
+            const v2 = { x: neigh[j].x - c.x, y: neigh[j].y - c.y, z: neigh[j].z - c.z }
+            if (angleBetween(v1, v2) <= 100) {
+              v.addCylinder({ start: neigh[i], end: neigh[j], color: '#ffb300', radius: 0.06 })
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[Moleculer] polyhedra draw failed', e)
+    }
+  }
+
+  const drawMeasurement = (v: any, m: Measurement) => {
+    const col = '#3b82f6'  // professional blue
+    const accent = '#60a5fa'
+    const r = 0.06
+    const labelStyle = (pos: { x: number; y: number; z: number }) => ({
+      position: pos,
+      backgroundColor: 'rgba(20,30,50,0.85)',
+      fontColor: '#e8edff',
+      fontSize: 13,
+      borderColor: accent,
+      borderThickness: 1,
+      padding: 2,
+      alignment: 'center',
+    } as any)
+    const mid = (a: AtomPick, b: AtomPick) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 })
+    const marker = (p: AtomPick) => {
+      v.addSphere({ center: { x: p.x, y: p.y, z: p.z }, radius: 0.12, color: col })
+    }
+    if (m.type === 'distance') {
+      const [a, b] = m.atoms
+      marker(a); marker(b)
+      v.addCylinder({ start: { x: a.x, y: a.y, z: a.z }, end: { x: b.x, y: b.y, z: b.z }, color: col, radius: r })
+      v.addLabel(m.value.toFixed(3) + ' Å', labelStyle(mid(a, b)))
+    } else if (m.type === 'angle') {
+      const [a, b, c] = m.atoms
+      marker(a); marker(b); marker(c)
+      v.addArrow({ start: { x: a.x, y: a.y, z: a.z }, end: { x: b.x, y: b.y, z: b.z }, color: col, radius: r })
+      v.addArrow({ start: { x: c.x, y: c.y, z: c.z }, end: { x: b.x, y: b.y, z: b.z }, color: col, radius: r })
+      v.addLabel(m.value.toFixed(1) + '°', labelStyle({ x: b.x, y: b.y, z: b.z }))
+    } else {
+      const [a, b, c, d] = m.atoms
+      marker(a); marker(b); marker(c); marker(d)
+      v.addCylinder({ start: { x: a.x, y: a.y, z: a.z }, end: { x: b.x, y: b.y, z: b.z }, color: col, radius: r })
+      v.addArrow({ start: { x: b.x, y: b.y, z: b.z }, end: { x: c.x, y: c.y, z: c.z }, color: col, radius: r })
+      v.addCylinder({ start: { x: c.x, y: c.y, z: c.z }, end: { x: d.x, y: d.y, z: d.z }, color: col, radius: r, dashed: true })
+      v.addLabel(m.value.toFixed(1) + '°', labelStyle(mid(b, c)))
+    }
+  }
+
+  // Draw a single bond segment as two halves, each half coloured by its own
+  // end atom — the standard chemistry two-tone bond (PyMOL / Jmol style).
+  const addTwoToneCyl = (
+    v: any,
+    p1: { x: number; y: number; z: number },
+    p2: { x: number; y: number; z: number },
+    c1: string,
+    c2: string,
+    radius: number
+  ) => {
+    const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, z: (p1.z + p2.z) / 2 }
+    v.addCylinder({ start: p1, end: mid, color: c1, radius })
+    v.addCylinder({ start: mid, end: p2, color: c2, radius })
+  }
+
+  // Draw bonds as cylinders so that individual bonds can be toggled visible
+  // (3Dmol's built-in stick/line renders all bonds unconditionally). Each bond
+  // is two-toned: the half attached to an atom takes that atom's display colour.
+  const drawBonds = (v: any) => {
+    const s = viewRef.current
+    if (s.showBonds === false) return
+    // Cartoon/ribbon render the polymer backbone themselves; drawing our own
+    // cylinder bonds on top would clutter the trace.
+    if (s.style === 'cartoon' || s.style === 'ribbon') return
+    const model: any = modelRef.current
+    const matoms: any[] = model?.atoms || []
+    if (!matoms.length) return
+    // Map serial -> atom. 3Dmol's `atom.serial` is the per-parser index: for
+    // CIF it equals the 0-based array position; for PDB/MOL2 it follows the file
+    // numbering (often 1-based, sometimes sparse). Looking up by serial (rather
+    // than assuming serial === arrayIndex+1) makes bond drawing correct for
+    // every format and avoids silently skipping bonds whose serial maps off-grid.
+    const bySerial = new Map<number, any>()
+    for (const a of matoms) bySerial.set(a.serial as number, a)
+    const r = s.style === 'line' ? 0.045 : s.bondRadius
+    const selBonds = selectedBondsRef.current
+    const hlColor = '#ff8c00'   // orange — matches atom selection highlight
+    const hlR = Math.max(r * 2.2, 0.22)   // selected bonds are noticeably thicker
+    for (const b of bondsListRef.current) {
+      const key = b.i < b.j ? `${b.i}-${b.j}` : `${b.j}-${b.i}`
+      if (s.bondVis[key] === false) continue
+      const a1 = bySerial.get(b.i)
+      const a2 = bySerial.get(b.j)
+      if (!a1 || !a2) continue
+      // Hide bonds that involve boundary (replicated) atoms when toggle is off
+      if (!s.showBoundaryAtoms) {
+        const orig = origSerialsRef.current
+        if (orig.size > 0 && (!orig.has(b.i) || !orig.has(b.j))) continue
+      }
+      const isSelected = selBonds.has(key)
+      const c1 = isSelected ? hlColor : atomColorOf(s, b.i, a1.elem)
+      const c2 = isSelected ? hlColor : atomColorOf(s, b.j, a2.elem)
+      const br = isSelected ? hlR : r
+      const p1 = { x: a1.x as number, y: a1.y as number, z: a1.z as number }
+      const p2 = { x: a2.x as number, y: a2.y as number, z: a2.z as number }
+      const order = b.order || 1
+      if (order <= 1) {
+        addTwoToneCyl(v, p1, p2, c1, c2, br)
+        continue
+      }
+      // Multiple bonds: split each parallel line into two tone halves.
+      const dir = { x: p2.x - p1.x, y: p2.y - p1.y, z: p2.z - p1.z }
+      let perp = cross(dir, { x: 0, y: 0, z: 1 })
+      if (Math.hypot(perp.x, perp.y, perp.z) < 1e-6) perp = cross(dir, { x: 0, y: 1, z: 0 })
+      const plen = Math.hypot(perp.x, perp.y, perp.z) || 1
+      perp = { x: perp.x / plen, y: perp.y / plen, z: perp.z / plen }
+      const off = br * 2.4
+      for (let k = 0; k < order; k++) {
+        const shift = (k - (order - 1) / 2) * off
+        const q1 = { x: p1.x + perp.x * shift, y: p1.y + perp.y * shift, z: p1.z + perp.z * shift }
+        const q2 = { x: p2.x + perp.x * shift, y: p2.y + perp.y * shift, z: p2.z + perp.z * shift }
+        addTwoToneCyl(v, q1, q2, c1, c2, br)
+      }
+    }
+  }
+
+  const rebuildScene = (v: any = viewerRef.current) => {
+    if (!v) return
+    v.removeAllShapes()
+    v.removeAllLabels()
+    const s = viewRef.current
+    const matAll: any[] = modelRef.current?.atoms || []
+    // Labels read the SAME serial→group map as the Outliner
+    // (serialGiRef / serialLabelRef, built once in computeInfo). No grouping
+    // recomputation here, so each atom's on-screen label and the list row it
+    // belongs to always match exactly.
+    const giMap = serialGiRef.current
+    const orig = origSerialsRef.current
+    for (const a of matAll) {
+      const serial = a.serial as number
+      // Two independent toggles: "Show atom labels" (chemical identity /
+      // site name, e.g. "Cu") and "Show atom indices" (sequential 1-based
+      // number, e.g. "3"). Either or both can be on; we combine them into one
+      // on-screen label ("Cu 3") when both are enabled.
+      if (!s.showAtomLabels && !s.showAtomIndices) continue
+      if (!orig.has(serial) && !s.showBoundaryAtoms) continue
+      if (a.style?.sphere?.hidden) continue
+      const gi = giMap.get(serial)
+      const parts: string[] = []
+      if (s.showAtomLabels) {
+        const base =
+          serialLabelRef.current.get(serial) ??
+          (gi !== undefined ? `${a.elem || 'X'}${gi}` : `${a.elem || 'X'}`)
+        parts.push(base)
+      }
+      if (s.showAtomIndices) parts.push(String(serial + 1))
+      const lbl = parts.join(' ')
+      if (!lbl) continue
+      v.addLabel(lbl, {
+        position: { x: a.x, y: a.y, z: a.z },
+        fontSize: 20,
+        fontColor: '#000000',
+        fontOpacity: 1,
+        backgroundColor: 'white',
+        backgroundOpacity: 0.95,
+        inFront: true,
+        showBackground: true,
+        alignment: 'center',
+      })
+    }
+    // Unit-cell box. We draw it ourselves (drawUnitCell) because our CIF path
+    // feeds 3Dmol a plain XYZ document that carries no cell metadata, so the
+    // native addUnitCell() would draw nothing. Prefer the cell we captured
+    // from the CIF (cellRef); fall back to the model's own cell data for the
+    // legacy path where buildCrystal() failed and 3Dmol parsed the CIF itself.
+    if (s.showUnitCell) {
+      let cellForBox: CellParams | null = cellRef.current
+      if (!cellForBox) {
+        const uc = (modelRef.current as any)?.getCrystData?.() ?? (modelRef.current as any)?.modelData?.cryst ?? null
+        if (uc && uc.a > 0) {
+          cellForBox = {
+            a: uc.a ?? 0, b: uc.b ?? 0, c: uc.c ?? 0,
+            alpha: uc.alpha ?? 90, beta: uc.beta ?? 90, gamma: uc.gamma ?? 90,
+          }
+        }
+      }
+      drawUnitCell(v, cellForBox, { linewidth: s.cellLineWidth ?? 2 })
+    }
+    // "Show coordinate axes" is rendered as a fixed-length triad pinned to the
+    // bottom-left corner of the viewport (see the .mol-axes overlay). It is
+    // screen-fixed, not world-anchored, so it always reads the same way.
+    if (s.showPolyhedra) drawPolyhedra(v)
+    for (const m of measurementsRef.current) drawMeasurement(v, m)
+    if (s.showBonds !== false) drawBonds(v)
+    drawSelectionOverlay(v)
+    // Cartoon/ribbon are GLShapes that removeAllShapes() above wipes, so they
+    // must be re-added on every rebuild — otherwise switching to a polymer style
+    // leaves the canvas blank (the trace shape was cleared but never re-created).
+    // Same register-then-rebuild pattern as the charge-density isosurface below.
+    if (s.style === 'cartoon' || s.style === 'ribbon') v.setStyle({}, buildStyleSpec(s))
+    // Charge-density isosurface is a GLShape, and removeAllShapes() above wipes
+    // ALL shapes — so it must be re-added here on every rebuild (the same
+    // register-then-rebuild pattern used by polyhedra / measurements). It is
+    // added before safeRender so the volumetric render is included in this pass.
+    renderVolume(v)
+    // Molecular surface (SAS/SES/VDW) is also a GLShape cleared by
+    // removeAllShapes() above, so re-add it on every rebuild the same way.
+    renderSurface(v)
+    safeRender(v, 'rebuildScene')
+    // Restore persisted camera if available (deferred from applyMlclView).
+    if (savedCamRef.current) {
+      try { v.setView(savedCamRef.current) } catch {}
+      savedCamRef.current = undefined
+    }
+  }
+
+  const computeInfo = (v: any) => {
+    if (!v) return
+    const atoms = v.selectedAtoms({})
+    atomsRef.current = atoms
+    setAtomsList(atoms.map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X' })))
+    // Group atoms by fractional position within the unit cell — crystallographically
+    // equivalent positions collapse into a single row with a count. Uses the cell
+    // vectors from the model (if available) or estimates from the atom bounding box.
+    // Tolerance-based clustering prevents floating-point noise from splitting one
+    // equivalent position into multiple groups.
+    const matoms4group: any[] = modelRef.current?.atoms || []
+    let groups: Array<{ elem: string; fx: number; fy: number; fz: number; count: number; serials: number[]; representative: { x: number; y: number; z: number } }> = []
+    // Crystallographic symmetry grouping: when the loaded structure is a CIF that
+    // carries space-group symmetry operations, identify every atom by its
+    // generating asymmetric-unit SITE (Wyckoff position) rather than by
+    // geometric coordinate clustering. All atoms of one site (e.g. Cu 4a)
+    // collapse into a single group/label, as crystal viewers show. Falls back
+    // to the geometric clustering below when no usable symmetry is present.
+    let symGroups: typeof groups | null = null
+    let symLbl: Map<number, string> | null = null
+    let symGi: Map<number, number> | null = null
+    try {
+      const fmt = savedModel.current?.format
+      const txt = savedModel.current?.text
+      if (fmt === 'cif' && txt) {
+        const parsed = parseCif(txt)
+        if (parsed.sites.length > 0 && parsed.symops.length > 0) {
+          const mdl: any = modelRef.current
+          const c: any = cellRef.current ?? mdl?.getCrystData?.() ?? mdl?.modelData?.cryst ?? null
+          if (c && c.a > 0 && c.b > 0 && c.c > 0) {
+            const cell: CellParams = {
+              a: c.a, b: c.b, c: c.c,
+              alpha: c.alpha ?? 90, beta: c.beta ?? 90, gamma: c.gamma ?? 90,
+            }
+            const asg = assignAtomsToSites(matoms4group, parsed, cell)
+            // Only trust the symmetry path if it accounts for EVERY atom
+            // (otherwise some atoms would be orphaned). Otherwise fall back.
+            if (asg.size > 0 && asg.size === matoms4group.length) {
+              const bySite = new Map<number, number[]>()
+              for (const [serial, a] of asg) {
+                if (!bySite.has(a.siteIndex)) bySite.set(a.siteIndex, [])
+                bySite.get(a.siteIndex)!.push(serial as number)
+              }
+              symGroups = []
+              symLbl = new Map()
+              symGi = new Map()
+              // siteIndex in `asg` is already an ORBIT index (symmetry.ts
+              // merges symmetry-equivalent seed positions into one Wyckoff
+              // site, e.g. the 4 FCC sub-lattice Cu positions → a single "Cu").
+              // Build one group per occupied orbit, using its representative
+              // seed for label/element/position (one row per site, as in
+              // crystallographic viewers).
+              const orbits = computeOrbits(parsed)
+              const orbitEntries = [...bySite.entries()].sort(
+                (a, b) => b[1].length - a[1].length
+              )
+              for (const [gi, serialsRaw] of orbitEntries) {
+                const serials = serialsRaw.slice().sort((x, y) => x - y)
+                const repSeed = orbits.orbitRep[gi] ?? 0
+                const site = parsed.sites[repSeed]
+                const rep = matoms4group.find((a: any) => a.serial === serials[0]) || {
+                  x: site.fx * c.a, y: site.fy * c.b, z: site.fz * c.c,
+                }
+                symGroups!.push({
+                  elem: site.element, fx: site.fx, fy: site.fy, fz: site.fz,
+                  count: serials.length, serials,
+                  representative: { x: rep.x ?? 0, y: rep.y ?? 0, z: rep.z ?? 0 },
+                })
+                for (const s of serials) { symLbl!.set(s, site.label); symGi!.set(s, gi) }
+              }
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[Moleculer] symmetry grouping failed, using clustering', e)
+    }
+    let gx = 1, gy = 1, gz = 1
+    if (matoms4group.length > 0) {
+      const uc2 = cellRef.current ?? (modelRef.current as any)?.getCrystData?.() ?? (modelRef.current as any)?.modelData?.cryst ?? null
+      if (uc2) { gx = uc2.a || 1; gy = uc2.b || 1; gz = uc2.c || 1 }
+      else {
+        let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity, zMin = Infinity, zMax = -Infinity
+        for (const a of matoms4group) {
+          if (a.x < xMin) xMin = a.x; if (a.x > xMax) xMax = a.x
+          if (a.y < yMin) yMin = a.y; if (a.y > yMax) yMax = a.y
+          if (a.z < zMin) zMin = a.z; if (a.z > zMax) zMax = a.z
+        }
+        gx = (xMax - xMin) || 1
+        gy = (yMax - yMin) || 1
+        gz = (zMax - zMin) || 1
+      }
+      const EPS = 0.05  // fractional coordinate tolerance for clustering
+      const clusters: Array<{ elem: string; fx: number; fy: number; fz: number; reps: { x: number; y: number; z: number }; serials: number[] }> = []
+      for (const a of matoms4group) {
+        const fx = fracOf(a.x ?? 0, gx)
+        const fy = fracOf(a.y ?? 0, gy)
+        const fz = fracOf(a.z ?? 0, gz)
+        let cluster = clusters.find((c) =>
+          c.elem === a.elem &&
+          Math.abs(c.fx - fx) <= EPS &&
+          Math.abs(c.fy - fy) <= EPS &&
+          Math.abs(c.fz - fz) <= EPS
+        )
+        if (!cluster) {
+          cluster = { elem: a.elem, fx, fy, fz, reps: { x: a.x ?? 0, y: a.y ?? 0, z: a.z ?? 0 }, serials: [] }
+          clusters.push(cluster)
+        }
+        cluster.serials.push(a.serial as number)
+      }
+      // Sort by count descending so the most populated site (corners) becomes Cu0,
+      // then by fractional coordinate for deterministic, stable labels.
+      clusters.sort((a, b) => {
+        const ca = a.serials.length
+        const cb = b.serials.length
+        if (cb !== ca) return cb - ca
+        const da = a.fx + a.fy + a.fz
+        const db = b.fx + b.fy + b.fz
+        if (db !== da) return da - db
+        if (a.fx !== b.fx) return a.fx - b.fx
+        if (a.fy !== b.fy) return a.fy - b.fy
+        return a.fz - b.fz
+      })
+      groups = clusters.map((c) => ({
+        elem: c.elem,
+        fx: c.fx,
+        fy: c.fy,
+        fz: c.fz,
+        count: c.serials.length,
+        serials: c.serials.sort((a, b) => a - b),
+        representative: c.reps,
+      }))
+      setAtomGroups(groups)
+      // Single source of truth for the label ↔ group mapping. Both the 3D
+      // labels (rebuildScene) and the Outliner atom list (the checkbox rows)
+      // read ONLY these two maps, so a label on screen and the row it lives
+      // under in the list are GUARANTEED to correspond 1:1. No recomputation
+      // of the grouping happens anywhere else.
+      const lblMap = new Map<number, string>()
+      const giMap = new Map<number, number>()
+      groups.forEach((g, gi) => {
+        const label = `${g.elem}${gi}`
+        for (const s of g.serials) {
+          lblMap.set(s, label)
+          giMap.set(s, gi)
+        }
+      })
+      serialLabelRef.current = lblMap
+      serialGiRef.current = giMap
+      // Debug: log group membership so label issues can be verified from the console.
+      const log = useConsoleStore.getState().log
+      log('[Moleculer] Atom groups:')
+      groups.forEach((g, gi) => log(`  ${g.elem}${gi}: ${g.count} atoms, frac=(${g.fx.toFixed(3)}, ${g.fy.toFixed(3)}, ${g.fz.toFixed(3)}), serials=[${g.serials.join(', ')}]`))
+    }
+    // Prefer crystallographic symmetry grouping (one row per Wyckoff site) when it
+    // successfully accounted for every atom; otherwise keep the geometric
+    // clustering result from above.
+    if (symGroups && symGroups.length > 0 && symGi && symGi.size > 0) {
+      groups = symGroups
+      serialLabelRef.current = symLbl!
+      serialGiRef.current = symGi
+      setAtomGroups(groups)
+      useConsoleStore.getState().log('[Moleculer] Atom groups (crystal symmetry): ' +
+        groups.map((g, gi) => `${g.elem}${gi} x${g.count}`).join(', '))
+    }
+    // Build bond list from model.atoms[].bonds (3Dmol's per-atom bond records).
+    // `model.bonds` is not reliably populated, so derive it from the atoms.
+    const model: any = modelRef.current
+    const matoms: any[] = model?.atoms || []
+    const seenB = new Set<string>()
+    const bl: any[] = []
+    for (let ii = 0; ii < matoms.length; ii++) {
+      const a1 = matoms[ii]
+      const nbs = a1.bonds || []
+      for (let k = 0; k < nbs.length; k++) {
+        const bidx = nbs[k] as number
+        const key = ii < bidx ? `${ii}-${bidx}` : `${bidx}-${ii}`
+        if (seenB.has(key)) continue
+        seenB.add(key)
+        const a2 = matoms[bidx]
+        if (!a2) continue
+        bl.push({
+          i: a1.serial as number,
+          j: a2.serial as number,
+          order: (a1.bondOrder?.[k] as number) || 1,
+          ei: (a1.elem as string) || 'X',
+          ej: (a2.elem as string) || 'X',
+        })
+      }
+    }
+    // Explicit crystal-viewer bonds carried on the molecule doc (1-based source-atom
+    // indices into the embedded POSCAR) → 3Dmol serials. These extend/replace
+    // autoBond for structures imported from a .vesta file that declared manual
+    // BOND entries. The model is built from the same POSCAR in the same order,
+    // so embedded index k maps to matoms[k-1].
+    const docBonds = savedModel.current.bonds
+    if (docBonds && docBonds.length && matoms.length) {
+      for (const db of docBonds) {
+        const a1 = matoms[db.i - 1]
+        const a2 = matoms[db.j - 1]
+        if (!a1 || !a2) continue
+        const si = a1.serial as number
+        const sj = a2.serial as number
+        const key = si < sj ? `${si}-${sj}` : `${sj}-${si}`
+        if (seenB.has(key)) continue
+        seenB.add(key)
+        bl.push({
+          i: si,
+          j: sj,
+          order: db.order || 1,
+          ei: (a1.elem as string) || 'X',
+          ej: (a2.elem as string) || 'X',
+        })
+      }
+    }
+    setBondsList(bl)
+    bondsListRef.current = bl
+    const centers = atoms
+      .filter((a: any) => METALS.has((a.elem || '').toUpperCase()) || (a.bonds && a.bonds.length >= 4))
+      .map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X', cn: (a.bonds?.length as number) || 0 }))
+    setPolyCenters(centers)
+    polyCentersRef.current = centers
+    setInfo({ formula: computeFormula(atoms), atoms: atoms.length, format: savedModel.current.format })
+    // Log crystal structure info to ChemThisTry console — one call per line
+    // so the console panel renders newlines correctly.
+    const l = useConsoleStore.getState().log
+    const cifText = savedModel.current.text || ''
+    const cifGet = (key: string) => { const m = cifText.match(new RegExp(`^_${key}\\s+(.+)$`, 'm')); return m?.[1]?.trim().replace(/'/g, '') }
+    const aCif = cifGet('cell_length_a'); const bCif = cifGet('cell_length_b'); const cCif = cifGet('cell_length_c')
+    const alCif = cifGet('cell_angle_alpha'); const beCif = cifGet('cell_angle_beta'); const gaCif = cifGet('cell_angle_gamma')
+    const sg = cifGet('symmetry_space_group_name_H-M') || ''
+    const fmt = (v: string | undefined, fallback: number) => v ? Number(v).toFixed(4) : fallback.toFixed(4)
+    l(`[Moleculer] Cell: a=${fmt(aCif, gx)}  b=${fmt(bCif, gy)}  c=${fmt(cCif, gz)}`)
+    l(`              α=${Number(alCif || 90).toFixed(2)}°  β=${Number(beCif || 90).toFixed(2)}°  γ=${Number(gaCif || 90).toFixed(2)}°`)
+    if (sg) l(`       Space group: ${sg}`)
+    l(`       Atoms: ${atoms.length} total  ·  ${groups.length} unique`)
+    groups.forEach((g, i) => {
+      l(`         ${g.elem}${i} (${g.fx.toFixed(4)}, ${g.fy.toFixed(4)}, ${g.fz.toFixed(4)})  ×${g.count}`)
+    })
+  }
+
+  const persistView = (skipHistory = false) => {
+    const v = viewRef.current
+    const view: MoleculeView = {
+      style: v.style,
+      atomScale: v.atomScale,
+      bondRadius: v.bondRadius,
+      colorScheme: v.colorScheme,
+      uniformColor: v.uniformColor,
+      showUnitCell: v.showUnitCell,
+      showAxes: v.showAxes,
+      spin: v.spin,
+      spinSpeed: v.spinSpeed,
+      bgColor: v.bgColor,
+      showAtoms: v.showAtoms,
+      showBonds: v.showBonds,
+      showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms,       showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices,
+      cellLineWidth: v.cellLineWidth ?? 2,
+      bondVis: v.bondVis,
+      atomOverrides: v.atomOverrides,
+      surface: v.surface,
+      surfaceOpacity: v.surfaceOpacity,
+      renderStyle: v.renderStyle,
+      outlineColor: v.outlineColor,
+      outlineWidth: v.outlineWidth,
+      selected: [...selectedRef.current],
+      selectedBonds: [...selectedBondsRef.current],
+      measurements: measurementsRef.current,
+      camera: (() => {
+        try { return viewerRef.current?.getView?.() ?? undefined } catch { return undefined }
+      })(),
+      frame: traj.count > 1 ? traj.current : undefined,
+    }
+    useProjectStore.getState().setMolecule(
+      docId,
+      {
+        text: savedModel.current.text,
+        format: savedModel.current.format,
+        view,
+        bonds: savedModel.current.bonds,
+      },
+      skipHistory,
+    )
+  }
+
+  // Sliders (`cellLineWidth`, `atomScale`, `bondRadius`, …) fire on every tick
+  // while dragging. Persisting on each tick would thrash the store, so they
+  // only write back once the gesture ends — spread these props onto them.
+  const persistSliderProps = {
+    onPointerUp: () => persistView(),
+    onKeyUp: () => persistView(),
+  }
+
+  // Covalent radii (Å) for auto-bonding by distance. Used when a loaded format
+  // (CIF, XYZ) carries no bond records, so 3Dmol leaves `model.atoms[].bonds`
+  // empty and neither bonds nor coordination polyhedra can be drawn.
+
+  // Auto-generate bonds for a 3Dmol model using user-defined bond-rules.
+  // Each rule defines which element pairs can form a bond, the distance
+  // range [min, max] in Å, and the bond order. Only runs when the parser
+  // left zero bonds (formats with explicit bonds are trusted).
+  const autoBond = (model: any) => {
+    const atoms = model?.atoms
+    if (!atoms || !atoms.length) return
+    if (atoms.some((a: any) => a.bonds && a.bonds.length)) return
+    const rules = bondRulesRef.current.filter((r) => r.enabled)
+    const n = atoms.length
+    for (let i = 0; i < n; i++) {
+      const a = atoms[i]
+      if (!a.bonds) a.bonds = []
+      if (!a.bondOrder) a.bondOrder = []
+      const ea = (a.elem || 'X').toUpperCase()
+      for (let j = i + 1; j < n; j++) {
+        const b = atoms[j]
+        const eb = (b.elem || 'X').toUpperCase()
+        const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
+        if (d < 0.4) continue
+        const rule = rules.find((r) =>
+          (r.a === ea && r.b === eb) || (r.a === eb && r.b === ea) ||
+          (r.a === '*' && (r.b === eb || r.b === '*')) ||
+          (r.b === '*' && (r.a === ea || r.a === '*'))
+        )
+        if (rule && d >= rule.min && d <= rule.max) {
+          if (!b.bonds) b.bonds = []
+          if (!b.bondOrder) b.bondOrder = []
+          a.bonds.push(j)
+          a.bondOrder.push(rule.order)
+          b.bonds.push(i)
+          b.bondOrder.push(rule.order)
+        }
+      }
+    }
+  }
+
+  const reBond = () => {
+    const model: any = modelRef.current
+    if (!model) return
+    const matoms: any[] = model.atoms || []
+    for (const a of matoms) { a.bonds = []; a.bondOrder = [] }
+    autoBond(model)
+    computeInfo(viewerRef.current)
+    rebuildScene()
+  }
+
+
+  // A structure is "flat" (essentially 2D) when the variance of its z
+  // coordinates is near zero — i.e. it has no real 3D conformation yet.
+  const isModelFlat = (model: any): boolean => {
+    const atoms: any[] = model?.atoms
+    if (!atoms || atoms.length < 3) return false
+    let meanZ = 0
+    for (const a of atoms) meanZ += a.z || 0
+    meanZ /= atoms.length
+    let varZ = 0
+    for (const a of atoms) varZ += ((a.z || 0) - meanZ) ** 2
+    varZ /= atoms.length
+    return varZ <= 2.0
+  }
+
+  const loadModel = async (text: string, format: string, skipHistory = false, bonds?: Array<{ i: number; j: number; order?: number }>) => {
+    const v = viewerRef.current
+    if (!v) return
+    // Drop any selection from a previously loaded molecule — serials no longer
+    // match and a stale selection would otherwise surface 3Dmol's built-in
+    // (orange) bond rendering on import (follow-ups #99/#101 "yellow lines").
+    selectedRef.current.clear()
+    selectedBondsRef.current.clear()
+    savedModel.current = { text, format, bonds }
+    // A fresh structure replaces the previous molecule: stop any running
+    // animation and drop the old charge-density volume (it no longer
+    // corresponds to the new geometry).
+    if (viewerRef.current && viewerRef.current.isAnimated?.()) viewerRef.current.stopAnimate()
+    setTraj((p) => ({ ...p, count: 1, current: 0, playing: false }))
+    if (volDataRef.current) removeVolumeData()
+    try {
+      v.clear()
+      // For CIF we generate the unit-cell contents OURSELVES via buildCrystal()
+      // because 3Dmol's classic CIF parser does NOT apply space-group symmetry
+      // (it only builds the atoms literally listed in _atom_site) and its
+      // getCrystData()/modelData.cryst is unreliable inside the renderer.
+      // buildCrystal() applies the symmetry operations to fill ONE conventional
+      // cell (the atom count is decided by crystallography, e.g. FCC Cu → 4),
+      // plus boundary periodic images for display (→ the 14-atom cube). It
+      // returns a ready-to-load XYZ document, so we never rely on 3Dmol's CIF
+      // symmetry or getCrystData().
+      let built: BuiltCrystal | null = null
+      // Gaussian outputs (.log/.out, multi-step optimisation) and VASP XDATCAR
+      // are parsed here into XYZ documents (3Dmol's addModelsAsFrames parses
+      // text multi-frame input reliably as XYZ). Gaussian .gjf → single frame.
+      let gaussFrames: string[] | null = null
+      let xdatFrames: string[] | null = null
+      if (format === 'gaussian') gaussFrames = parseGaussianLog(text)
+      else if (format === 'gjf') { const g = parseGaussianGjf(text); if (g) gaussFrames = [g] }
+      else if (format === 'xdatcar') xdatFrames = parseXdatcar(text)
+      // For a CIF carrying several `data_` blocks (e.g. the same phase at
+      // different T/P, or a polymorph comparison), symmetry-expand EACH block
+      // and concatenate the results into one multi-frame XYZ so the timeline
+      // can scrub between them. Single-block CIF keeps the ordinary path.
+      let multibuilt: string | null = null
+      if (format === 'cif') {
+        if (countTextFrames(text, 'cif') > 1) {
+          const parts: string[] = []
+          let ok = true
+          for (const blk of splitCifDataBlocks(text)) {
+            try {
+              const bc = buildCrystal(blk)
+              if (bc) parts.push(bc.xyz)
+              else { ok = false; break }
+            } catch { ok = false; break }
+          }
+          if (ok && parts.length > 1) multibuilt = parts.join('\n')
+        }
+        if (!multibuilt) {
+          try { built = buildCrystal(text) } catch { built = null }
+        }
+      } else if (format === 'poscar' || format === 'vasp') {
+        // VASP POSCAR / CONTCAR: already the full unit cell, no symmetry
+        // expansion. Parse to atoms + cell and feed 3Dmol a plain XYZ doc,
+        // exactly like the CIF path, so the unit-cell box renders correctly.
+        try { built = parseVasp(text) } catch { built = null }
+      }
+      // Multi-model PDB / multi-step XYZ are text multi-frame formats 3Dmol
+      // loads frame-by-frame via addModelsAsFrames().
+      const isMultiPdb = format === 'pdb' && countTextFrames(text, 'pdb') > 1
+      const isMultiXyz = format === 'xyz' && countTextFrames(text, 'xyz') > 1
+      const isMultiSdf = format === 'sdf' && countTextFrames(text, 'sdf') > 1
+      let model: any
+      if (TRAJ_SET.has(format)) {
+        // Multi-frame trajectory (MD, vibration, reaction path): load every
+        // frame into one model so the viewer exposes getNumFrames()/setFrame()
+        // and the play controls below can animate it.
+        model = v.addModelsAsFrames(text, format)
+        autoBond(model)
+        cellRef.current = null
+      } else if (gaussFrames && gaussFrames.length > 1) {
+        // Multi-step Gaussian optimisation / relaxed scan → trajectory.
+        model = v.addModelsAsFrames(gaussFrames.join('\n'), 'xyz')
+        autoBond(model)
+        cellRef.current = null
+      } else if (gaussFrames && gaussFrames.length === 1) {
+        model = v.addModel(gaussFrames[0], 'xyz')
+        autoBond(model)
+        cellRef.current = null
+      } else if (xdatFrames && xdatFrames.length > 1) {
+        // VASP XDATCAR ionic steps → trajectory.
+        model = v.addModelsAsFrames(xdatFrames.join('\n'), 'xyz')
+        autoBond(model)
+        cellRef.current = null
+      } else if (xdatFrames && xdatFrames.length === 1) {
+        model = v.addModel(xdatFrames[0], 'xyz')
+        autoBond(model)
+        cellRef.current = null
+      } else if (multibuilt) {
+        // Multi-data-block CIF → concatenated symmetry-expanded XYZ frames.
+        model = v.addModelsAsFrames(multibuilt, 'xyz')
+        autoBond(model)
+        cellRef.current = null
+      } else if (isMultiPdb) {
+        // Multi-MODEL PDB (e.g. NMR ensemble, animation steps).
+        model = v.addModelsAsFrames(text, 'pdb')
+        autoBond(model)
+        cellRef.current = null
+      } else if (isMultiXyz) {
+        // Multi-step XYZ (e.g. geometry optimisation trajectory).
+        model = v.addModelsAsFrames(text, 'xyz')
+        autoBond(model)
+        cellRef.current = null
+      } else if (isMultiSdf) {
+        // Multi-molecule SDF (e.g. a conformer / pose ensemble).
+        model = v.addModelsAsFrames(text, 'sdf')
+        autoBond(model)
+        cellRef.current = null
+      } else if (built) {
+        cellRef.current = built.cell
+        model = v.addModel(built.xyz, 'xyz')
+        autoBond(model)
+      } else {
+        model = v.addModel(text, format)
+        autoBond(model)
+        cellRef.current = null
+      }
+      // Flat (2D) MOL/SDF → ask the RDKit Python sidecar for a real 3D embed +
+      // MMFF/UFF minimization. Sketcher exports and direct 2D imports land
+      // here. (The in-browser RDKit.js is MinimalLib and cannot do this.)
+      if ((format === 'mol' || format === 'sdf') && isModelFlat(model)) {
+        try {
+          const { sdf } = await optimize3D(text)
+          v.clear()
+          model = v.addModel(sdf, 'sdf')
+          autoBond(model)
+        } catch (e) {
+          console.warn('[Moleculer] 3D embed failed, keeping original coordinates:', e)
+        }
+      }
+      modelRef.current = model
+      // Record the central-cell atom serials for the boundary-atom toggle.
+      // When built from a CIF, BuiltAtom.primary flags the atoms inside the
+      // central (0,0,0) conventional cell; boundary = !primary. For any other
+      // structure we treat every atom as "original" (no periodic boundary).
+      origSerialsRef.current = new Set<number>()
+      {
+        const matoms: any[] = model.atoms || []
+        for (let i = 0; i < matoms.length; i++) {
+          const isPrimary = built ? (built.atoms[i]?.primary ?? true) : true
+          if (isPrimary) origSerialsRef.current.add(matoms[i].serial as number)
+        }
+      }
+      // Legacy translation expansion — ONLY for periodic structures that were
+      // NOT already expanded by buildCrystal() above (i.e. when buildCrystal
+      // failed to parse the CIF). buildCrystal already produced the full
+      // supercell, so we skip it in that case. Trajectory frames are never
+      // expanded here (3Dmol owns per-frame geometry).
+      if (!built && !TRAJ_SET.has(format)) {
+      const uc = (model as any).getCrystData?.() ?? (model as any).modelData?.cryst ?? null
+      if (!uc) { /* no-op — not a periodic structure */ }
+      else {
+      const matoms2: any[] = model.atoms || []
+      if (matoms2.length > 0) {
+        let ax = 0, by = 0, cz = 0
+        ax = uc.a ?? 0; by = uc.b ?? 0; cz = uc.c ?? 0
+        if (ax > 0 && by > 0 && cz > 0) {
+          const offsets = [[0,0,0],[ax,0,0],[0,by,0],[0,0,cz],[ax,by,0],[ax,0,cz],[0,by,cz],[ax,by,cz]]
+          // Generate all 8-corner translations of every atom, then deduplicate
+          // and keep only positions that land in or on the primary cell [0,a]×[0,b]×[0,c].
+          const seen = new Set<string>()
+          const deduped: Array<{ elem: string; x: number; y: number; z: number }> = []
+          const EPS = 1e-4
+          const origCount = (model.atoms || []).length
+          for (const a of matoms2) {
+            for (const [dx,dy,dz] of offsets) {
+              if (dx===0 && dy===0 && dz===0) continue
+              const nx = +(a.x??0) + dx
+              const ny = +(a.y??0) + dy
+              const nz = +(a.z??0) + dz
+              // Clamp to primary unit cell: only accept positions on/near faces
+              if (nx < -EPS || nx > ax + EPS || ny < -EPS || ny > by + EPS || nz < -EPS || nz > cz + EPS) continue
+              const key = `${a.elem}|${nx.toFixed(5)}|${ny.toFixed(5)}|${nz.toFixed(5)}`
+              if (seen.has(key)) continue
+              seen.add(key)
+              deduped.push({ elem: a.elem, x: nx, y: ny, z: nz })
+            }
+          }
+          if (deduped.length) {
+            model.addAtoms(deduped as any)
+            // Capture the ACTUAL serials 3Dmol assigned to the copies
+            const boundarySet = new Set<number>()
+            for (let i = origCount; i < (model.atoms || []).length; i++) {
+              boundarySet.add((model.atoms as any)[i].serial as number)
+            }
+            origSerialsRef.current = new Set<number>()
+            for (let i = 0; i < origCount; i++) {
+              origSerialsRef.current.add((model.atoms as any)[i].serial as number)
+            }
+            ;(model as any)._boundaryAtomCount = deduped.length
+            // Clear bonds from the pre-expansion run; autoBond skips if any
+            // atom already has bonds (early return), but after adding copies
+            // we need to re-bond all 14 atoms together.
+            for (const a of (model.atoms || [])) { a.bonds = []; a.bondOrder = [] }
+            autoBond(model)
+            console.log('[boundary] origSerials:', [...origSerialsRef.current], 'first copies:', [...boundarySet].slice(0, 4))
+          }
+        }
+      }
+      }
+      }
+    model.setClickable({}, true, () => {})
+    computeInfo(v)
+    // Capture the trajectory frame count so the play/scrub controls appear.
+    // Covers binary MD trajectories (TRAJ_SET) AND the text multi-frame
+    // families from #650 (multi-MODEL PDB, multi-step XYZ, multi-data CIF).
+    if (TRAJ_SET.has(format) || isMultiPdb || isMultiXyz || isMultiSdf || multibuilt ||
+      (gaussFrames && gaussFrames.length > 1) || (xdatFrames && xdatFrames.length > 1)) {
+      const n = v.getNumFrames?.() ?? 1
+      setTraj((p) => ({ ...p, count: Math.max(1, n), current: 0, playing: false }))
+    }
+    // Save original centroid as fixed click anchor.
+    {
+      const matoms: any[] = model.atoms || []
+      let cx = 0, cy = 0, cz = 0, n = 0
+      for (const a of matoms) { cx += a.x; cy += a.y; cz += a.z; n++ }
+      originAnchorRef.current = n > 0 ? [cx / n, cy / n, cz / n] : [0, 0, 0]
+    }
+    // Coordination polyhedra are OFF by default — the user enables them via
+    // the "Show polyhedra" toggle when wanted. (Previous auto-enable for
+    // low/medium coordination centres was removed: it surprised users and
+    // produced an unexpected orange cage on load.)
+    applyAllStyles(v)
+    rebuildScene(v)
+    v.zoomTo()
+    v.render()
+    setStatus('ready')
+    setSourceText(text)
+    // Restore a frame saved in the persisted MoleculeView, if any. Done after
+    // the scene is built so the viewer, its bonds and the indicator all land
+    // on the right frame together.
+    if (pendingFrameRef.current != null && traj.count > 1) {
+      const fr = pendingFrameRef.current
+      pendingFrameRef.current = null
+      applyFrame(fr)
+    }
+    persistView(skipHistory)
+    } catch (err) {
+      console.error('[Moleculer] loadModel failed:', text.slice(0, 80), err)
+    }
+  }
+
+  // ---- Charge-density volumetric rendering (ML-12) ---------------------
+  // Build the 3Dmol IsoSurfaceSpec. Positive + (optional) negative isosurfaces
+  // are drawn in one pass. Accepts an optional override so slider edits can
+  // re-render with the NEW values immediately (state updates are async).
+  const buildVolSpec = (p: any = volParams): any => {
+    const spec: any = { isoval: p.isoval, color: p.color, opacity: p.opacity }
+    if (p.negIso) {
+      spec.negIso = -p.isoval
+      spec.negColor = p.negColor
+    }
+    return spec
+  }
+
+  // Re-add the charge-density isosurface using the given params. Safe to call
+  // after rebuildScene's removeAllShapes() (which wipes volumetric shapes) —
+  // this mirrors the register-then-rebuild pattern used by polyhedra /
+  // measurements. Also the cheap path used by the slider/colour controls.
+  const renderVolumeWith = (p: any, v: any = viewerRef.current) => {
+    if (!v || !volDataRef.current) return
+    if (volShapeRef.current) { try { v.removeShape(volShapeRef.current) } catch {} volShapeRef.current = null }
+    try {
+      volShapeRef.current = v.addVolumetricData(volDataRef.current.data, volDataRef.current.format, buildVolSpec(p))
+    } catch (e) {
+      console.warn('[Moleculer] volume render failed:', e)
+    }
+  }
+
+  // Re-add the isosurface with the CURRENT volParams (used by rebuildScene).
+  const renderVolume = (v: any = viewerRef.current) => renderVolumeWith(volParams, v)
+
+  // Re-add the molecular surface (SAS / SES / VDW) for the current view state.
+  // The surface is a GLShape that removeAllShapes() wipes, so it must be
+  // re-created here on every rebuild (the same register-then-rebuild pattern
+  // as the charge-density isosurface). Also the cheap path used by the
+  // surface type / opacity controls. addSurface() needs a model in the viewer,
+  // which is always the case after loadModel().
+  const renderSurface = (v: any = viewerRef.current) => {
+    if (!v) return
+    if (surfaceShapeRef.current) {
+      try { v.removeShape(surfaceShapeRef.current) } catch {}
+      surfaceShapeRef.current = null
+    }
+    const kind = viewRef.current.surface
+    if (kind === 'none') return
+    const SD = $3dmolRef.current?.SD
+    if (!SD) return
+    const typeMap: Record<string, any> = { sas: SD.SAS, ses: SD.SES, vdw: SD.VDW }
+    const sdType = typeMap[kind]
+    if (sdType == null) return
+    try {
+      surfaceShapeRef.current = v.addSurface(sdType, {
+        opacity: viewRef.current.surfaceOpacity,
+        colorscheme: 'whiteCarbon',
+      }, {})
+    } catch (e) {
+      console.warn('[Moleculer] surface render failed:', e)
+    }
+  }
+
+  // Switch the surface type (or turn it off) and re-render immediately.
+  const onSurfaceChange = (kind: SurfaceKey) => {
+    setView({ surface: kind })
+    renderSurface()
+    persistView()
+  }
+  // Change the surface opacity and re-render immediately. The slider writes
+  // back on release (persistSliderProps) rather than on every tick.
+  const onSurfaceOpacity = (val: number) => {
+    setView({ surfaceOpacity: val })
+    renderSurface()
+  }
+
+  // Update one or more volParams and immediately re-render the isosurface.
+  const updateVolParam = (patch: Partial<typeof volParams>) => {
+    const next = { ...volParams, ...patch }
+    setVolParams(next)
+    renderVolumeWith(next)
+    const v = viewerRef.current
+    if (v) v.render()
+  }
+
+  // Remove the currently loaded volumetric data (and any on-screen isosurface).
+  const removeVolumeData = () => {
+    const v = viewerRef.current
+    if (v && volShapeRef.current) { try { v.removeShape(volShapeRef.current) } catch {} }
+    volShapeRef.current = null
+    volDataRef.current = null
+    setHasVolume(false)
+    if (v) v.render()
+  }
+
+  // ---- Trajectory (multi-frame) controls -------------------------------
+  // Clear any running self-driven playback timer (handles both setTimeout and
+  // setInterval handles uniformly).
+  const stopTrajTimer = () => {
+    if (trajTimerRef.current != null) {
+      clearTimeout(trajTimerRef.current)
+      clearInterval(trajTimerRef.current)
+      trajTimerRef.current = null
+    }
+  }
+  // Move the viewer to frame `f` and keep the custom cylinder bonds + the
+  // frame indicator in sync. `keepPlaying` keeps the play flag on during the
+  // playback tick (vs. a user scrub, which should pause).
+  const applyFrame = (f: number, keepPlaying = false) => {
+    const v = viewerRef.current
+    if (!v) return
+    const max = trajRef.current.count - 1
+    const clamped = Math.max(0, Math.min(max, f))
+    v.setFrame(clamped).then(() => {
+      rebuildScene(v)
+      v.render()
+    }).catch(() => {})
+    setTraj((p) => ({ ...p, current: clamped, playing: keepPlaying ? p.playing : false }))
+  }
+  const playTraj = () => {
+    const v = viewerRef.current
+    if (!v || trajRef.current.count <= 1) return
+    stopTrajTimer()
+    setTraj((p) => ({ ...p, playing: true }))
+    // Recursively schedule each step with setTimeout so the cadence tracks the
+    // speed slider live (a fixed interval would ignore mid-play speed changes).
+    const tick = () => {
+      const p = trajRef.current
+      let next = p.current + 1
+      let stop = false
+      if (next > p.count - 1) {
+        if (p.loop) next = 0
+        else stop = true
+      }
+      if (stop) {
+        stopTrajTimer()
+        setTraj((q) => ({ ...q, playing: false }))
+        return
+      }
+      applyFrame(next, true)
+      const ms = Math.max(16, Math.round(600 / p.speed))
+      trajTimerRef.current = window.setTimeout(tick, ms)
+    }
+    trajTimerRef.current = window.setTimeout(tick, Math.max(16, Math.round(600 / trajRef.current.speed)))
+  }
+  const pauseTraj = () => {
+    stopTrajTimer()
+    setTraj((p) => ({ ...p, playing: false }))
+  }
+  const setTrajFrame = (f: number) => {
+    // Scrubbing always pauses playback, then jumps to the chosen frame.
+    stopTrajTimer()
+    applyFrame(f, false)
+    persistView(true)
+  }
+  const setTrajSpeed = (s: number) => {
+    // Speed is read live by the playback tick, so just update state.
+    setTraj((p) => ({ ...p, speed: s }))
+  }
+
+  // Add `count` hydrogens to the given atom, rearranging existing H atoms so
+  // the new total (existing H + count) is evenly distributed. 3Dmol 2.5.5 has
+  // no built-in addHydrogens, so we place them ourselves.
+  const addHydrogens = (serial: number, count = 1) => {
+    const v: any = viewerRef.current
+    const model: any = modelRef.current
+    if (!v || !model || !model.atoms) return
+    const atoms: any[] = model.atoms
+    const center = atoms.find((x: any) => x.serial === serial)
+    if (!center) return
+    const elem = (center.elem || '').toUpperCase()
+    if (elem === 'H') { notify?.(t('moleculer.cannotAddHtoH')); return }
+    // Collect neighbours: existing H atoms vs non-H neighbours
+    const existingH: any[] = []
+    const nonHDirs: V3[] = []
+    for (const bi of (center.bonds || [])) {
+      const nb = atoms[bi]
+      if (!nb) continue
+      const dir = vunit(vsub([nb.x, nb.y, nb.z], [center.x, center.y, center.z]))
+      if ((nb.elem || '').toUpperCase() === 'H') existingH.push(nb)
+      else nonHDirs.push(dir)
+    }
+    const total = nonHDirs.length + existingH.length + count
+    const canon = canonicalDirs(total)
+    // Align canonical directions to existing non-H neighbours
+    let R: (v: V3) => V3 = (v) => v
+    if (nonHDirs.length > 0) {
+      let cm: V3 = [0, 0, 0]
+      for (let i = 0; i < nonHDirs.length; i++) cm = vadd(cm, canon[i])
+      cm = vunit(cm)
+      let em: V3 = [0, 0, 0]
+      for (const d of nonHDirs) em = vadd(em, d)
+      em = vunit(em)
+      R = vlen(em) < 1e-6 ? rotAlign(canon[0], nonHDirs[0]) : rotAlign(cm, em)
+    }
+    // Compute H positions (existing H + new H)
+    const startIdx = nonHDirs.length
+    const hPositions: V3[] = []
+    const L = bondLength(elem, 'H')
+    for (let i = 0; i < existingH.length + count; i++) {
+      const dir = R(canon[startIdx + i])
+      hPositions.push(vadd([center.x, center.y, center.z], vscale(dir, L)))
+    }
+    const centerSerial = center.serial
+    if (existingH.length > 0) model.removeAtoms(existingH)
+    const atoms2: any[] = model.atoms
+    const cAtom = atoms2.find((a: any) => a.serial === centerSerial)
+    if (!cAtom) { notify?.(t('moleculer.centerAtomLost')); return }
+    let maxSerial = 0
+    for (const a of atoms2) if ((a.serial as number) > maxSerial) maxSerial = a.serial as number
+    const nextIndex = atoms2.length
+    const hSpecs = hPositions.map((pos, i) => ({
+      elem: 'H',
+      x: pos[0], y: pos[1], z: pos[2],
+      serial: maxSerial + i + 1,
+      index: nextIndex + i,
+      bonds: [] as number[],
+      bondOrder: [] as number[],
+    }))
+    model.addAtoms(hSpecs)
+    const hStart = atoms2.length - hSpecs.length
+    for (let k = 0; k < hSpecs.length; k++) {
+      const hAtom = atoms2[hStart + k]
+      hAtom.bonds.push(cAtom.index)
+      hAtom.bondOrder.push(1)
+      cAtom.bonds.push(hAtom.index)
+      cAtom.bondOrder.push(1)
+    }
+    // Persist as XYZ
+    const allAtoms: any[] = model.atoms
+    const xyzBody = allAtoms
+      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
+      .join('\n')
+    const xyzText = `${allAtoms.length}\nChemThisTry added H\n${xyzBody}`
+    savedModel.current = { text: xyzText, format: 'xyz' }
+    selectedRef.current = new Set()
+    selectedBondsRef.current = new Set()
+    setActiveAtom(null)
+    computeInfo(v)
+    applyAllStyles(v)
+    rebuildScene(v)
+    setSourceText(xyzText)
+    persistView()
+    notify?.(`Added ${count} hydrogen${count > 1 ? 's' : ''} to ${elem}${serial}`)
+    consoleLog(`Add H: +${count} H on ${elem}${serial}`)
+  }
+  // Single-hydrogen entry point (toolbar Add-H mode + ring pre-hydrogenation).
+  const addHydrogenToSerial = (serial: number) => addHydrogens(serial, 1)
+  // Set an atom's total hydrogen count: remove existing H, then add `h`.
+  const setHydrogenCount = (serial: number, h: number) => {
+    const model: any = modelRef.current
+    if (!model || !model.atoms) return
+    const center = findAtom(serial)
+    if (!center) return
+    const existingH = model.atoms.filter(
+      (a: any) => (a.elem || '').toUpperCase() === 'H' && (a.bonds || []).includes(center.index),
+    )
+    if (existingH.length > 0) model.removeAtoms(existingH)
+    addHydrogens(serial, h)
+  }
+
+  // Delete the atom with the given serial from the model.
+  const deleteAtomBySerial = (serial: number) => {
+    const v: any = viewerRef.current
+    const model: any = modelRef.current
+    if (!v || !model || !model.atoms || model.atoms.length <= 1) {
+      notify?.(t('moleculer.cannotDeleteLast'))
+      return
+    }
+    const atoms: any[] = model.atoms
+    const target = atoms.find((x: any) => x.serial === serial)
+    if (!target) return
+    const elem = (target.elem || 'X').toUpperCase()
+    model.removeAtoms([target])
+    // Persist as XYZ
+    const allAtoms: any[] = model.atoms
+    const xyzBody = allAtoms
+      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
+      .join('\n')
+    const xyzText = `${allAtoms.length}\nChemThisTry deleted atom\n${xyzBody}`
+    savedModel.current = { text: xyzText, format: 'xyz' }
+    selectedRef.current = new Set()
+    selectedBondsRef.current = new Set()
+    setActiveAtom(null)
+    computeInfo(v)
+    applyAllStyles(v)
+    rebuildScene(v)
+    setSourceText(xyzText)
+    persistView()
+    notify?.(t('moleculer.deletedAtom').replace('{elem}',elem).replace('{serial}',String(serial)))
+  }
+
+  // Restore a saved .mlcl view into the live refs + UI, then (re)load model.
+  const applyMlclView = (view: MoleculeView) => {
+    const next: ViewState = {
+      style: view.style,
+      atomScale: view.atomScale,
+      bondRadius: view.bondRadius,
+      colorScheme: view.colorScheme,
+      uniformColor: view.uniformColor,
+      showUnitCell: view.showUnitCell,
+      showAxes: view.showAxes,
+      spin: view.spin,
+      spinSpeed: view.spinSpeed,
+      bgColor: view.bgColor,
+      showAtoms: view.showAtoms,
+      showBonds: view.showBonds,
+      showPolyhedra: view.showPolyhedra,
+      showBoundaryAtoms: view.showBoundaryAtoms ?? true,
+      showAtomLabels: view.showAtomLabels ?? false,
+      showAtomIndices: view.showAtomIndices ?? false,
+      cellLineWidth: view.cellLineWidth ?? 2,
+      bondVis: view.bondVis || {},
+      atomOverrides: view.atomOverrides || {},
+      surface: view.surface ?? 'none',
+      surfaceOpacity: view.surfaceOpacity ?? 0.6,
+      renderStyle: view.renderStyle === 'outline' ? 'outline' : 'standard',
+      outlineColor: view.outlineColor ?? '#000000',
+      outlineWidth: view.outlineWidth ?? 0.1,
+    }
+    viewRef.current = next
+    setUi(next)
+    selectedRef.current = new Set(view.selected || [])
+    selectedBondsRef.current = new Set(view.selectedBonds || [])
+    measurementsRef.current = view.measurements || []
+    setMeasurements(measurementsRef.current)
+    setPendingCount(0)
+    pendingRef.current = []
+    // Defer camera restore: the viewer may not have a model loaded yet.
+    // The mount / loadModel effects will pick it up.
+    if (view.camera) savedCamRef.current = view.camera
+    // Defer frame restore for multi-frame documents until loadModel has built
+    // the frame model and can land the viewer on the saved frame.
+    if (view.frame != null && view.frame > 0) pendingFrameRef.current = view.frame
+  }
+
+  // ---- Atom picking (left click) ---------------------------------------
+  // addH mode → add one H to that atom. deleteAtom mode → remove it.
+  // select mode → single-select unless Ctrl/Cmd held (then additive toggle).
+  // distance/angle/dihedral → accumulate for measurement.
+  const handlePick = (pick: AtomPick, ctrlKey = false) => {
+    const mode = modeRef.current
+
+    // addH & deleteAtom: act on the clicked atom directly
+    if (mode === 'addH' || mode === 'deleteAtom') {
+      selectedRef.current = new Set([pick.serial])
+      setActiveAtom(pick.serial)
+      consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
+      applyAllStyles(viewerRef.current)
+      // Small delay so the highlight flash is visible before the scene rebuild
+      setTimeout(() => {
+        if (mode === 'addH') addHydrogenToSerial(pick.serial)
+        else deleteAtomBySerial(pick.serial)
+      }, 80)
+      return
+    }
+
+    if (mode === 'select') {
+      if (ctrlKey) {
+        // Additive toggle (Ctrl / Cmd held)
+        const set = selectedRef.current
+        const wasSelected = set.has(pick.serial)
+        if (wasSelected) set.delete(pick.serial)
+        else set.add(pick.serial)
+        setActiveAtom(pick.serial)
+        consoleLog(wasSelected ? `Deselected ${pick.elem}${pick.serial}` : `Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
+      } else {
+        const set = selectedRef.current
+        if (set.size === 1 && set.has(pick.serial)) {
+          // Clicking the already-sole-selected atom again → toggle it off
+          set.delete(pick.serial)
+          selectedRef.current = set
+          consoleLog(`Deselected ${pick.elem}${pick.serial}`)
+        } else {
+          // Single-select: replace selection with just this atom (deselects others)
+          selectedRef.current = new Set([pick.serial])
+          setActiveAtom(pick.serial)
+          consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
+        }
+      }
+      applyAllStyles(viewerRef.current)
+      rebuildScene()
+      persistView()
+      return
+    }
+
+    // distance / angle / dihedral: also accumulate for measurement
+    const set = selectedRef.current
+    const wasSelected = set.has(pick.serial)
+    if (wasSelected) set.delete(pick.serial)
+    else set.add(pick.serial)
+    setActiveAtom(pick.serial)
+    if (!wasSelected) {
+      consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
+    } else {
+      consoleLog(`Deselected ${pick.elem}${pick.serial}`)
+    }
+    pendingRef.current = [...pendingRef.current, pick]
+    setPendingCount(pendingRef.current.length)
+    applyAllStyles(viewerRef.current)
+    rebuildScene()
+    const need = MEASURE_NEED[mode]
+    if (pendingRef.current.length >= need) {
+      const atoms = pendingRef.current
+      const value = computeValue(mode, atoms)
+      const m: Measurement = { id: idRef.current++, type: mode, atoms, value }
+      measurementsRef.current = [...measurementsRef.current, m]
+      setMeasurements(measurementsRef.current)
+      // Log the result
+      const label = atoms.map((a) => a.elem + a.serial).join(' → ')
+      const unit = MEASURE_UNIT[mode]
+      consoleLog(`${MEASURE_TITLE[mode]}: ${label} = ${value.toFixed(mode === 'distance' ? 3 : 1)}${unit}`)
+      // Un-highlight the atoms that just formed this measurement (they were
+      // also added to the persistent orange highlight set on each click).
+      const measured = new Set(atoms.map((a) => a.serial))
+      if (measured.size) {
+        const next = new Set(selectedRef.current)
+        for (const s of measured) next.delete(s)
+        selectedRef.current = next
+      }
+      pendingRef.current = []
+      setPendingCount(0)
+      rebuildScene()
+      applyAllStyles(viewerRef.current)
+      persistView()
+    }
+  }
+
+  // ---- Bond picking (left click in select mode) -------------------------
+  // Toggle bond selection.  Bonds are identified by "i-j" key (sorted).
+  const handleBondPick = (bp: NonNullable<ReturnType<typeof pickBond>>, ctrlKey = false) => {
+    const bkey = bp.i < bp.j ? `${bp.i}-${bp.j}` : `${bp.j}-${bp.i}`
+    if (modeRef.current === 'select') {
+      if (ctrlKey) {
+        // Additive toggle
+        const set = selectedBondsRef.current
+        if (set.has(bkey)) set.delete(bkey)
+        else set.add(bkey)
+      } else {
+        const set = selectedBondsRef.current
+        if (set.size === 1 && set.has(bkey)) {
+          // Clicking the already-sole-selected bond again → toggle it off
+          set.delete(bkey)
+          selectedBondsRef.current = set
+        } else {
+          // Single-select: replace selection with just this bond
+          selectedBondsRef.current = new Set([bkey])
+        }
+      }
+    }
+    consoleLog(`${selectedBondsRef.current.has(bkey) ? 'Selected' : 'Deselected'} bond ${bp.ei}${bp.i}–${bp.ej}${bp.j} (order=${bp.order})`)
+    rebuildScene(viewerRef.current)
+    persistView()
+  }
+
+  // Pick atom by projecting every atom to screen space and choosing the
+  // closest to the click in pixels. Size-independent — hydrogen (tiny VDW
+  // radius) is just as easy to click as carbon, while still rendering smaller.
+  // Avoids 3Dmol's targetedObjects raycaster, whose hit area is the displayed
+  // sphere radius and is too small for H to ever be hit.
+  const pickAtom = (ev: MouseEvent): AtomPick | null => {
+    const v: any = viewerRef.current
+    if (!v) return null
+    const model: any = modelRef.current
+    if (!model?.atoms?.length) return null
+    // ev.pageX / pageY and v.modelToScreen() are both in page coordinates,
+    // so they are directly comparable (see 3Dmol GLViewer.canvasOffset/modelToScreen).
+    const px = ev.pageX
+    const py = ev.pageY
+    const tol = 18 // pixels
+    let best: any = null
+    let bestD = tol * tol
+    let checked = 0
+    for (const a of model.atoms) {
+      if (typeof a.x !== 'number') continue
+      checked++
+      const s = v.modelToScreen({ x: a.x, y: a.y, z: a.z })
+      const dx = s.x - px
+      const dy = s.y - py
+      const d2 = dx * dx + dy * dy
+      if (d2 < bestD) { bestD = d2; best = a }
+    }
+    if (!best) {
+      console.log(`[ChemThisTry] pick: no atom within ${tol}px (checked ${checked}/${model.atoms.length})`)
+      return null
+    }
+    return { serial: best.serial, x: best.x, y: best.y, z: best.z, elem: best.elem || 'X' }
+  }
+
+  // Camera-facing screen basis at a model-space anchor point `p`.
+  //
+  // We invert 3Dmol's *forward* projector (modelToScreen, which correctly
+  // applies the modelGroup transform + camera) numerically via a 2×2 Jacobian:
+  // sample two nearby model points offset by +e along model-x / model-y,
+  // project both, and read off the screen displacement. This gives, per 1px of
+  // screen motion, the corresponding model-space delta — robust to any
+  // modelGroup transform, camera pan/zoom/rotation and perspective. The
+  // *raw* (scaled) columns are the model delta per px (used to place a world
+  // point under the cursor); the *unit* columns are used to lay out a ring of
+  // fixed real size in the screen plane.
+  const cameraBasis = (v: any, p: { x: number; y: number; z: number }) => {
+    const sc: any = v.modelToScreen({ x: p.x, y: p.y, z: p.z })
+    const e = 0.5
+    // Perturb along ALL THREE world axes so the un-projection has a real
+    // depth (Z) component. The old version only perturbed X/Y and then forced
+    // the Z components of rpx/dpx to 0, which froze the readout's Z at the
+    // anchor's Z and made X/Y wrong once the model was rotated.
+    const sx: any = v.modelToScreen({ x: p.x + e, y: p.y, z: p.z })
+    const sy: any = v.modelToScreen({ x: p.x, y: p.y + e, z: p.z })
+    const sz: any = v.modelToScreen({ x: p.x, y: p.y, z: p.z + e })
+    // Full 2x3 Jacobian of screen position w.r.t. world X, Y, Z.
+    const J00 = (sx.x - sc.x) / e, J01 = (sy.x - sc.x) / e, J02 = (sz.x - sc.x) / e
+    const J10 = (sx.y - sc.y) / e, J11 = (sy.y - sc.y) / e, J12 = (sz.y - sc.y) / e
+    // Rows of J as 3-vectors: J = [r0; r1].
+    const r0 = [J00, J01, J02]
+    const r1 = [J10, J11, J12]
+    const a = J00 * J00 + J01 * J01 + J02 * J02 // r0·r0
+    const b = J00 * J10 + J01 * J11 + J02 * J12 // r0·r1
+    const c = J10 * J10 + J11 * J11 + J12 * J12 // r1·r1
+    const det = a * c - b * b
+    if (Math.abs(det) < 1e-12) {
+      // Degenerate (camera looking straight down a world axis): fall back to
+      // a world XY-aligned basis with no depth information.
+      return { rpx: [1, 0, 0] as V3, dpx: [0, 1, 0] as V3, rUnit: [1, 0, 0] as V3, dUnit: [0, 1, 0] as V3 }
+    }
+    // Moore-Penrose pseudo-inverse pinv(J) = Jᵀ(JJᵀ)⁻¹. Its two columns are the
+    // world-space (x,y,z) displacement per +1 screen pixel in x and y. Because
+    // the pseudo-inverse yields the minimum-norm solution, the resulting world
+    // delta lies exactly on the plane through the anchor perpendicular to the
+    // view direction — i.e. the cursor ray's hit point on the camera-facing
+    // plane (the "projection perpendicular to the line of sight").
+    const rpx: V3 = [
+      (c * r0[0] - b * r1[0]) / det,
+      (c * r0[1] - b * r1[1]) / det,
+      (c * r0[2] - b * r1[2]) / det,
+    ]
+    const dpx: V3 = [
+      (-b * r0[0] + a * r1[0]) / det,
+      (-b * r0[1] + a * r1[1]) / det,
+      (-b * r0[2] + a * r1[2]) / det,
+    ]
+    return { rpx, dpx, rUnit: vunit(rpx), dUnit: vunit(dpx) }
+  }
+
+  // World-space point under a click, on the camera-facing plane through the
+  // molecule centroid. Used to drop a standalone fragment exactly where the
+  // user clicked. Built from the Jacobian-inverted forward projector so it is
+  // exact regardless of camera framing / model transform — the fragment lands
+  // under the cursor pixel.
+  const clickWorldPoint = (ev: MouseEvent, anchor: V3 = originAnchorRef.current): V3 => {
+    const v: any = viewerRef.current
+    // The anchor defines which camera-facing plane the cursor projects onto.
+    // Fragment dropping uses the molecule centroid so pieces land near the
+    // structure; the coordinate readout passes the world ORIGIN so it reports
+    // the projection onto the plane through (0,0,0) perpendicular to the line
+    // of sight (per the spec) rather than onto the centroid's plane.
+    const b = cameraBasis(v, { x: anchor[0], y: anchor[1], z: anchor[2] })
+    const sc: any = v.modelToScreen({ x: anchor[0], y: anchor[1], z: anchor[2] })
+    const dxpx = (ev.pageX as number) - sc.x
+    const dypx = (ev.pageY as number) - sc.y
+    return [
+      anchor[0] + dxpx * b.rpx[0] + dypx * b.dpx[0],
+      anchor[1] + dxpx * b.rpx[1] + dypx * b.dpx[1],
+      anchor[2] + dxpx * b.rpx[2] + dypx * b.dpx[2],
+    ] as V3
+  }
+
+  // --- live debug overlays: cursor world-coords + axis-direction gizmo ------
+  const centroidOf = (): V3 => {
+    const model: any = modelRef.current
+    let cx = 0, cy = 0, cz = 0, n = 0
+    for (const a of (model?.atoms || [])) {
+      if (typeof (a as any).x !== 'number') continue
+      cx += (a as any).x as number; cy += (a as any).y as number; cz += (a as any).z as number; n++
+    }
+    return n > 0 ? ([cx / n, cy / n, cz / n] as V3) : ([0, 0, 0] as V3)
+  }
+  // On-screen (CSS-px, y-down) direction of each world axis, found by
+  // projecting a unit step along the axis and differencing — exactly the
+  // screen orientation the camera currently shows. Also reports whether the
+  // projected frame currently *appears* right- or left-handed (view-dependent:
+  // a right-handed world viewed from "behind" reads as left-handed).
+  const computeAxisDirs = (): { x: [number, number]; y: [number, number]; z: [number, number]; rh: boolean } | null => {
+    const v: any = viewerRef.current
+    if (!v) return null
+    const c = centroidOf()
+    const s0: any = v.modelToScreen({ x: c[0], y: c[1], z: c[2] })
+    const dir = (ax: V3): [number, number] => {
+      const t: any = v.modelToScreen({ x: c[0] + ax[0], y: c[1] + ax[1], z: c[2] + ax[2] })
+      const dx = t.x - s0.x, dy = t.y - s0.y
+      const L = Math.hypot(dx, dy) || 1
+      return [dx / L, dy / L]
+    }
+    const x = dir([1, 0, 0])
+    const y = dir([0, 1, 0])
+    const z = dir([0, 0, 1])
+    // Screen space is y-down. For a right-handed world frame, the 2D
+    // projection reads right-handed when cross2D(X,Y) < 0 and left-handed when
+    // > 0. (A right-handed frame seen from behind looks mirrored — same reason
+    // a right hand looks left in a mirror.) Guard the degenerate case where an
+    // axis points straight at the camera.
+    const cross = x[0] * y[1] - x[1] * y[0]
+    const rh = Math.abs(cross) < 1e-3 ? true : cross < 0
+    const next = { x, y, z, rh }
+    setAxisDirs(next)
+    return next
+  }
+  const onHostMouseMove = (ev: ReactMouseEvent<HTMLDivElement>) => {
+    const v: any = viewerRef.current
+    if (!v || !modelRef.current) return
+    // Report the cursor's world coordinate on the plane through the world
+    // ORIGIN perpendicular to the line of sight (spec), not the centroid plane.
+    setCursorXYZ(clickWorldPoint(ev.nativeEvent, [0, 0, 0]))
+    computeAxisDirs()
+  }
+
+  // Pick a bond by projecting both endpoints to screen and measuring the
+  // click's distance to the on-screen segment. Returns the nearest bond
+  // (including its atom serials, element symbols, bond order and 3D midpoint).
+  const pickBond = (ev: MouseEvent): { i: number; j: number; ei: string; ej: string; order: number; mid: V3 } | null => {
+    const v: any = viewerRef.current
+    const model: any = modelRef.current
+    if (!v || !model?.atoms) return null
+    const px = ev.pageX, py = ev.pageY
+    const tol = 12 // pixels
+    let best: { i: number; j: number; ei: string; ej: string; order: number; mid: V3 } | null = null
+    let bestD = tol
+    for (const a of model.atoms) {
+      const nbs = a.bonds || []
+      for (const bi of nbs) {
+        if (bi <= a.index) continue // count each bond once (lower index first)
+        const b = model.atoms[bi]
+        if (!b) continue
+        const s1 = v.modelToScreen({ x: a.x, y: a.y, z: a.z })
+        const s2 = v.modelToScreen({ x: b.x, y: b.y, z: b.z })
+        const d = distToSegment(px, py, s1.x, s1.y, s2.x, s2.y)
+        if (d < bestD) {
+          const oi = nbs.indexOf(bi)
+          bestD = d
+          best = {
+            i: a.serial, j: b.serial, ei: a.elem || 'X', ej: b.elem || 'X',
+            order: (a.bondOrder?.[oi] as number) || 1,
+            mid: [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2] as V3,
+          }
+        }
+      }
+    }
+    return best
+  }
+
+  // ---- Mouse / trackpad controls (configurable per control scheme) ----
+  // Supported schemes: Blender (default), 3ds Max, Crystal viewer. The mapping below
+  // decides which pointer button + modifier triggers rotate vs. pan, whether
+  // the mouse wheel zooms, and which combo resets the view.
+  const [scheme, setScheme] = useState<MoleculerControlScheme>(
+    () => getUserPrefs().moleculerControlScheme || 'blender',
+  )
+  useEffect(() => {
+    const sync = () => setScheme(getUserPrefs().moleculerControlScheme || 'blender')
+    window.addEventListener(PREFS_CHANGED_EVENT, sync)
+    return () => window.removeEventListener(PREFS_CHANGED_EVENT, sync)
+  }, [])
+
+  const CONTROL_SCHEMES: Record<MoleculerControlScheme, {
+    rotateBtn: number; rotateAlt: boolean; rotateShift: boolean
+    panBtn: number; panAlt: boolean; panShift: boolean
+    wheelZoom: boolean
+    resetBtn: number; resetAlt: boolean; resetShift: boolean
+  }> = {
+    blender: {
+      rotateBtn: 1, rotateAlt: false, rotateShift: false, // middle
+      panBtn: 2, panAlt: false, panShift: false,          // right
+      wheelZoom: false,
+      resetBtn: 1, resetAlt: true, resetShift: false,     // Alt+Middle
+    },
+    '3dsmax': {
+      rotateBtn: 1, rotateAlt: true, rotateShift: false,  // Alt+Middle
+      panBtn: 1, panAlt: false, panShift: false,          // middle
+      wheelZoom: true,
+      resetBtn: 2, resetAlt: true, resetShift: false,     // Alt+Right
+    },
+    vesta: {
+      rotateBtn: 0, rotateAlt: false, rotateShift: false, // left-drag
+      panBtn: 2, panAlt: false, panShift: false,          // right-drag
+      wheelZoom: true,
+      resetBtn: 1, resetAlt: true, resetShift: false,     // Alt+Middle
+    },
+  }
+
+  const dragActionRef = useRef<'rotate' | 'pan' | null>(null)
+  const movedRef = useRef(false)
+  const startRef = useRef({ x: 0, y: 0 })
+  const cqRef = useRef<any>(null)
+  const modelPosRef = useRef<any>(null)
+
+  useEffect(() => {
+    const host = hostRef.current
+    const v = viewerRef.current
+    if (!host || !v) return
+
+    const getXY = (ev: MouseEvent) => ({ x: v.getX(ev), y: v.getY(ev) })
+
+    const rotateBy = (dxr: number, dyr: number) => {
+      const r = Math.hypot(dxr, dyr)
+      if (r === 0) return
+      const rs = Math.sin((r * Math.PI)) / r
+      v.dq.x = Math.cos(r * Math.PI)
+      v.dq.y = 0
+      v.dq.z = rs * dxr
+      v.dq.w = -rs * dyr
+      const cq = cqRef.current ?? v.rotationGroup.quaternion.clone()
+      v.rotationGroup.quaternion.set(1, 0, 0, 0)
+      v.rotationGroup.quaternion.multiply(v.dq)
+      v.rotationGroup.quaternion.multiply(cq)
+      v.show()
+      computeAxisDirs()
+    }
+    const panBy = (dxPx: number, dyPx: number) => {
+      const ratioX = v.renderer.getXRatio()
+      const ratioY = v.renderer.getYRatio()
+      const t = v.screenOffsetToModel(ratioX * dxPx, ratioY * dyPx)
+      const base = modelPosRef.current ?? v.modelGroup.position.clone()
+      v.modelGroup.position.addVectors(base, t)
+      v.show()
+      computeAxisDirs()
+    }
+
+    const onDown = (ev: MouseEvent) => {
+      const sc = CONTROL_SCHEMES[scheme]
+      const btn = ev.button
+      // Reset view gesture (no drag).
+      if (btn === sc.resetBtn && ev.altKey === sc.resetAlt && ev.shiftKey === sc.resetShift) {
+        ev.preventDefault()
+        ev.stopPropagation()
+        v.rotationGroup.quaternion.set(1, 0, 0, 0)
+        v.modelGroup.position.set(0, 0, 0)
+        v.zoomTo()
+        v.show()
+        computeAxisDirs()
+        dragActionRef.current = null
+        movedRef.current = false
+        return
+      }
+      const fragMode = modeRef.current === 'fragment'
+      let action: 'rotate' | 'pan' | null = null
+      const rotMatch = btn === sc.rotateBtn && ev.altKey === sc.rotateAlt && ev.shiftKey === sc.rotateShift
+      const panMatch = btn === sc.panBtn && ev.altKey === sc.panAlt && ev.shiftKey === sc.panShift
+      if (rotMatch) {
+        // Blender extra: Shift+Middle pans instead of rotating.
+        if (sc.rotateBtn === 1 && ev.shiftKey && scheme === 'blender') action = 'pan'
+        else if (!fragMode || sc.rotateBtn !== 0) action = 'rotate'
+      } else if (panMatch) {
+        action = 'pan'
+      }
+      if (action) {
+        ev.preventDefault()
+        ev.stopPropagation()
+        dragActionRef.current = action
+        movedRef.current = false
+        startRef.current = getXY(ev)
+        cqRef.current = v.rotationGroup.quaternion.clone()
+        modelPosRef.current = v.modelGroup.position.clone()
+        return
+      }
+      if (btn === 0) {
+        // Selection / placement button (click without drag).
+        ev.preventDefault()
+        ev.stopPropagation()
+        movedRef.current = false
+        startRef.current = getXY(ev)
+        return
+      }
+      if (btn === 2) {
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
+    }
+
+    const onMove = (ev: MouseEvent) => {
+      // Defensive: if no mouse button is held, any in-progress drag must have
+      // ended without a mouseup (e.g. released outside the canvas) — stop it.
+      if (ev.buttons === 0) {
+        dragActionRef.current = null
+        return
+      }
+      const action = dragActionRef.current
+      if (!action) return
+      ev.stopPropagation()
+      ev.preventDefault()
+      movedRef.current = true
+      const p = getXY(ev)
+      const dx = (p.x - startRef.current.x) / v.WIDTH
+      const dy = (p.y - startRef.current.y) / v.HEIGHT
+      const ratioX = v.renderer.getXRatio()
+      const ratioY = v.renderer.getYRatio()
+      if (action === 'rotate') rotateBy(dx * ratioX, dy * ratioY)
+      else panBy(p.x - startRef.current.x, p.y - startRef.current.y)
+    }
+
+    const onUp = (ev: MouseEvent) => {
+      if (ev.button === 0) {
+        ev.stopPropagation()
+        ev.preventDefault()
+        if (modeRef.current === 'fragment') {
+          if (!movedRef.current) {
+            const f = armedRef.current
+            if (!f) setMode('select')
+            else {
+              const atomPick = pickAtom(ev)
+              if (atomPick) addFragment(f, 'atom', atomPick)
+              else {
+                const bondPick = pickBond(ev)
+                if (bondPick) addFragment(f, 'bond', bondPick)
+                else addFragment(f, 'empty', clickWorldPoint(ev))
+              }
+            }
+          }
+          dragActionRef.current = null
+          return
+        }
+        if (!movedRef.current) {
+          const pick = pickAtom(ev)
+          if (pick) handlePick(pick, ev.ctrlKey || ev.metaKey)
+          else {
+            // No atom hit — try picking a bond
+            const bp = pickBond(ev)
+            if (bp) handleBondPick(bp, ev.ctrlKey || ev.metaKey)
+          }
+        }
+        dragActionRef.current = null
+        return
+      }
+      if (dragActionRef.current != null) {
+        ev.stopPropagation()
+        ev.preventDefault()
+        dragActionRef.current = null
+      }
+    }
+
+    const onWheel = (ev: WheelEvent) => {
+      const sc = CONTROL_SCHEMES[scheme]
+      const isPinch = ev.ctrlKey
+      const isMouseWheel = ev.deltaMode !== 0 || Math.abs(ev.deltaY) >= 50
+      const isTrackpad = !isPinch && !isMouseWheel
+      if (isPinch) {
+        ev.preventDefault()
+        ev.stopPropagation()
+        const f = Math.exp(-ev.deltaY * 0.008)
+        v.zoom(f)
+        setMolZoom((z) => Math.max(0.05, Math.min(20, z * f)))
+        return
+      }
+      if (isMouseWheel && sc.wheelZoom) {
+        ev.preventDefault()
+        ev.stopPropagation()
+        const f = Math.exp(-ev.deltaY * 0.01)
+        v.zoom(f)
+        setMolZoom((z) => Math.max(0.05, Math.min(20, z * f)))
+        return
+      }
+      if (isTrackpad) {
+        ev.preventDefault()
+        ev.stopPropagation()
+        cqRef.current = v.rotationGroup.quaternion.clone()
+        modelPosRef.current = v.modelGroup.position.clone()
+        if (ev.shiftKey) panBy(-ev.deltaX, -ev.deltaY)
+        else rotateBy((ev.deltaX / v.WIDTH) * v.renderer.getXRatio(), (ev.deltaY / v.HEIGHT) * v.renderer.getYRatio())
+        return
+      }
+      // Mouse wheel while wheelZoom is disabled (Blender): ignore.
+    }
+
+    const onCtx = (ev: MouseEvent) => {
+      ev.preventDefault()
+      ev.stopPropagation()
+    }
+
+    // ---- Touch (mobile): one-finger rotate, two-finger pinch-zoom + pan ----
+    type TouchMode = 'none' | 'rotate' | 'pinch'
+    let touchMode: TouchMode = 'none'
+    let touchLast = { x: 0, y: 0 }
+    let touchDist = 0
+    let touchMid: { x: number; y: number } | null = null
+    const onTouchStart = (ev: TouchEvent) => {
+      if (!useResponsiveStore.getState().isTouch) return
+      const t = ev.touches
+      if (t.length === 1) {
+        touchMode = 'rotate'
+        touchLast = { x: t[0].clientX, y: t[0].clientY }
+      } else if (t.length >= 2) {
+        touchMode = 'pinch'
+        const [a, b] = [t[0], t[1]]
+        touchDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+        touchMid = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }
+      }
+      ev.preventDefault()
+    }
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!useResponsiveStore.getState().isTouch || touchMode === 'none') return
+      const t = ev.touches
+      if (touchMode === 'rotate' && t.length === 1) {
+        const x = t[0].clientX
+        const y = t[0].clientY
+        const dx = (x - touchLast.x) / v.WIDTH
+        const dy = (y - touchLast.y) / v.HEIGHT
+        rotateBy(dx * v.renderer.getXRatio(), dy * v.renderer.getYRatio())
+        touchLast = { x, y }
+      } else if (touchMode === 'pinch' && t.length >= 2) {
+        const [a, b] = [t[0], t[1]]
+        const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+        const mid = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }
+        if (touchDist > 0) {
+          const f = dist / touchDist
+          v.zoom(f)
+          v.show()
+          setMolZoom((z) => Math.max(0.05, Math.min(20, z * f)))
+        }
+        if (touchMid) panBy(mid.x - touchMid.x, mid.y - touchMid.y)
+        touchDist = dist
+        touchMid = mid
+      }
+      ev.preventDefault()
+    }
+    const onTouchEnd = (ev: TouchEvent) => {
+      if (ev.touches.length === 0) {
+        touchMode = 'none'
+        touchDist = 0
+        touchMid = null
+      } else if (ev.touches.length === 1) {
+        touchMode = 'rotate'
+        touchLast = { x: ev.touches[0].clientX, y: ev.touches[0].clientY }
+        touchDist = 0
+        touchMid = null
+      }
+    }
+    host.addEventListener('touchstart', onTouchStart, { passive: false, capture: true } as EventListenerOptions)
+    host.addEventListener('touchmove', onTouchMove, { passive: false, capture: true } as EventListenerOptions)
+    host.addEventListener('touchend', onTouchEnd, { passive: false, capture: true } as EventListenerOptions)
+    host.addEventListener('touchcancel', onTouchEnd, { passive: false, capture: true } as EventListenerOptions)
+
+    host.addEventListener('mousedown', onDown, true)
+    host.addEventListener('mousemove', onMove, true)
+    host.addEventListener('mouseup', onUp, true)
+    host.addEventListener('wheel', onWheel, { capture: true, passive: false })
+    host.addEventListener('contextmenu', onCtx, true)
+
+    const onKey = (ev: KeyboardEvent) => {
+      // Ignore if user is typing in an input/textarea
+      const tag = (ev.target as HTMLElement)?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea') return
+      const key = ev.key.toLowerCase()
+      if (key === 's') setMode('select')
+      else if (key === 'd') setMode('distance')
+      else if (key === 'a') setMode('angle')
+      else if (key === 'w') setMode('dihedral')
+      else if (key === 'b' && (ev.metaKey || ev.ctrlKey)) { setBondModalOpen(true); ev.preventDefault(); ev.stopPropagation(); return }
+      else if (key === 'escape' && armedRef.current) { armFragment(null); ev.preventDefault(); ev.stopPropagation(); return }
+      else return
+      ev.preventDefault()
+      ev.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey)
+
+    return () => {
+      host.removeEventListener('touchstart', onTouchStart, { capture: true } as EventListenerOptions)
+      host.removeEventListener('touchmove', onTouchMove, { capture: true } as EventListenerOptions)
+      host.removeEventListener('touchend', onTouchEnd, { capture: true } as EventListenerOptions)
+      host.removeEventListener('touchcancel', onTouchEnd, { capture: true } as EventListenerOptions)
+      host.removeEventListener('mousedown', onDown, true)
+      host.removeEventListener('mousemove', onMove, true)
+      host.removeEventListener('mouseup', onUp, true)
+      host.removeEventListener('wheel', onWheel, { capture: true })
+      host.removeEventListener('contextmenu', onCtx, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [status, scheme])
+
+  // ---- Mount: create viewer + load saved/default model -----------------
+  useEffect(() => {
+    let cancelled = false
+    let viewer: any
+    const mountDocId = docId
+    ;(async () => {
+      try {
+        const mod = await import('3dmol')
+        const $3Dmol: any = (mod as any).default ?? mod
+        $3dmolRef.current = $3Dmol
+        if (cancelled || !hostRef.current) return
+        const savedDoc = useProjectStore.getState().docs[docId]?.molecule
+        const text = savedDoc?.text ?? DEFAULT_MOL
+        const format = savedDoc?.format ?? DEFAULT_MOL_FORMAT
+        // Re-resolve a saved *auto* background to the current theme; only a
+        // genuine custom colour (e.g. a picked red) is preserved verbatim.
+        const initialBg = isAutoBgColor(savedDoc?.view?.bgColor)
+          ? defaultSceneBg()
+          : (savedDoc?.view?.bgColor as string)
+        viewer = $3Dmol.createViewer(hostRef.current, {
+          backgroundColor: initialBg,
+          preserveDrawingBuffer: true,
+          orthographic: true,
+        })
+        // Tame the Shift+middle-button pan sensitivity.
+        try {
+          const ctrl = viewer.getControl?.() ?? (viewer as any)._controls
+          if (ctrl) {
+            ctrl.panSpeed = (ctrl.panSpeed ?? 1.0) * 0.3
+            ctrl.rotateSpeed = ctrl.rotateSpeed ?? 1.0
+          }
+        } catch {}
+        viewerRef.current = viewer
+        if (savedDoc?.view) applyMlclView(savedDoc.view)
+        // Apply any saved rendering style (outline / AO) on the freshly created viewer.
+        applyRenderStyle(viewerRef.current, viewRef.current.renderStyle, viewRef.current.outlineColor, viewRef.current.outlineWidth)
+        await loadModel(text, format, true)
+        setStatus('ready')
+        // Capture the "home" view the very first time the model is shown, and
+        // force it to read as a right-handed frame so the reset button always
+        // returns to an intuitive orientation. (A 180° rotation about world Y
+        // just flips which side we view from — it does NOT mirror the
+        // structure, so chiral molecules/crystals stay correct.)
+        const dirs = computeAxisDirs()
+        let home = (viewer.getView() as number[]).slice()
+        if (dirs && !dirs.rh) {
+          try { viewer.rotate('y', 180) } catch { /* noop */ }
+          home = (viewer.getView() as number[]).slice()
+        }
+        homeViewRef.current = home
+      } catch (e) {
+        console.error('3Dmol load failed', e)
+        if (!cancelled) setStatus('error')
+      }
+    })();
+    return () => {
+      cancelled = true
+      try {
+        // Only persist when viewer is ready (not StrictMode double-mount /
+        // uninitialized) and docId is unchanged; avoids overwriting the correct
+        // molecule state in the store with stale init data
+        if (mountDocId === docId && viewerRef.current != null) persistView(true)
+        viewerRef.current?.clear?.()
+        viewerRef.current = null
+      } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    };
+  }, [docId])
+
+  // Reload the model whenever this doc's stored molecule changes externally
+  // (e.g. another Sketcher's "Export to Moleculer" targeting this open page).
+  // Loop-safe: loadModel → persistView writes the same text back, so we skip
+  // when the loaded text + format already match the store.
+  const moleculeDoc = useProjectStore((s) => s.docs[docId]?.molecule)
+  useEffect(() => {
+    if (!moleculeDoc || viewerRef.current == null) return
+    if (savedModel.current.text === moleculeDoc.text && savedModel.current.format === moleculeDoc.format) return
+    savedModel.current = { text: moleculeDoc.text, format: moleculeDoc.format, bonds: moleculeDoc.bonds }
+    loadModel(moleculeDoc.text, moleculeDoc.format, true, moleculeDoc.bonds)
+    if (moleculeDoc.view) applyMlclView(moleculeDoc.view)
+    // Push a fresh thumbnail to any linked canvas figures so they stay in sync
+    // when this molecule changes (e.g. re-imported from Sketcher). The 3D
+    // viewer is alive here, so we can re-capture. Debounced to let 3Dmol settle.
+    const t = setTimeout(() => {
+      const v = viewerRef.current
+      if (!v) return
+      const u = captureImage('fullwindow', 0, 0, false, moleculeMargin / 100, transparentExport)
+      if (u) moleculerLinkBus.emitThumb(docId, u)
+    }, 350)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moleculeDoc])
+
+  // Let a canvas "Update now" button ask this (still-alive) viewer to recapture.
+  useEffect(() => {
+    return moleculerLinkBus.onRecapture((id) => {
+      if (id !== docId || viewerRef.current == null) return
+      const u = captureImage('fullwindow', 0, 0, false, moleculeMargin / 100, transparentExport)
+      if (u) moleculerLinkBus.emitThumb(docId, u)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docId, moleculeMargin, transparentExport])
+
+  // Cmd/Ctrl+E → quick PNG export
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'e') {
+        e.preventDefault()
+        const uri = captureImage('fullwindow', 0, 0, false, moleculeMargin / 100, transparentExport)
+        if (!uri) return
+        const a = document.createElement('a')
+        a.href = uri
+        a.download = `molecule_${docId.slice(-4)}.png`
+        a.click()
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
+
+  // ---- Style / display handlers ----------------------------------------
+  // Apply the chosen rendering style (outline) on the live 3Dmol viewer. It is
+  // a renderer-level flag toggled via setViewStyle, so it survives
+  // rebuildScene()/render() and needs no geometry rebuild.
+  const applyRenderStyle = (v: any, style: RenderStyleKey, outlineColor: string, outlineWidth: number) => {
+    if (!v) return
+    const useOutline = style === 'outline'
+    const params: any = {
+      style: useOutline ? 'outline' : '',
+      color: outlineColor,
+    }
+    if (useOutline) params.width = outlineWidth
+    try { v.setViewStyle(params) } catch (e) { console.warn('[Moleculer] setViewStyle failed', e) }
+    try { v.render() } catch {}
+  }
+
+  const onRenderStyleChange = (key: RenderStyleKey) => {
+    setView({ renderStyle: key })
+    const vs = viewRef.current
+    applyRenderStyle(viewerRef.current, key, vs.outlineColor, vs.outlineWidth)
+    persistView()
+  }
+  const onOutlineColorChange = (c: string) => {
+    setView({ outlineColor: c })
+    const vs = viewRef.current
+    applyRenderStyle(viewerRef.current, vs.renderStyle, c, vs.outlineWidth)
+    persistView()
+  }
+  const onOutlineWidthChange = (w: number) => {
+    setView({ outlineWidth: w })
+    const vs = viewRef.current
+    applyRenderStyle(viewerRef.current, vs.renderStyle, vs.outlineColor, w)
+    persistView()
+  }
+  const onStyleChange = (key: StyleKey) => { setView({ style: key }); applyAllStyles(viewerRef.current); rebuildScene(); persistView() }
+  const onAtomScale = (val: number) => { setView({ atomScale: val }); applyAllStyles(viewerRef.current) }
+  const onBondRadius = (val: number) => { setView({ bondRadius: val }); applyAllStyles(viewerRef.current); rebuildScene() }
+  const onColorScheme = (val: ColorScheme) => { setView({ colorScheme: val }); applyAllStyles(viewerRef.current); rebuildScene(); persistView() }
+  const onUniformColor = (c: string) => { setView({ uniformColor: c }); applyAllStyles(viewerRef.current); rebuildScene(); persistView() }
+  const onToggleUnitCell = () => { const next = !ui.showUnitCell; setView({ showUnitCell: next }); rebuildScene(); persistView() }
+  const onToggleAxes = () => { const next = !ui.showAxes; setView({ showAxes: next }); rebuildScene(); persistView() }
+  const onToggleBoundaryAtoms = () => {
+    const next = !ui.showBoundaryAtoms
+    setView({ showBoundaryAtoms: next })
+    applyAllStyles(viewerRef.current)
+    rebuildScene()
+    persistView()
+  }
+  const onToggleAtomLabels = () => { const next = !ui.showAtomLabels; setView({ showAtomLabels: next }); rebuildScene(); persistView() }
+  const onToggleAtomIndices = () => { const next = !ui.showAtomIndices; setView({ showAtomIndices: next }); rebuildScene(); persistView() }
+  const onToggleAtoms = () => { const next = !ui.showAtoms; setView({ showAtoms: next }); applyAllStyles(viewerRef.current); persistView() }
+  const onToggleBonds = () => { const next = !ui.showBonds; setView({ showBonds: next }); applyAllStyles(viewerRef.current); rebuildScene(); persistView() }
+  // Toggle a single bond's visibility from the Outliner.
+  const toggleBond = (key: string, visible: boolean) => {
+    const next = { ...viewRef.current.bondVis }
+    if (visible) delete next[key]
+    else next[key] = false
+    setView({ bondVis: next })
+    rebuildScene()
+    persistView()
+  }
+  const onTogglePolyhedra = () => { const next = !ui.showPolyhedra; setView({ showPolyhedra: next }); rebuildScene(); persistView() }
+  const onToggleSpin = (next: boolean) => {
+    setView({ spin: next })
+    persistView()
+    const v = viewerRef.current
+    if (!v) return
+    if (next) v.spin(true, ui.spinSpeed)
+    else v.spin(false)
+  }
+  const onSpinSpeed = (s: number) => {
+    setView({ spinSpeed: s })
+    const v = viewerRef.current
+    if (v && ui.spin) v.spin(true, s)
+  }
+  const onBgChange = (c: string) => {
+    if (c !== 'transparent') bgFallbackRef.current = c
+    setView({ bgColor: c })
+    persistView()
+    const v = viewerRef.current
+    if (!v) return
+    if (c === 'transparent') {
+      try {
+        if (v.renderer?.setClearColor) v.renderer.setClearColor(0x000000, 0)
+        if (v.renderer?.setClearAlpha) v.renderer.setClearAlpha(0)
+      } catch {}
+    } else {
+      v.setBackgroundColor(c)
+    }
+    v.render()
+  }
+  const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); computeAxisDirs(); setMolZoom(1) } }
+  // Reset to the standard right-handed "home" view captured on first load.
+  const onResetToRH = () => {
+    const v = viewerRef.current
+    if (!v) return
+    const home = homeViewRef.current
+    if (home) {
+      try { v.setView(home) } catch { /* noop */ }
+    } else {
+      // Fallback: reset rotation to identity (standard RH camera) while
+      // preserving the current zoom/centering (getView indices 0..3).
+      const cur = (v.getView() as number[]).slice()
+      cur[4] = 0; cur[5] = 0; cur[6] = 0; cur[7] = 1
+      try { v.setView(cur) } catch { /* noop */ }
+    }
+    v.render()
+    computeAxisDirs()
+  }
+
+  const setMode = (m: MeasureMode) => {
+    modeRef.current = m
+    setMeasureMode(m)
+    setArmedFragment(null)
+    armedRef.current = null
+    pendingRef.current = []
+    setPendingCount(0)
+    applyAllStyles(viewerRef.current)
+    consoleLog(`Mode: ${MEASURE_TITLE[m]}`)
+  }
+  // Arm a fragment from the toolbox. While armed, clicking the scene applies
+  // it (atom = substitute/attach, bond = insert, empty = add standalone).
+  const armFragment = (f: ArmedFrag | null) => {
+    armedRef.current = f
+    setArmedFragment(f)
+    setFragMenu(null)
+    if (f) {
+      modeRef.current = 'fragment'
+      setMeasureMode('fragment')
+      applyAllStyles(viewerRef.current)
+      const label = f.kind === 'element' ? f.tpl.label : f.value
+      consoleLog(`Fragment armed: ${f.kind === 'element' ? 'Element' : 'Ring'} ${label} — click an atom (substitute/attach), a bond (insert), or empty space (add)`)
+    } else {
+      setMode('select')
+    }
+  }
+  const clearMeasurements = () => {
+    measurementsRef.current = []
+    setMeasurements([])
+    pendingRef.current = []
+    setPendingCount(0)
+    rebuildScene()
+  }
+  const removeMeasurement = (id: number) => {
+    measurementsRef.current = measurementsRef.current.filter((m) => m.id !== id)
+    setMeasurements(measurementsRef.current)
+    rebuildScene()
+  }
+
+  // ---- Per-atom override (Outliner property editor) --------------------
+  const setAtomOverride = (serial: number, patch: { color?: string; scale?: number; visible?: boolean }) => {
+    const cur = viewRef.current.atomOverrides[serial] || {}
+    const next = { ...viewRef.current.atomOverrides, [serial]: { ...cur, ...patch } }
+    setView({ atomOverrides: next })
+    applyAllStyles(viewerRef.current)
+  }
+  const toggleAtomVisible = (serial: number, visible: boolean) => setAtomOverride(serial, { visible })
+  const activeOverride = activeAtom != null ? viewRef.current.atomOverrides[activeAtom] : undefined
+  const effectiveColor = (elem: string, serial: number) => {
+    const ov = viewRef.current.atomOverrides[serial]
+    if (ov?.color) return ov.color
+    if (ui.colorScheme === 'uniform') return ui.uniformColor
+    return cpkColor(elem)
+  }
+  // After an atom's element changes, move each bonded neighbour to the
+  // element-appropriate bond length (along the existing bond direction). This
+  // keeps the *existing* bonds chemically sensible instead of leaving them at
+  // the old element's length. e.g. turning a C in a C–C bond into O should
+  // shorten that bond to the C–O distance.
+  const rescaleBondedNeighbors = (serial: number) => {
+    const model: any = modelRef.current
+    const center = findAtom(serial)
+    if (!model || !center) return
+    const ce = (center.elem || 'C').toUpperCase()
+    for (const bi of (center.bonds || [])) {
+      const nb = model.atoms[bi]
+      if (!nb) continue
+      const d = vsub([nb.x, nb.y, nb.z], [center.x, center.y, center.z])
+      const len = vlen(d)
+      if (len < 1e-6) continue
+      const newLen = bondLength(ce, (nb.elem || 'C').toUpperCase())
+      const dir = vscale(vunit(d), newLen)
+      nb.x = center.x + dir[0]
+      nb.y = center.y + dir[1]
+      nb.z = center.z + dir[2]
+    }
+  }
+
+  // Change the element of an atom in the live 3Dmol model, then rebuild the
+  // source text as XYZ so the change persists in the document / .mlcl export.
+  const changeAtomElement = (serial: number, newElem: string) => {
+    const v: any = viewerRef.current
+    const model: any = modelRef.current
+    if (!v || !model || !model.atoms) return
+    const atom: any = model.atoms.find((x: any) => x.serial === serial)
+    if (!atom) return
+    const elem = newElem.trim()
+    if (!elem) return
+    if ((atom.elem || '').toUpperCase() === elem.toUpperCase()) return
+    atom.elem = elem
+    rescaleBondedNeighbors(serial)
+    const allAtoms: any[] = model.atoms
+    const xyzBody = allAtoms
+      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
+      .join('\n')
+    const xyzText = `${allAtoms.length}\nChemThisTry element change\n${xyzBody}`
+    savedModel.current = { text: xyzText, format: 'xyz' }
+    computeInfo(v)
+    applyAllStyles(v)
+    rebuildScene(v)
+    setSourceText(xyzText)
+    persistView()
+    consoleLog(`Changed atom ${serial} → ${elem}`)
+  }
+
+  // ---- Fragment builder (GaussView-style Element / Ring Fragments) -------
+  const findAtom = (serial: number): any | undefined => {
+    const model: any = modelRef.current
+    return model?.atoms?.find((a: any) => a.serial === serial)
+  }
+  // Wire (or remove) a bond between two atoms by serial, updating both
+  // per-atom `bonds`/`bondOrder` records that 3Dmol renders from.
+  const wireBond = (s1: number, s2: number, order = 1) => {
+    const a = findAtom(s1), b = findAtom(s2)
+    if (!a || !b) return
+    if (!a.bonds.includes(b.index)) { a.bonds.push(b.index); a.bondOrder.push(order) }
+    if (!b.bonds.includes(a.index)) { b.bonds.push(a.index); b.bondOrder.push(order) }
+  }
+  const removeBond = (s1: number, s2: number) => {
+    const a = findAtom(s1), b = findAtom(s2)
+    if (!a || !b) return
+    let i = a.bonds.indexOf(b.index); if (i >= 0) { a.bonds.splice(i, 1); a.bondOrder.splice(i, 1) }
+    i = b.bonds.indexOf(a.index); if (i >= 0) { b.bonds.splice(i, 1); b.bondOrder.splice(i, 1) }
+  }
+  // Count an atom's non-H neighbours (its existing "real" bonds).
+  const countNonHBonds = (serial: number): number => {
+    const center = findAtom(serial)
+    if (!center) return 0
+    const atoms: any[] = modelRef.current?.atoms || []
+    let n = 0
+    for (const bi of (center.bonds || []) as number[]) {
+      const nb = atoms[bi]
+      if (nb && (nb.elem || '').toUpperCase() !== 'H') n++
+    }
+    return n
+  }
+  // All atoms reachable from `startSerial` without passing through
+  // `excludeSerial` — i.e. the fragment on the far side of a cut bond.
+  const subtreeExcluding = (excludeSerial: number, startSerial: number): any[] => {
+    const atoms: any[] = modelRef.current?.atoms || []
+    const start = atoms.find((a: any) => a.serial === startSerial)
+    if (!start) return []
+    const visited = new Set<number>([excludeSerial])
+    const stack: any[] = [start]
+    const out: any[] = []
+    while (stack.length) {
+      const cur = stack.pop()
+      if (!cur || visited.has(cur.serial)) continue
+      visited.add(cur.serial)
+      out.push(cur)
+      for (const bi of (cur.bonds || []) as number[]) {
+        const nb = atoms[bi]
+        if (nb && !visited.has(nb.serial)) stack.push(nb)
+      }
+    }
+    return out
+  }
+  // Common tail for every structural edit: re-serialize to XYZ, refresh all
+  // derived state, redraw, persist and log.
+  const afterEdit = (msg: string) => {
+    const v: any = viewerRef.current
+    const model: any = modelRef.current
+    if (!v || !model) return
+    const allAtoms: any[] = model.atoms
+    const xyzBody = allAtoms
+      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
+      .join('\n')
+    const xyzText = `${allAtoms.length}\nChemThisTry fragment\n${xyzBody}`
+    savedModel.current = { text: xyzText, format: 'xyz' }
+    selectedRef.current = new Set()
+    selectedBondsRef.current = new Set()
+    setActiveAtom(null)
+    computeInfo(v)
+    applyAllStyles(v)
+    rebuildScene(v)
+    setSourceText(xyzText)
+    persistView()
+    notify?.(msg)
+    consoleLog(msg)
+  }
+    // Place a ring (centred at origin in its local frame) into the scene.
+  //  - attach (atom/bond target): anchor atom sits one element-appropriate
+  //    bond length out along the outward direction; the flat ring extends away.
+  //  - standalone (empty): centre the ring outside the molecule along +x.
+  const addRing = (value: string, target: 'atom' | 'bond' | 'empty', data: any) => {
+    const v: any = viewerRef.current
+    const model: any = modelRef.current
+    if (!v || !model || !model.atoms) return
+    const ring = RING_LIBRARY[value]
+    if (!ring) return
+    const atoms: any[] = model.atoms
+    let maxSerial = 0
+    for (const a of atoms) if ((a.serial as number) > maxSerial) maxSerial = a.serial as number
+    const n = ring.atoms.length
+    const base = atoms.length
+    const anchorSerial = maxSerial + 1
+    let targetPos: V3 | null = null
+    let anchorElem = 'C'
+    if (target === 'atom') { targetPos = [data.x, data.y, data.z]; anchorElem = (data.elem || 'C') }
+    else if (target === 'bond') { const a = findAtom(data.i); targetPos = a ? [a.x, a.y, a.z] : null; if (a) anchorElem = a.elem }
+    const ringFirstElem = ring.atoms[0].elem || 'C'
+    const anchorDist = bondLength(anchorElem, ringFirstElem)
+    const worldPos: V3[] = []
+    if (targetPos) {
+      const dir = outwardDir(targetPos, model)
+      const R = Math.hypot(ring.atoms[0].x, ring.atoms[0].y) // circumradius
+      let u: V3, w: V3
+      if (Math.abs(dir[2]) > 0.9) { u = [1, 0, 0]; w = [0, 1, 0] }
+      else { u = vunit(vcross(dir, [0, 0, 1])); w = vunit(vcross(dir, u)) }
+      const anchorWorld = vadd(targetPos, vscale(dir, anchorDist))
+      const ringCenter = vsub(anchorWorld, vscale(u, R))
+      for (const ra of ring.atoms) worldPos.push([ringCenter[0] + ra.x * u[0] + ra.y * w[0], ringCenter[1] + ra.x * u[1] + ra.y * w[1], ringCenter[2] + ra.x * u[2] + ra.y * w[2]])
+    } else {
+      // Place standalone at the clicked world point, lying in the camera-facing
+      // plane so the ring faces the viewer. `data` carries the picked world
+      // coord (see clickWorldPoint); fall back to a constant offset if absent.
+      const c: V3 = (data && Array.isArray(data))
+        ? (data as V3)
+        : standaloneCenter(model, Math.hypot(ring.atoms[0].x, ring.atoms[0].y))
+      // Camera-facing basis: u = screen-right, w = screen-up (so the ring is
+      // upright). Derived from the Jacobian-inverted forward projector so it is
+      // consistent with clickWorldPoint and robust to any model transform.
+      const { rUnit, dUnit } = cameraBasis(v, { x: c[0], y: c[1], z: c[2] })
+      const u = rUnit
+      const w = [-dUnit[0], -dUnit[1], -dUnit[2]]
+      for (const ra of ring.atoms) worldPos.push([c[0] + ra.x * u[0] + ra.y * w[0], c[1] + ra.x * u[1] + ra.y * w[1], c[2] + ra.x * u[2] + ra.y * w[2]])
+    }
+    const specs = ring.atoms.map((ra, k) => ({
+      elem: ra.elem, x: worldPos[k][0], y: worldPos[k][1], z: worldPos[k][2],
+      serial: maxSerial + k + 1, index: base + k, bonds: [] as number[], bondOrder: [] as number[],
+    }))
+    console.log(`[Moleculer] addRing ${value} @`, target === 'empty' ? `(${worldPos[0][0].toFixed(2)}, ${worldPos[0][1].toFixed(2)}, ${worldPos[0][2].toFixed(2)})` : target, 'atoms now', atoms.length + specs.length)
+    for (const [a, b, ord] of ring.bonds) {
+      specs[a].bonds.push(base + b); specs[a].bondOrder.push(ord)
+      specs[b].bonds.push(base + a); specs[b].bondOrder.push(ord)
+    }
+    model.addAtoms(specs)
+    if (targetPos) wireBond(target === 'bond' ? data.i : data.serial, anchorSerial, 1)
+    // Pre-hydrogenate: add `h` H to each ring atom. The anchor (ring[0])
+    // gains one extra bond when attached, so it needs one fewer H.
+    const ringSerials = ring.atoms.map((_, k) => maxSerial + k + 1)
+    for (let k = 0; k < ring.atoms.length; k++) {
+      const ra = ring.atoms[k]
+      let h = ra.h ?? 0
+      if (targetPos && k === 0) h = Math.max(0, h - 1)
+      for (let hh = 0; hh < h; hh++) addHydrogenToSerial(ringSerials[k])
+    }
+    afterEdit(`Added ${value} ring (#${anchorSerial}–#${maxSerial + n})`)
+  }
+  // Apply the currently-armed fragment at the clicked target.
+  const addFragment = (frag: ArmedFrag, target: 'atom' | 'bond' | 'empty', data: any) => {
+    console.log('[Moleculer] addFragment', frag?.kind, target, JSON.stringify(data)?.slice(0, 80))
+    const v: any = viewerRef.current
+    const model: any = modelRef.current
+    if (!v || !model || !model.atoms) {
+      console.warn('[Moleculer] addFragment aborted: viewer/model not ready')
+      return
+    }
+    try {
+      if (frag.kind === 'element') {
+        const tpl = frag.tpl
+        if (!tpl || !tpl.elem) {
+          console.warn('[Moleculer] addFragment: invalid fragment template', tpl)
+          return
+        }
+        const atoms: any[] = model.atoms
+        let maxSerial = 0
+        for (const a of atoms) if ((a.serial as number) > maxSerial) maxSerial = a.serial as number
+        const newSerial = maxSerial + 1
+
+        if (target === 'atom') {
+          // Substitute: change the element, then saturate with H but subtract
+          // the bonds the atom already has. e.g. applying CH4 to an H (which
+          // keeps its single C–H bond) yields CH3, not a 5-coordinate carbon.
+          changeAtomElement(data.serial, tpl.elem)
+          const existing = countNonHBonds(data.serial)
+          setHydrogenCount(data.serial, Math.max(0, tpl.h - existing))
+          afterEdit(`Substituted ${tpl.label} on #${data.serial}`)
+          return
+        }
+
+        if (target === 'bond' && findAtom(data.i) && findAtom(data.j)) {
+          // Insert into the bond, but place the new atom at the element-
+          // appropriate bond length from each end (not the midpoint, which
+          // would give half-length bonds). The far side of the chain is
+          // shifted rigidly so both new bonds take their proper lengths.
+          const A = findAtom(data.i), B = findAtom(data.j)
+          const dir = vunit(vsub([B.x, B.y, B.z], [A.x, A.y, A.z]))
+          const L1 = bondLength(tpl.elem, A.elem)
+          const L2 = bondLength(tpl.elem, B.elem)
+          const origLen = vlen(vsub([B.x, B.y, B.z], [A.x, A.y, A.z])) || (L1 + L2)
+          const xPos: V3 = vadd([A.x, A.y, A.z], vscale(dir, L1))
+          const shift = (L1 + L2) - origLen
+          if (Math.abs(shift) > 1e-6) {
+            for (const s of subtreeExcluding(data.i, data.j)) {
+              s.x += dir[0] * shift; s.y += dir[1] * shift; s.z += dir[2] * shift
+            }
+          }
+          removeBond(data.i, data.j)
+          model.addAtoms([{ elem: tpl.elem, x: xPos[0], y: xPos[1], z: xPos[2], serial: newSerial, index: atoms.length }])
+          wireBond(data.i, newSerial, 1)
+          wireBond(newSerial, data.j, 1)
+          setHydrogenCount(newSerial, Math.max(0, tpl.h - countNonHBonds(newSerial)))
+          afterEdit(`Inserted ${tpl.label} (#${newSerial}) into bond ${data.i}–${data.j}`)
+          return
+        }
+
+        // Standalone (empty space / clicked point): drop the atom at a fixed
+        // offset outside the molecule; no bond is formed here.
+        let pos: V3 = target === 'bond'
+          ? (data.mid as V3)
+          : (data && Array.isArray(data) ? (data as V3) : standaloneCenter(model))
+        if (!pos || !pos.every(Number.isFinite)) pos = standaloneCenter(model)
+        model.addAtoms([{ elem: tpl.elem, x: pos[0], y: pos[1], z: pos[2], serial: newSerial, index: atoms.length }])
+        setHydrogenCount(newSerial, Math.max(0, tpl.h - countNonHBonds(newSerial)))
+        afterEdit(`Added ${tpl.label} (#${newSerial})`)
+        return
+      }
+      addRing(frag.value, target, data)
+    } catch (err) {
+      console.error('[Moleculer] addFragment failed', err)
+      notify?.('Add fragment failed: ' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  // ---- File open / .mlcl import-export ---------------------------------
+  const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const lower = file.name.toLowerCase()
+    // .vesta is a binary ZIP archive — extract the embedded structure (and any
+    // explicit viewer-defined bonds) instead of reading it as text.
+    if (lower.endsWith('.vesta')) {
+      file.arrayBuffer().then((buf) => {
+        const ex = extractVestaStructure(new Uint8Array(buf))
+        if (ex) loadModel(ex.text, ex.format, false, ex.bonds)
+        else notify?.('Could not read crystal-structure file')
+        e.target.value = ''
+      })
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const content = String(reader.result ?? '')
+      if (lower.endsWith('.mlcl') || (content.trim().startsWith('{') && tryParseMlcl(content))) {
+        const mlcl = tryParseMlcl(content)
+        if (mlcl) {
+          if (mlcl.view) applyMlclView(mlcl.view)
+          loadModel(mlcl.molecule.text, mlcl.molecule.format)
+          return
+        }
+      }
+      // Trajectory (multi-frame) files must load via addModelsAsFrames so the
+      // viewer exposes getNumFrames()/setFrame()/animate().
+      if (isTrajName(file.name)) {
+        const ext = '.' + file.name.toLowerCase().split('.').pop()
+        const tfmt = TRAJ_FORMATS[ext] ?? 'xyz'
+        loadModel(content, tfmt)
+        return
+      }
+      let fmt = detectFormat(file.name)
+      if (fmt === 'pdb') fmt = sniffMoleculeFormat(content) ?? 'pdb'
+      loadModel(content, fmt)
+    }
+    reader.readAsText(file)
+    e.target.value = ''
+  }
+  // Load a charge-density volume (cube / dx / vasp / ccp4 / mrc / map) and show
+  // it as an isosurface over the currently loaded structure.
+  const onVolFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const vinfo = volFormatOf(file.name)
+    if (!vinfo) { notify?.('Unsupported volume format'); e.target.value = ''; return }
+    if (!modelRef.current?.atoms?.length) { notify?.(t('moleculer.openFirst')); e.target.value = ''; return }
+    const finish = (data: any) => {
+      volDataRef.current = { data, format: vinfo.fmt }
+      setHasVolume(true)
+      renderVolume()
+      const v = viewerRef.current
+      if (v) v.render()
+      notify?.('Loaded ' + file.name)
+    }
+    if (vinfo.binary) {
+      file.arrayBuffer().then((buf) => finish(new Int8Array(buf))).catch(() => notify?.('Failed to read volume file'))
+    } else {
+      const reader = new FileReader()
+      reader.onload = () => finish(String(reader.result ?? ''))
+      reader.readAsText(file)
+    }
+    e.target.value = ''
+  }
+  const tryParseMlcl = (text: string): { molecule: { text: string; format: string }; view?: MoleculeView } | null => {
+    try {
+      const obj = JSON.parse(text)
+      if (obj && obj.format === 'mlcl' && obj.molecule && obj.molecule.text) return obj
+      return null
+    } catch {
+      return null
+    }
+  }
+  const exportMlcl = async () => {
+    const view = (() => {
+      const v = viewRef.current
+      return {
+        style: v.style, atomScale: v.atomScale, bondRadius: v.bondRadius, colorScheme: v.colorScheme,
+        uniformColor: v.uniformColor, showUnitCell: v.showUnitCell, showAxes: v.showAxes, spin: v.spin,
+        spinSpeed: v.spinSpeed, bgColor: v.bgColor, showAtoms: v.showAtoms, showBonds: v.showBonds,
+        showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices, atomOverrides: v.atomOverrides, surface: v.surface, surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle, outlineColor: v.outlineColor, outlineWidth: v.outlineWidth, selected: [...selectedRef.current],
+        measurements: measurementsRef.current,
+      } as MoleculeView
+    })()
+    const obj = { format: 'mlcl', version: 1, molecule: { text: savedModel.current.text, format: savedModel.current.format }, view }
+    const content = JSON.stringify(obj, null, 2)
+    try {
+      const ipc = (window as any).electron?.ipcRenderer
+      if (ipc) {
+        const res = await ipc.invoke('molecule:saveFile', { defaultName: 'molecule.mlcl', content })
+        if (res) notify(t('moleculer.saved') + ' ' + res)
+      } else {
+        notify(t('moleculer.exportRequiresDesktop'))
+      }
+    } catch (err) {
+      notify('Export failed: ' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+  const onExport = () => {
+    const v = viewerRef.current
+    if (!v) { notify('The 3D molecule viewer is not ready yet'); return }
+    if (!modelRef.current?.atoms?.length) { notify('Open a molecular structure first'); return }
+    setExportModalOpen(true)
+  }
+
+  // Export the *currently displayed* structure to a text format (PDB / CIF /
+  // XYZ / …) via the Python sidecar's ASE backend. Atoms + unit cell are read
+  // straight from the live 3Dmol model so the output matches what's on screen.
+  const doExportStruct = async () => {
+    // `.mlcl` writes the whole scene through exportMlcl() rather than dumping
+    // plain coordinates, so it branches out before any structure handling.
+    if (exportFmt === 'mlcl') {
+      setExportStructOpen(false)
+      await exportMlcl()
+      return
+    }
+    const model: any = modelRef.current
+    if (!model || !model.atoms || model.atoms.length === 0) {
+      notify(t('moleculer.openFirst'))
+      return
+    }
+    // Prefer the cell we captured when we expanded the structure ourselves
+    // (CIF/POSCAR/.vesta paths). Our models feed 3Dmol a plain XYZ document that
+    // carries no cell metadata, so model.getCrystData() is null here.
+    const uc = cellRef.current ?? model.getCrystData?.() ?? model.modelData?.cryst ?? null
+    let cell: number[] | null = null
+    let pbc: boolean[] = [false, false, false]
+    if (uc && Number(uc.a) > 0) {
+      cell = [
+        Number(uc.a), Number(uc.b), Number(uc.c),
+        Number(uc.alpha), Number(uc.beta), Number(uc.gamma),
+      ]
+      pbc = [true, true, true]
+    }
+    // Export only the original (central-cell) atoms for crystal structures;
+    // boundary periodic images are display-only and must not be written out.
+    const orig = origSerialsRef.current
+    const exportAtoms: any[] = orig.size > 0
+      ? model.atoms.filter((a: any) => orig.has(a.serial as number))
+      : model.atoms
+    const atoms: [string, number, number, number][] = exportAtoms.map((a: any) => [
+      (a.elem || 'X').toUpperCase(),
+      Number(a.x) || 0,
+      Number(a.y) || 0,
+      Number(a.z) || 0,
+    ])
+    const fmtDef = STRUCT_FORMATS.find((f) => f.value === exportFmt) ?? STRUCT_FORMATS[0]
+    try {
+      let text: string
+      if (exportFmt === 'vasp') {
+        // Pure-JS POSCAR writer — no Python sidecar / backend required, and
+        // round-trips cleanly back through parseVasp(). Requires a cell.
+        const cp = cellRef.current
+        if (!cp) throw new Error('No unit cell — POSCAR export requires a crystalline structure.')
+        text = writeVasp(cp, atoms.map(([e, x, y, z]) => ({ elem: e, x, y, z })))
+      } else if (exportFmt === 'xyz') {
+        // Pure-JS — no backend needed.
+        text = writeXyz(atoms)
+      } else if (exportFmt === 'extxyz') {
+        text = writeExtxyz(atoms, cellRef.current, pbc)
+      } else if (exportFmt === 'pdb') {
+        text = writePdb(atoms, cellRef.current)
+      } else if (exportFmt === 'cif') {
+        const cp = cellRef.current
+        if (!cp) throw new Error('No unit cell — CIF export requires a crystalline structure.')
+        text = writeCif(atoms, cp)
+      } else {
+        // gen / cfg and any plugin-defined formats still need the desktop
+        // sidecar (or the FastAPI backend on web / HarmonyOS).
+        text = await exportStructure({ format: exportFmt, atoms, cell, pbc })
+      }
+      const ipc = (window as any).electron?.ipcRenderer
+      if (ipc) {
+        const res = await ipc.invoke('molecule:saveFile', {
+          defaultName: `molecule.${fmtDef.ext}`,
+          content: text,
+        })
+        if (res) notify('Exported ' + res)
+      } else {
+        notify('Structure export requires the desktop runtime.')
+      }
+      setExportStructOpen(false)
+    } catch (err) {
+      notify('Structure export failed: ' + (err instanceof Error ? err.message : String(err)))
+    }
+  }
+
+  const quickExportPNG = () => {
+    const uri = captureImage('fullwindow', 0, 0, false, moleculeMargin / 100)
+    if (!uri) { notify('Export failed: open a molecular structure first'); return }
+    if (isTouchWeb()) {
+      // Show an in-page preview so the user can long-press → save.
+      // Popups are unreliable on iOS Safari.
+      showInAppPreview(uri, `molecule_${docId.slice(-4)}.png`)
+      return
+    }
+    const a = document.createElement('a')
+    a.href = uri
+    a.download = `molecule_${docId.slice(-4)}.png`
+    a.click()
+  }
+
+  const quickExportPDF = () => {
+    const uri = captureImage('fullwindow', 0, 0, false, moleculeMargin / 100)
+    if (!uri) { notify('Export failed: open a molecular structure first'); return }
+    exportRasterToPdf(uri, `molecule_${docId.slice(-4)}.pdf`)
+  }
+
+  // Drop the current molecular view into the active slide of the running PowerPoint.
+  const exportMoleculePptx = () => {
+    const uri = captureImage('fullwindow', 0, 0, false, moleculeMargin / 100)
+    if (!uri) { notify('Export failed: open a molecular structure first'); return }
+    void insertIntoPowerPoint(uri)
+  }
+
+  // Rotate a vector by a quaternion (3Dmol Quaternion exposes {x,y,z,w}).
+
+  // For "Molecule Only" export mode: make the molecule fill the frame with EQUAL
+  // margins on all four sides.
+  //
+  // CRITICAL INVARIANT: this function assumes the caller has already translated
+  // all atoms so that their geometric centroid is at the ORIGIN (0,0,0).  When
+  // Rotate a vector (vx,vy,vz) by the unit quaternion q = (x,y,z,w).
+  // Used to convert a world-space pan into the modelGroup's local frame
+  // (world shift = R·dModel, so dModel = R⁻¹·Δ).
+  const rotateByQuat = (
+    q: { x: number; y: number; z: number; w: number },
+    vx: number, vy: number, vz: number,
+  ): { x: number; y: number; z: number } => {
+    const ux = q.x, uy = q.y, uz = q.z, uw = q.w
+    const cx = uy * vz - uz * vy
+    const cy = uz * vx - ux * vz
+    const cz = ux * vy - uy * vx
+    return {
+      x: vx + 2 * (uw * cx + uy * cz - uz * cy),
+      y: vy + 2 * (uw * cy + uz * cx - ux * cz),
+      z: vz + 2 * (uw * cz + ux * cy - uy * cx),
+    }
+  }
+
+  // Capture the viewer at the requested mode/size. Synchronous: all DOM/canvas
+  // writes happen within one JS frame, so there is no visible flash. Restores
+  // everything afterward. Background is forced transparent for export.
+  const captureImage = (mode: ExportMode, w: number, h: number, clearSelection: boolean, marginFrac = 0.25, transparentBg = true): string | undefined => {
+    const v = viewerRef.current
+    const host = hostRef.current
+    if (!v || !host) return undefined
+    if (!modelRef.current?.atoms?.length) return undefined
+
+    const savedSelection = new Set(selectedRef.current)
+    const savedBondSel = new Set(selectedBondsRef.current)
+    const savedView = v.getView()   // preserve camera (rotation/zoom/pan)
+    const savedLookingAt = { x: v.lookingAt.x, y: v.lookingAt.y, z: v.lookingAt.z }
+    const savedCamerax = v.camerax
+    const savedCameraPosX = v.camera.position.x
+    const savedBg: string = (viewRef.current?.bgColor as string) || 'transparent'
+    const origW = v.WIDTH
+    const origH = v.HEIGHT
+
+    let uri: string | undefined
+    // "molecule" mode frames the structure analytically from its projected
+    // bounding rectangle (see the molecule branch below) — no atom translation
+    // is performed, so nothing needs restoring afterwards.
+    const matoms: any[] = modelRef.current?.atoms || []
+    try {
+      if (clearSelection) {
+        selectedRef.current.clear()
+        selectedBondsRef.current.clear()
+        applyAllStyles(v)
+        rebuildScene(v)
+      }
+      // Force the requested background for export. 3Dmol has no setClearColor;
+      // setBackgroundColor(hex, 0) clears the canvas with alpha 0, which
+      // (with preserveDrawingBuffer) yields a transparent PNG.
+      v.setBackgroundColor(transparentBg ? 0x000000 : 0xffffff, transparentBg ? 0 : 1)
+      if (mode === 'specified') {
+        // Set the render target to the exact pixel size requested. 3Dmol's
+        // setWidth/setHeight change the drawing buffer directly (independent of
+        // the DOM container / flex layout), so BOTH width and height are
+        // honoured — unlike resizing the host element, which a flex row can
+        // silently ignore (that was why height never changed before).
+        v.setWidth(w)
+        v.setHeight(h)
+        v.zoomTo()   // refit the molecule into the new aspect ratio
+      } else if (mode === 'molecule' && matoms.length) {
+        // --- Principled "molecule-only" framing (no atom translation, no NDC nudge) ---
+        // The viewer is ORTHOGRAPHIC (created with orthographic:true). In ortho
+        // the projection scale is uniform — depth never changes an atom's
+        // on-screen size — so the correct framing is simply the molecule's 2D
+        // (x,y) bounding box (each atom expanded by its drawn sphere radius),
+        // not a depth-aware disc projection. We compute each atom's true world
+        // position + sphere radius, CENTRE the structure on the view axis (by
+        // translating the model, never the camera), and solve the orthographic
+        // zoom `center` so that box fills (1 − margin) of the viewport on BOTH
+        // axes. The output canvas matches the box's aspect ratio, so there is no
+        // letterboxing and no distortion. (Negative margin over-zooms past the
+        // edges, intentionally clipping.) See the framing block below for the
+        // exact orthographic math from setSlabAndFog.
+        const mdl: any = modelRef.current
+        // margin < 0 over-zooms past the viewport edges (intentional clipping);
+        // margin > 0 leaves padding. The viewer is orthographic, so this maps
+        // directly to camera.right/top via setSlabAndFog (see framing below).
+        const margin = Math.min(0.5, Math.max(-1.0, marginFrac))
+
+        // Reset the camera to look straight down -Z from (0,0,CAMERA_Z) so the
+        // screen plane is the world XY plane and the projection is a clean
+        // perspective with no lateral pan. Restored in `finally`.
+        v.lookingAt.x = 0; v.lookingAt.y = 0; v.lookingAt.z = 0
+        v.camerax = 0
+        v.camera.position.x = 0
+        v.camera.lookAt(v.lookingAt)
+
+        v.rotationGroup.updateMatrixWorld(true)
+        v.modelGroup.updateMatrixWorld(true)
+        const e = v.modelGroup.matrixWorld.elements
+        const q = v.rotationGroup.quaternion
+
+        // Gather each atom's world position + drawn sphere radius, plus the
+        // world-space model centre (mean atom position).
+        type AtomP = { wx: number; wy: number; wz: number; r: number }
+        const pts: AtomP[] = []
+        let cwx = 0, cwy = 0, cwz = 0, rMax = 0
+        for (const a of matoms) {
+          const wx = e[0] * a.x + e[4] * a.y + e[8] * a.z + e[12]
+          const wy = e[1] * a.x + e[5] * a.y + e[9] * a.z + e[13]
+          const wz = e[2] * a.x + e[6] * a.y + e[10] * a.z + e[14]
+          const r = (mdl.getRadiusFromStyle && a.style?.sphere)
+            ? mdl.getRadiusFromStyle(a, a.style.sphere) : 0
+          if (r > rMax) rMax = r
+          pts.push({ wx, wy, wz, r })
+          cwx += wx; cwy += wy; cwz += wz
+        }
+        if (pts.length === 0) {
+          // Degenerate (no atoms) → fall back to 3Dmol's default centring.
+          v.zoomTo(); v.render()
+        } else {
+          cwx /= pts.length; cwy /= pts.length; cwz /= pts.length
+          for (const p of pts) { p.wx -= cwx; p.wy -= cwy; p.wz -= cwz } // relative to centre
+
+          const tanHalf = Math.tan((Math.PI / 180) * v.fov / 2)
+
+          // ORTHOGRAPHIC viewer (created with orthographic:true). In ortho the
+          // projection scale is UNIFORM — an atom's depth does NOT change its
+          // on-screen size. setSlabAndFog sets
+          //   camera.right = center·tanHalf,  camera.top = right / ASPECT,
+          //   where center = CAMERA_Z − rotationGroup.position.z.
+          // So an atom offset (X, Y) from the model centre maps to
+          //   NDC_x = X / (center·tanHalf),  NDC_y = Y·ASPECT / (center·tanHalf).
+          // We expand each atom's (x,y) box by its drawn sphere radius r (a
+          // sphere projects to a circle of radius r in ortho — no depth term),
+          // then pick `center` so the box fills (1 − margin) on BOTH axes.
+          // Setting the canvas aspect = box aspect makes the two NDC extents
+          // equal, so one `center` fills both with no letterbox / distortion.
+          // (A negative `margin` over-zooms past the edges, intentionally
+          // clipping — that is the "负边距" the user asked for.)
+          let hx0 = 1e-3, hy0 = 1e-3
+          for (const p of pts) {
+            hx0 = Math.max(hx0, Math.abs(p.wx) + p.r)
+            hy0 = Math.max(hy0, Math.abs(p.wy) + p.r)
+          }
+          const zR = pts.reduce((m, p) => Math.max(m, Math.abs(p.wz)), 0)
+
+          // Required centre-to-camera distance. With canvas ASPECT = hx0/hy0:
+          //   NDC_x extent = (2·hx0) / (center·tanHalf)
+          //   NDC_y extent = (2·hy0)·ASPECT / (center·tanHalf) = same value.
+          // Set the common extent = 2·(1 − margin) → center = hx0/(tanHalf·(1−margin)).
+          // Use the max of the X- and Y-derived values as a guard against
+          // rounding so nothing is clipped when margin ≥ 0.
+          const boxAspect = hx0 / hy0
+          const centerX = hx0 / (tanHalf * (1 - margin))
+          const centerY = (hy0 * boxAspect) / (tanHalf * (1 - margin))
+          const center = Math.max(centerX, centerY)
+
+          // Canvas matches the molecule's box aspect (no distortion).
+          const longSide = Math.min(4096, Math.max(512, Math.max(w, h)))
+          let targetW: number, targetH: number
+          if (boxAspect >= 1) {
+            targetW = longSide
+            targetH = Math.max(1, Math.round(longSide / boxAspect))
+          } else {
+            targetH = longSide
+            targetW = Math.max(1, Math.round(longSide * boxAspect))
+          }
+          v.setWidth(targetW)
+          v.setHeight(targetH)
+
+          // Place the model centre exactly on the -Z axis (world X/Y = 0) and
+          // set the orthographic zoom via rotationGroup.position.z. World shift
+          // = R·dModel, so dModel = R⁻¹·T with T = (−centreX, −centreY,
+          // rotationGroupZ − centreZ); this lands the model centre at
+          // world (0,0,CAMERA_Z−center).
+          const zr = v.rotationGroup.position.z
+          const d = rotateByQuat(
+            { x: -q.x, y: -q.y, z: -q.z, w: q.w },
+            -cwx, -cwy, zr - cwz,
+          )
+          v.modelGroup.position.x += d.x
+          v.modelGroup.position.y += d.y
+          v.modelGroup.position.z += d.z
+          v.modelGroup.updateMatrixWorld(true)
+          v.rotationGroup.position.z = v.adjustZoomToLimits(v.CAMERA_Z - center)
+
+          // Slab: never clip the molecule's full depth (+ sphere radius margin).
+          v.slabNear = -(zR + rMax + 50)
+          v.slabFar = zR + rMax + 50
+          v.setSlabAndFog()
+          v.render()
+          molExportSizeRef.current = { w: targetW, h: targetH }
+        }
+      }
+      v.render()
+      uri = v.pngURI()
+    } catch (e) {
+      console.error('[Moleculer] capture failed', e)
+    } finally {
+      // Restore background to the live setting
+      try {
+        if (savedBg === 'transparent') v.setBackgroundColor(0x000000, 0)
+        else v.setBackgroundColor(savedBg, 1)
+      } catch { /* noop */ }
+      // Restore the render-target size to the live viewer dimensions.
+      if (mode === 'specified' || mode === 'molecule') {
+        try { v.setWidth(origW); v.setHeight(origH) } catch { /* noop */ }
+      }
+      // Restore camera orientation/zoom/pan that the export framing changed.
+      // NOTE: setView() does NOT restore lookingAt, so we restore it explicitly.
+      try { v.setView(savedView) } catch { /* noop */ }
+      try {
+        v.lookingAt.x = savedLookingAt.x
+        v.lookingAt.y = savedLookingAt.y
+        v.lookingAt.z = savedLookingAt.z
+        // The molecule branch forces a straight-down -Z framing by zeroing the
+        // live horizontal pan; restore it explicitly in case setView() does not.
+        v.camerax = savedCamerax
+        v.camera.position.x = savedCameraPosX
+        v.camera.lookAt(v.lookingAt)
+        v.render()
+      } catch { /* noop */ }
+      // Restore selection if we cleared it
+      if (clearSelection) {
+        selectedRef.current = savedSelection
+        selectedBondsRef.current = savedBondSel
+        applyAllStyles(v)
+      }
+      try { rebuildScene(v); v.render() } catch { /* noop */ }
+    }
+    return uri
+  }
+
+  const [exportPreview, setExportPreview] = useState<string | null>(null)
+  // Actual pixel dimensions of the last Molecule-Only capture (set by captureImage
+  // so the preview red box can show the correct aspect ratio).
+  const molExportSizeRef = useRef<{ w: number; h: number } | null>(null)
+
+  const doExport = () => {
+    const v = viewerRef.current
+    if (!v) { notify('The 3D molecule viewer is not ready yet'); return }
+    if (!modelRef.current?.atoms?.length) { notify('Open a molecular structure first'); return }
+    const w = Math.max(100, Math.min(4096, exportWidth))
+    const h = Math.max(100, Math.min(4096, exportHeight))
+    const uri = captureImage(exportMode, w, h, true, moleculeMargin / 100, transparentExport)
+    if (uri) {
+      requestExport('molecule', uri, { sourceDocId: docId, sourceType: 'moleculer', linked: true })
+      setExportModalOpen(false)
+    } else {
+      notify('Export failed: could not generate image')
+    }
+  }
+
+  // Save the current framing directly to a file. The 3D view is WebGL, so PNG
+  // is native; "PDF" embeds that high-res PNG in a single PDF page.
+  const doSaveFile = async (format: 'png' | 'pdf') => {
+    const v = viewerRef.current
+    if (!v) { notify('The 3D molecule viewer is not ready yet'); return }
+    if (!modelRef.current?.atoms?.length) { notify('Open a molecular structure first'); return }
+    const w = Math.max(100, Math.min(4096, exportWidth))
+    const h = Math.max(100, Math.min(4096, exportHeight))
+    const uri = captureImage(exportMode, w, h, true, moleculeMargin / 100, transparentExport)
+    if (!uri) { notify(t('moleculer.exportFailed')); return }
+    const base = `molecule_${docId.slice(-4)}`
+    if (format === 'pdf') {
+      await exportRasterToPdf(uri, base)
+    } else if (window.electron) {
+      const p = (await window.electron.ipcRenderer.invoke('export:saveFile', {
+        defaultName: `${base}.png`,
+        base64: uri.split(',')[1],
+        filters: [{ name: 'PNG Image', extensions: ['png'] }],
+      })) as string | null
+      if (p) notify(`Exported → ${p}`)
+    } else if (isTouchWeb()) {
+      const ok = await webShareOrOpen(uri, `${base}.png`)
+      if (!ok) notify('Could not show export preview — please retry.')
+    } else {
+      const a = document.createElement('a')
+      a.href = uri
+      a.download = `${base}.png`
+      a.click()
+    }
+    setExportModalOpen(false)
+  }
+
+  // Refresh the live preview whenever the dialog is open and its parameters
+  // change. The preview reflects the exact exported framing (transparent
+  // background), so it stays visible for every mode — not just the ones that
+  // change the viewport size.
+  useEffect(() => {
+    if (!exportModalOpen) return
+    const w = Math.max(100, Math.min(4096, exportWidth))
+    const h = Math.max(100, Math.min(4096, exportHeight))
+    const uri = captureImage(exportMode, w, h, true, moleculeMargin / 100, transparentExport)
+    setExportPreview(uri ?? null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportModalOpen, exportMode, exportWidth, exportHeight, moleculeMargin])
+
+  // ---- Left toolbox: measurement / selection tools only ----------------
+  const toolbox = (
+    <>
+      <ToolButton icon={<MousePointer2 size={18} />} title={t('moleculer.measure.selectTitle')} active={measureMode === 'select'} onClick={() => setMode('select')} />
+      <ToolButton icon={<Ruler size={18} />} title={t('moleculer.measure.distanceTitle')} active={measureMode === 'distance'} onClick={() => setMode('distance')} />
+      <ToolButton icon={<AngleIcon size={18} />} title={t('moleculer.measure.angleTitle')} active={measureMode === 'angle'} onClick={() => setMode('angle')} />
+      <ToolButton icon={<DihedralIcon size={18} />} title={t('moleculer.measure.dihedralTitle')} active={measureMode === 'dihedral'} onClick={() => setMode('dihedral')} />
+      <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
+      <ToolButton icon={<AddHIcon size={18} />} title={t('moleculer.measure.addHTitle')} active={measureMode === 'addH'} onClick={() => setMode('addH')} />
+      <ToolButton icon={<DeleteAtomIcon size={18} />} title={t('moleculer.measure.deleteAtomTitle')} active={measureMode === 'deleteAtom'} onClick={() => setMode('deleteAtom')} />
+      <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
+      {/* Fragment builder (GaussView-style Element / Ring fragments) */}
+      <div className={`frag-group${armedFragment ? ' armed' : ''}`} ref={fragGroupRef}>
+        <button
+          className={`frag-icon-btn${elementModalOpen ? ' active' : ''}`}
+          title={t('moleculer.measure.elementFrag')}
+          onClick={() => { setElementModalOpen((o) => !o); setFragMenu(null) }}
+        >
+          <Atom size={18} />
+        </button>
+        <button
+          className={`frag-icon-btn${fragMenu === 'ring' ? ' active' : ''}`}
+          title={t('moleculer.measure.ringFrag')}
+          onClick={() => { setFragMenu(fragMenu === 'ring' ? null : 'ring'); setElementModalOpen(false) }}
+        >
+          {selectedRing ? <RingIcon {...ringIconProps(selectedRing)} size={18} /> : <Hexagon size={18} />}
+        </button>
+        {elementModalOpen && (
+          <PeriodicTableModal
+            open={elementModalOpen}
+            onClose={() => setElementModalOpen(false)}
+            onPick={(t) => { armFragment({ kind: 'element', tpl: t }); setElementModalOpen(false) }}
+          />
+        )}
+        {fragMenu === 'ring' && (
+          <PortalFlyout anchor={fragGroupRef.current} onClose={() => setFragMenu(null)}>
+            <div className="frag-menu">
+              <div className="frag-menu-title">{t('moleculer.ringFragments')}</div>
+              <div className="frag-menu-ring-grid">
+                {Object.keys(RING_LIBRARY).map((r) => (
+                  <button
+                    key={r}
+                    className={`frag-chip icon${selectedRing === r ? ' sel' : ''}`}
+                    title={r}
+                    onClick={() => { armFragment({ kind: 'ring', value: r }); setSelectedRing(r) }}
+                  >
+                    <RingIcon {...ringIconProps(r)} size={18} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </PortalFlyout>
+        )}
+      </div>
+      <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
+      <ToolButton icon={<Trash2 size={18} />} title={t('moleculer.measure.clearAll')} active={false} onClick={clearMeasurements} />
+    </>
+  )
+
+  // ---- Top toolbar ------------------------------------------------------
+  const toolbar = (
+    <>
+      <span className="module-label">Moleculer (3Dmol.js)</span>
+      <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} title={t('moleculer.openFile')} aria-label={t('moleculer.openFile')}>
+        <FolderOpen size={16} />
+      </button>
+      <button type="button" className="icon-btn" onClick={onResetView} title={t('moleculer.resetView')} aria-label={t('moleculer.resetView')}>
+        <RotateCcw size={16} />
+      </button>
+      <button type="button" className="icon-btn" onClick={onResetToRH} title={t('moleculer.standardRHTitle')} aria-label={t('moleculer.standardRHTitle')}>
+        <Axis3d size={16} />
+      </button>
+      <button type="button" className="icon-btn" onClick={() => setExportStructOpen(true)} title={t('moleculer.exportStructTitle')} aria-label={t('moleculer.exportStructTitle')}>
+        <Upload size={16} />
+      </button>
+      <button type="button" className="icon-btn" onClick={() => volFileRef.current?.click()} title={t('moleculer.density.load')} aria-label={t('moleculer.density.load')}>
+        <Layers size={16} />
+      </button>
+      <div className="fill" />
+      <button
+        type="button"
+        className={`icon-btn${transparentExport ? ' active' : ''}`}
+        onClick={() => setTransparentExport((v) => !v)}
+        title={transparentExport ? t('moleculer.bgTransparent') : t('moleculer.bgWhite')}
+        aria-label={transparentExport ? t('moleculer.bgTransparent') : t('moleculer.bgWhite')}
+      >
+        <Square size={16} />
+      </button>
+      <span style={{ opacity: 0.4 }}>|</span>
+      <ExportButton
+        title={t('moleculer.export')}
+        items={[
+          { key: 'png', label: 'PNG' },
+          { key: 'pdf', label: 'PDF' },
+          { key: 'ppt', label: '→ PPT' },
+          { key: 'articler', label: '→ Articler' },
+          { key: 'canvas', label: '→ Canvas' },
+        ]}
+        onSelect={(k) => {
+          if (k === 'png') quickExportPNG()
+          else if (k === 'pdf') quickExportPDF()
+          else if (k === 'ppt') exportMoleculePptx()
+          else if (k === 'articler') {
+            // Same framing as the PPT insert: full-window capture at the
+            // chosen margin, rasterised by 3Dmol (WebGL has no vector form).
+            const uri = captureImage('fullwindow', 0, 0, false, moleculeMargin / 100)
+            if (!uri) { notify('Export failed: open a molecular structure first'); return }
+            void requestArticlerInsert(uri, docId)
+          }
+          else if (k === 'canvas') onExport()
+        }}
+      />
+      {/* No `accept` filter: extension-less VASP files (POSCAR / CONTCAR /
+          XDATCAR) are otherwise hidden by the OS file dialog, which only
+          matches extensions. Format is resolved by name + content sniffing. */}
+      <input ref={fileRef} type="file" hidden onChange={onFile} />
+      <input ref={volFileRef} type="file" accept=".cube,.dx,.vasp,.chgcar,.ccp4,.mrc,.map" hidden onChange={onVolFile} />
+    </>
+  )
+
+  // ---- Right panel: Structure / Measurements / Style / Display ---------
+
+  // ---- Outliner (atoms / bonds / polyhedra + per-atom props) ----------
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ atoms: true, bonds: true, poly: true })
+  const toggleGroup = (g: string) => setOpenGroups((s) => ({ ...s, [g]: !s[g] }))
+
+  const outliner = (
+    <div className="panel-section">
+      <div className="panel-section-head">{t('moleculer.outliner')}</div>
+      <div className="panel-section-body">
+      <div className="outliner-scroll">
+        {/* Atoms group */}
+        <div className="outliner-group">
+          <div className="outliner-group-head" onClick={() => toggleGroup('atoms')}>
+            <span className="caret">{openGroups.atoms ? '▾' : '▸'}</span>
+            <Eye size={13} /> {t('moleculer.showAtoms')}
+            <label className="panel-check" style={{ marginLeft: 'auto', fontSize: 11 }} onClick={(e) => e.stopPropagation()}>
+              <input type="checkbox" checked={ui.showAtoms} onChange={onToggleAtoms} />
+            </label>
+          </div>
+          {openGroups.atoms && (
+            <div className="outliner-list">
+              {atomGroups.length === 0 && <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.noAtoms')}</div>}
+              {atomGroups.map((g, gi) => {
+                const col = cpkColor(g.elem)
+                const selCount = g.serials.filter((s) => selectedRef.current.has(s)).length
+                // Use serialGiRef from rebuildScene so visibility groups align
+                // exactly with 3D labels (same cell lengths, same tolerance).
+                const matAll: any[] = modelRef.current?.atoms || []
+                const inGroup = matAll.filter((a: any) => serialGiRef.current.get(a.serial as number) === gi)
+                const allVisible = inGroup.every((a: any) => viewRef.current.atomOverrides[a.serial as number]?.visible !== false)
+                  return (
+                    <div key={`${g.elem}${gi}|${g.fx}|${g.fy}|${g.fz}`} className={`atom-row${selCount > 0 ? ' active' : ''}`} onClick={() => {
+                      const set = selectedRef.current
+                      if (selCount === g.count) { g.serials.forEach((s) => set.delete(s)) }
+                      else { g.serials.forEach((s) => set.add(s)) }
+                      applyAllStyles(viewerRef.current); persistView()
+                    }}>
+                      <span className="swatch" style={{ background: col }} />
+                      <span className="elem">{g.elem}{gi}</span>
+                      <span className="serial" title={`${g.fx.toFixed(3)}, ${g.fy.toFixed(3)}, ${g.fz.toFixed(3)}`}>×{g.count}</span>
+                      <span className="ico" onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" checked={allVisible} title={t('moleculer.visible')} onChange={(e2) => { inGroup.forEach((a: any) => toggleAtomVisible(a.serial as number, e2.target.checked)) }} />
+                      </span>
+                    </div>
+                  )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Bonds group */}
+        <div className="outliner-group">
+          <div className="outliner-group-head" onClick={() => toggleGroup('bonds')}>
+            <span className="caret">{openGroups.bonds ? '▾' : '▸'}</span>
+            <Box size={13} /> {t('moleculer.showBonds')}
+            <label className="panel-check" style={{ marginLeft: 'auto', fontSize: 11 }} onClick={(e) => e.stopPropagation()}>
+              <input type="checkbox" checked={ui.showBonds} onChange={onToggleBonds} />
+            </label>
+          </div>
+          {openGroups.bonds && (
+            <div className="outliner-list">
+              {bondsList.length === 0 && <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.noBonds')}</div>}
+              {bondsList.map((b, idx) => {
+                const bkey = b.i < b.j ? `${b.i}-${b.j}` : `${b.j}-${b.i}`
+                const both = selectedRef.current.has(b.i) && selectedRef.current.has(b.j)
+                const bondSel = selectedBondsRef.current.has(bkey)
+                const bvis = viewRef.current.bondVis?.[bkey] !== false
+                return (
+                  <div
+                    key={`${b.i}-${b.j}-${idx}`}
+                    className={`bond-row${both || bondSel ? ' active' : ''}`}
+                    onClick={() => {
+                      // Toggle this bond's selection
+                      const set = selectedBondsRef.current
+                      if (set.has(bkey)) set.delete(bkey)
+                      else set.add(bkey)
+                      rebuildScene(viewerRef.current)
+                      persistView()
+                    }}
+                  >
+                    <span className="swatch" style={{ background: cpkColor(b.ei) }} />
+                    <span className="elem">{b.ei}{b.i}</span>
+                    <span className="bond-dash">{b.order === 3 ? '≡' : b.order === 2 ? '=' : '–'}</span>
+                    <span className="swatch" style={{ background: cpkColor(b.ej) }} />
+                    <span className="elem">{b.ej}{b.j}</span>
+                    <span className="ico" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={bvis} title={t('moleculer.visible')} onChange={(e) => toggleBond(bkey, e.target.checked)} />
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Polyhedra group */}
+        <div className="outliner-group">
+          <div className="outliner-group-head" onClick={() => toggleGroup('poly')}>
+            <span className="caret">{openGroups.poly ? '▾' : '▸'}</span>
+            <Layers size={13} /> {t('moleculer.polyhedra')}
+            <label className="panel-check" style={{ marginLeft: 'auto', fontSize: 11 }} onClick={(e) => e.stopPropagation()}>
+              <input type="checkbox" checked={ui.showPolyhedra} onChange={onTogglePolyhedra} />
+            </label>
+          </div>
+          {openGroups.poly && polyCenters.length === 0 && (
+            <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.noPolyhedra')}</div>
+          )}
+          {openGroups.poly && polyCenters.length > 0 && (
+            <div className="outliner-list">
+              {polyCenters.map((p) => (
+                <div
+                  key={p.serial}
+                  className={`atom-row${activeAtom === p.serial ? ' active' : ''}`}
+                  onClick={() => { setActiveAtom(p.serial); const set = selectedRef.current; if (set.has(p.serial)) set.delete(p.serial); else set.add(p.serial); applyAllStyles(viewerRef.current); persistView() }}
+                >
+                  <span className="swatch" style={{ background: cpkColor(p.elem) }} />
+                  <span className="elem">{p.elem}</span>
+                  <span className="serial">{p.serial}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Per-atom property editor */}
+      {activeAtom != null && (
+        <div className="atom-prop">
+          {(() => {
+            const cur = (atomsList.find((a) => a.serial === activeAtom)?.elem || 'X')
+            const opts = COMMON_ELEMENTS.includes(cur) ? COMMON_ELEMENTS : [cur, ...COMMON_ELEMENTS]
+            return (
+              <>
+                <div className="panel-label">Atom {cur} #{activeAtom}</div>
+                <div className="row">
+                  <span>Element</span>
+                  <select
+                    className="elem-select"
+                    value={cur}
+                    onChange={(e) => changeAtomElement(activeAtom, e.target.value)}
+                  >
+                    {opts.map((el) => (
+                      <option key={el} value={el}>{el}</option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )
+          })()}
+          <div className="row">
+            <span>Color</span>
+            <ColorField
+              value={activeOverride?.color || effectiveColor(atomsList.find((a) => a.serial === activeAtom)?.elem || 'X', activeAtom)}
+              onChange={(v) => setAtomOverride(activeAtom, { color: v })}
+              allowTransparent={false}
+            />
+            {activeOverride?.color && <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-tertiary)', fontSize: 11 }} onClick={() => setAtomOverride(activeAtom, { color: undefined })}>reset</button>}
+          </div>
+          <div className="row">
+            <span>Radius</span>
+            <input type="range" min={0.1} max={1.5} step={0.05} value={activeOverride?.scale ?? ui.atomScale} onChange={(e) => setAtomOverride(activeAtom, { scale: Number(e.target.value) })} />
+            <span style={{ width: 32, textAlign: 'right' }}>{(activeOverride?.scale ?? ui.atomScale).toFixed(2)}</span>
+          </div>
+          <label className="panel-check">
+            <input type="checkbox" checked={activeOverride?.visible !== false} onChange={(e) => toggleAtomVisible(activeAtom, e.target.checked)} />
+            Visible
+          </label>
+        </div>
+      )}
+      </div>
+    </div>
+  )
+  const measureHint =
+    measureMode === 'select'
+      ? `${t('moleculer.measure.helpSelect')} ${t(`moleculer.control.${scheme}`)}`
+      : measureMode === 'addH'
+      ? t('moleculer.measure.helpAddH')
+      : measureMode === 'deleteAtom'
+      ? t('moleculer.measure.helpDeleteAtom')
+      : measureMode === 'fragment'
+      ? armedFragment
+        ? t('moleculer.measure.helpFragmentArmed')
+            .replace('{name}', armedFragment.kind === 'element' ? armedFragment.tpl.label : armedFragment.value)
+            .replace('{action}', armedFragment.kind === 'element' ? 'substitute / change its element' : 'attach the ring')
+        : t('moleculer.measure.helpFragmentPick')
+      : t('moleculer.measure.helpMeasuring')
+          .replace('{type}', MEASURE_TITLE[measureMode].toLowerCase())
+          .replace('{need}', String(MEASURE_NEED[measureMode]))
+          .replace('{pending}', String(pendingCount))
+
+  // ── Draggable vertical split: Outliner (top row) ↔ Properties (bottom row) ──
+  // The Outliner row is content-sized by default (no forced blank gap); the
+  // splitter sets an explicit pixel height on it so it stays draggable.
+  const [splitPx, setSplitPx] = useState<number | null>(null)
+  const splitRef = useRef<HTMLDivElement>(null)
+  const splitDragging = useRef(false)
+  const onSplitterDown = (e: ReactMouseEvent) => {
+    e.preventDefault()
+    splitDragging.current = true
+    const move = (ev: MouseEvent) => {
+      if (!splitDragging.current || !splitRef.current) return
+      const rect = splitRef.current.getBoundingClientRect()
+      if (rect.height <= 0) return
+      let px = ev.clientY - rect.top
+      px = Math.max(90, Math.min(rect.height - 140, px))
+      setSplitPx(px)
+    }
+    const up = () => {
+      splitDragging.current = false
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    document.body.style.cursor = 'row-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+  const outlinerRowStyle: CSSProperties = splitPx != null ? { height: splitPx, flex: '0 0 auto' } : {}
+
+  const panel = (
+    <div className="ws-phonecol mol-split" ref={splitRef}>
+      <div className="ws-col-left mol-row" style={outlinerRowStyle}>{outliner}</div>
+      <div className="mol-splitter" onMouseDown={onSplitterDown} title={t('moleculer.dragToResize')}>
+        <span className="mol-splitter-grip" />
+      </div>
+      <div className="ws-col-right mol-row">
+        <div className="panel-section">
+          <div className="panel-section-head">{t('moleculer.properties')}</div>
+          <div className="panel-section-body">
+            <div className="prop-group">
+              <div className="prop-group-head">{t('moleculer.structure')}</div>
+              <div className="prop-group-body">
+                <div className="panel-label">{t('moleculer.structure.format')}</div>
+                <div className="readonly-value">{info.format.toUpperCase()}</div>
+                <div className="panel-label">{t('moleculer.structure.atoms')}</div>
+                <div className="readonly-value">{info.atoms}</div>
+                <div className="panel-label">{t('moleculer.structure.formula')}</div>
+                <div className="readonly-value">{info.formula}</div>
+              </div>
+            </div>
+
+            <div className="prop-group">
+              <div className="prop-group-head">{t('moleculer.symmetry')}</div>
+              <div className="prop-group-body">
+                <button
+                  type="button"
+                  className="panel-btn"
+                  onClick={() => {
+                    try {
+                      const model = viewerRef.current?.getModel?.()
+                      if (!model?.atoms?.length) return
+                      const atoms = model.atoms.map((a: any) => ({
+                        elem: a.elem || a.element || 'C',
+                        x: a.x ?? 0, y: a.y ?? 0, z: a.z ?? 0,
+                      }))
+                      const result = detectPointGroup(atoms)
+                      setSymResult(result)
+                    } catch { /* ignore */ }
+                  }}
+                  style={{ marginBottom: 6 }}
+                >
+                  {t('moleculer.analyzeSymmetry')}
+                </button>
+                {symResult && (
+                  <div style={{ fontSize: 12, lineHeight: 1.5 }}>
+                    <div style={{ fontWeight: 600, color: 'var(--accent)' }}>{symResult.pointGroup}</div>
+                    <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>{symResult.description}</div>
+                    {symResult.elements.length > 0 && (
+                      <div style={{ marginTop: 4, color: 'var(--text-tertiary)' }}>
+                        {symResult.elements.map((e, i) => (
+                          <div key={i} style={{ fontSize: 11 }}>• {e}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="prop-group">
+              <div className="prop-group-head">{t('moleculer.measurements')}</div>
+              <div className="prop-group-body">
+                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>{measureHint}</div>
+                {measurements.length === 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.measure.empty')}</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {measurements.map((m) => (
+                      <div key={m.id} className="meas-row">
+                        <span className="meas-label">
+                          {m.type === 'distance' ? 'L' : m.type === 'angle' ? '∠' : 'θ'}{' '}
+                          {m.atoms.map((a) => a.elem + a.serial).join('–')}
+                        </span>
+                        <span className="meas-value">
+                          {m.value.toFixed(m.type === 'distance' ? 3 : 1)}
+                          {MEASURE_UNIT[m.type]}
+                        </span>
+                        <button className="meas-del" title="Delete" onClick={() => removeMeasurement(m.id)}>
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="prop-group">
+              <div className="prop-group-head">{t('moleculer.style')}</div>
+              <div className="prop-group-body">
+                <div className="panel-label">{t('moleculer.display.rendering')}</div>
+                <select value={ui.style} onChange={(e) => onStyleChange(e.target.value as StyleKey)}>
+                  {(Object.keys(STYLE_LABELS) as StyleKey[]).map((k) => (
+                    <option key={k} value={k}>{STYLE_LABELS[k]}</option>
+                  ))}
+                </select>
+                <div className="panel-label">{t('moleculer.display.atomRadius')} · {ui.atomScale.toFixed(2)}</div>
+                <input type="range" min={0.1} max={1.2} step={0.05} value={ui.atomScale} onChange={(e) => onAtomScale(Number(e.target.value))} {...persistSliderProps} />
+                <div className="panel-label">{t('moleculer.display.bondRadius')} · {ui.bondRadius.toFixed(2)}</div>
+                <input type="range" min={0.04} max={0.4} step={0.01} value={ui.bondRadius} onChange={(e) => onBondRadius(Number(e.target.value))} {...persistSliderProps} />
+                <div className="panel-label">{t('moleculer.colorScheme')}</div>
+                <select value={ui.colorScheme} onChange={(e) => onColorScheme(e.target.value as ColorScheme)}>
+                  <option value="cpk">{t('moleculer.colorscheme.cpk')}</option>
+                  <option value="uniform">{t('moleculer.colorscheme.uniform')}</option>
+                  <option value="chain">{t('moleculer.colorscheme.chain')}</option>
+                </select>
+                {ui.colorScheme === 'uniform' && (
+                  <div className="panel-check" style={{ marginTop: 2 }}>
+                    <ColorField value={ui.uniformColor} onChange={(v) => onUniformColor(v)} allowTransparent={false} />
+                  </div>
+                )}
+                <div className="panel-label">{t('moleculer.renderStyle')}</div>
+                <select value={ui.renderStyle} onChange={(e) => onRenderStyleChange(e.target.value as RenderStyleKey)}>
+                  {(Object.keys(RENDER_STYLE_LABELS) as RenderStyleKey[]).map((k) => (
+                    <option key={k} value={k}>{RENDER_STYLE_LABELS[k]}</option>
+                  ))}
+                </select>
+                {ui.renderStyle === 'outline' && (
+                  <>
+                    <div className="panel-label">{t('moleculer.outlineColor')}</div>
+                    <div className="panel-check" style={{ marginTop: 2 }}>
+                      <ColorField value={ui.outlineColor} onChange={(v) => onOutlineColorChange(v)} allowTransparent={false} />
+                    </div>
+                    <div className="panel-label" style={{ marginTop: 6 }}>{t('moleculer.outlineWidth')}</div>
+                    <input
+                      type="range"
+                      min={0.02}
+                      max={0.5}
+                      step={0.01}
+                      value={ui.outlineWidth}
+                      onChange={(e) => onOutlineWidthChange(parseFloat(e.target.value))}
+                    />
+                    <span style={{ fontSize: 11, color: '#888' }}>{ui.outlineWidth.toFixed(2)}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="prop-group">
+              <div className="prop-group-head">{t('moleculer.surface')}</div>
+              <div className="prop-group-body">
+                <div className="panel-label">{t('moleculer.surface.type')}</div>
+                <select value={ui.surface} onChange={(e) => onSurfaceChange(e.target.value as SurfaceKey)}>
+                  <option value="none">{t('moleculer.surface.none')}</option>
+                  <option value="sas">{t('moleculer.surface.sas')}</option>
+                  <option value="ses">{t('moleculer.surface.ses')}</option>
+                  <option value="vdw">{t('moleculer.surface.vdw')}</option>
+                </select>
+                {ui.surface !== 'none' && (
+                  <>
+                    <div className="panel-label">{t('moleculer.surface.opacity')} · {ui.surfaceOpacity.toFixed(2)}</div>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      value={ui.surfaceOpacity}
+                      onChange={(e) => onSurfaceOpacity(Number(e.target.value))}
+                      {...persistSliderProps}
+                    />
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="prop-group">
+              <div className="prop-group-head">{t('moleculer.display')}</div>
+              <div className="prop-group-body">
+                <div className="panel-label">{t('moleculer.background')}</div>
+                <div className="panel-check">
+                  <ColorField
+                    value={ui.bgColor === 'transparent' ? bgFallbackRef.current : ui.bgColor}
+                    onChange={(v) => onBgChange(v)}
+                    allowTransparent={false}
+                  />
+                </div>
+                <label className="panel-check">
+                  <input type="checkbox" checked={ui.bgColor === 'transparent'} onChange={(e) => onBgChange(e.target.checked ? 'transparent' : bgFallbackRef.current)} />
+                  {t('moleculer.display.transparentBg')}
+                </label>
+                <label className="panel-check">
+                  <input type="checkbox" checked={ui.showUnitCell} onChange={onToggleUnitCell} />
+                  {t('moleculer.showUnitCell')}
+                </label>
+                {ui.showUnitCell && (
+                  <div style={{ marginLeft: 20, marginBottom: 4 }}>
+                    <div className="panel-label" style={{ fontSize: 11 }}>{t('moleculer.display.cellLineWidth')} · {ui.cellLineWidth}</div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={8}
+                      step={0.5}
+                      value={ui.cellLineWidth}
+                      onChange={(e) => { setView({ cellLineWidth: Number(e.target.value) }); rebuildScene() }}
+                      {...persistSliderProps}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                )}
+                <label className="panel-check">
+                  <input type="checkbox" checked={ui.showAxes} onChange={onToggleAxes} />
+                  {t('moleculer.showAxes')}
+                </label>
+                <label className="panel-check">
+                  <input type="checkbox" checked={ui.showBoundaryAtoms} onChange={onToggleBoundaryAtoms} />
+                  {t('moleculer.display.boundaryAtoms')}
+                </label>
+                <label className="panel-check">
+                  <input type="checkbox" checked={ui.showAtomLabels} onChange={onToggleAtomLabels} />
+                  {t('moleculer.showLabels')}
+                </label>
+                <label className="panel-check">
+                  <input type="checkbox" checked={ui.showAtomIndices} onChange={onToggleAtomIndices} />
+                  {t('moleculer.showIndices')}
+                </label>
+                <label className="panel-check">
+                  <input type="checkbox" checked={ui.spin} onChange={(e) => onToggleSpin(e.target.checked)} />
+                  {t('moleculer.spin')}
+                </label>
+                <div className="panel-label">{t('moleculer.display.spinSpeed')} · {ui.spinSpeed.toFixed(1)}</div>
+                <input type="range" min={0.2} max={5} step={0.1} value={ui.spinSpeed} onChange={(e) => onSpinSpeed(Number(e.target.value))} {...persistSliderProps} />
+              </div>
+            </div>
+
+            {traj.count > 1 && (
+              <div className="prop-group">
+                <div className="prop-group-head">{t('moleculer.trajectory')}</div>
+                <div className="prop-group-body">
+                  <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className="panel-btn"
+                      onClick={() => (traj.playing ? pauseTraj() : playTraj())}
+                    >
+                      {traj.playing ? t('moleculer.trajectory.pause') : t('moleculer.trajectory.play')}
+                    </button>
+                    <label className="panel-check" style={{ marginLeft: 'auto' }}>
+                      <input
+                        type="checkbox"
+                        checked={traj.loop}
+                        onChange={(e) => setTraj((p) => ({ ...p, loop: e.target.checked }))}
+                      />
+                      {t('moleculer.trajectory.loop')}
+                    </label>
+                  </div>
+                  <div className="panel-label">{t('moleculer.trajectory.frame')} · {traj.current + 1} / {traj.count}</div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(1, traj.count - 1)}
+                    step={1}
+                    value={traj.current}
+                    onChange={(e) => setTrajFrame(Number(e.target.value))}
+                  />
+                  <div className="panel-label">{t('moleculer.trajectory.speed')} · {traj.speed.toFixed(1)}×</div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={20}
+                    step={0.1}
+                    value={traj.speed}
+                    onChange={(e) => setTrajSpeed(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="prop-group">
+              <div className="prop-group-head">{t('moleculer.density')}</div>
+              <div className="prop-group-body">
+                {!hasVolume ? (
+                  <button type="button" className="panel-btn" onClick={() => volFileRef.current?.click()}>
+                    {t('moleculer.density.load')}
+                  </button>
+                ) : (
+                  <>
+                    <div className="panel-label">{t('moleculer.density.isoval')} · {volParams.isoval.toFixed(3)}</div>
+                    <input
+                      type="range"
+                      min={0.001}
+                      max={0.5}
+                      step={0.001}
+                      value={volParams.isoval}
+                      onChange={(e) => updateVolParam({ isoval: Number(e.target.value) })}
+                    />
+                    <div className="panel-label">{t('moleculer.density.opacity')} · {volParams.opacity.toFixed(2)}</div>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      value={volParams.opacity}
+                      onChange={(e) => updateVolParam({ opacity: Number(e.target.value) })}
+                    />
+                    <div className="panel-label">{t('moleculer.density.color')}</div>
+                    <div className="panel-check">
+                      <ColorField value={volParams.color} onChange={(v) => updateVolParam({ color: v })} allowTransparent={false} />
+                    </div>
+                    <label className="panel-check">
+                      <input
+                        type="checkbox"
+                        checked={volParams.negIso}
+                        onChange={(e) => updateVolParam({ negIso: e.target.checked })}
+                      />
+                      {t('moleculer.density.negative')}
+                    </label>
+                    {volParams.negIso && (
+                      <div className="panel-check">
+                        <ColorField value={volParams.negColor} onChange={(v) => updateVolParam({ negColor: v })} allowTransparent={false} />
+                      </div>
+                    )}
+                    <button type="button" className="panel-btn btn-danger" style={{ marginTop: 6 }} onClick={removeVolumeData}>
+                      {t('moleculer.density.remove')}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+
+
+  // Focus-aware Select All (Cmd/Ctrl+A routed by App.tsx while the cursor sits
+  // over the Moleculer region): select every atom and every bond. We fill the
+  // self-managed selection sets, then repaint + rebuild the scene.
+  useEffect(() => {
+    const onSelectAll = () => {
+      const model: any = modelRef.current
+      if (!model || !model.atoms) return
+      selectedRef.current = new Set(model.atoms.map((a: any) => a.serial))
+      selectedBondsRef.current = new Set(
+        bondsListRef.current.map((b) => (b.i < b.j ? `${b.i}-${b.j}` : `${b.j}-${b.i}`))
+      )
+      applyAllStyles(viewerRef.current)
+      rebuildScene(viewerRef.current)
+    }
+    window.addEventListener('ctt:select-all-moleculer', onSelectAll)
+    return () => window.removeEventListener('ctt:select-all-moleculer', onSelectAll)
+  }, [])
+
+  return (
+    <ViewerFrame toolbar={toolbar} toolbox={toolbox} panel={panel} region="moleculer">
+      <div className="mol-content" style={{ position: 'relative', flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
+        <div
+          ref={hostRef}
+          className="fill"
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            border: '0.5px solid var(--border-tertiary)',
+            borderRadius: 8,
+            position: 'relative',
+            cursor: measureMode === 'select' ? 'default' : 'crosshair',
+          }}
+          onMouseMove={onHostMouseMove}
+          onMouseLeave={() => setCursorXYZ(null)}
+        >
+          {status === 'loading' && (
+            <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'var(--text-tertiary)' }}>
+              {t('moleculer.initializing')}
+            </div>
+          )}
+          {status === 'error' && (
+            <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'var(--danger)', padding: 16 }}>
+              {t('moleculer.loadFailed')}
+            </div>
+          )}
+          {/* Live world-coordinates under the cursor (top-left). Uses the
+              shared `.coord-readout` pill so it matches the Canvas viewer. */}
+          {(
+            <div className="coord-readout">
+              {cursorXYZ
+                ? `X ${cursorXYZ[0].toFixed(3)}  Y ${cursorXYZ[1].toFixed(3)}  Z ${cursorXYZ[2].toFixed(3)}`
+                : 'X —  Y —  Z —'}
+            </div>
+          )}
+          {/* "Show coordinate axes": fixed-length X/Y/Z triad pinned to the
+              bottom-left corner of the viewport. Orientation follows the
+              current camera; length is fixed (screen space). */}
+          {ui.showAxes && axisDirs && (
+            <div className="mol-axes" title={t('moleculer.coordAxes')}>
+              <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+                <circle cx="32" cy="32" r="2.5" fill="#cfd3d8" />
+                {(
+                  [
+                    ['X', axisDirs.x, '#e5484d'],
+                    ['Y', axisDirs.y, '#46a758'],
+                    ['Z', axisDirs.z, '#3b82f6'],
+                  ] as const
+                ).map(([name, d, col]) => {
+                  const ex = 32 + d[0] * 26
+                  const ey = 32 + d[1] * 26
+                  const hx = ex - d[0] * 6
+                  const hy = ey - d[1] * 6
+                  const px = -d[1]
+                  const py = d[0]
+                  const lx = hx + px * 4
+                  const ly = hy + py * 4
+                  const rx = hx - px * 4
+                  const ry = hy - py * 4
+                  return (
+                    <g key={name}>
+                      <line x1={32} y1={32} x2={ex} y2={ey} stroke={col} strokeWidth="2.2" />
+                      <polygon points={`${ex},${ey} ${lx},${ly} ${rx},${ry}`} fill={col} />
+                      <text x={ex + d[0] * 4} y={ey + d[1] * 4 + 3} fontSize="11" fontWeight={700} fill={col} textAnchor="middle">
+                        {name}
+                      </text>
+                    </g>
+                  )
+                })}
+              </svg>
+              {/* Live RH/LH tag: the triad is a view-dependent projection of a
+                  right-handed world, so it reads left-handed when viewed from
+                  behind. This just makes that explicit instead of looking
+                  like a bug. */}
+              <div
+                className="mol-axes-handed"
+                title={t('moleculer.axisHanded').replace('{h}', axisDirs.rh ? 'R' : 'L')}
+              >
+                {axisDirs.rh ? 'RH' : 'LH'}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      {/* Bottom timeline — multi-frame scrub/play controls. Only shown when the
+          loaded document actually carries more than one frame (#650). Sits
+          between the viewport and the shared status bar, matching the other
+          viewers' chrome layout. */}
+      {traj.count > 1 && (
+        <div
+          className="mol-timeline"
+          style={{
+            display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+            padding: '6px 10px', borderTop: '0.5px solid var(--border-tertiary)',
+            background: 'var(--bg-secondary, #f6f7f9)', fontSize: 12, color: 'var(--text-primary)',
+          }}
+        >
+          <button type="button" className="panel-btn" onClick={() => (traj.playing ? pauseTraj() : playTraj())}>
+            {traj.playing ? t('moleculer.pause') : t('moleculer.play')}
+          </button>
+          <button type="button" className="panel-btn" title={t('moleculer.timeline.first')} onClick={() => setTrajFrame(0)}>
+            ⏮
+          </button>
+          <button type="button" className="panel-btn" title={t('moleculer.timeline.prev')} onClick={() => setTrajFrame(traj.current - 1)}>
+            ◀
+          </button>
+          <span style={{ minWidth: 92, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+            {t('moleculer.frameCount').replace('{current}', String(traj.current + 1)).replace('{total}', String(traj.count))}
+          </span>
+          <button type="button" className="panel-btn" title={t('moleculer.timeline.next')} onClick={() => setTrajFrame(traj.current + 1)}>
+            ▶
+          </button>
+          <button type="button" className="panel-btn" title={t('moleculer.timeline.last')} onClick={() => setTrajFrame(traj.count - 1)}>
+            ⏭
+          </button>
+          <input
+            type="range" min={0} max={Math.max(1, traj.count - 1)} step={1} value={traj.current}
+            style={{ flex: 1, minWidth: 160 }} onChange={(e) => setTrajFrame(Number(e.target.value))}
+            aria-label={t('moleculer.frame')}
+          />
+          <label className="panel-check" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <input type="checkbox" checked={traj.loop} onChange={(e) => setTraj((p) => ({ ...p, loop: e.target.checked }))} />
+            {t('moleculer.timeline.loop')}
+          </label>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {t('moleculer.timeline.speed')} · {traj.speed.toFixed(1)}×
+            <input type="range" min={0.2} max={20} step={0.1} value={traj.speed} onChange={(e) => setTrajSpeed(Number(e.target.value))} />
+          </span>
+        </div>
+      )}
+      {/* Bottom status bar — same position (inside main, between toolbox and
+          panel) and styling as the Canvas / Graph viewers. Zoom controls on the
+          right; % is relative to the fitted view (100% == zoomTo). */}
+      <ViewerStatusBar
+        left={
+          <ExtraInfoButton width={480}>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.source')}</div>
+            <textarea
+              spellCheck={false}
+              value={sourceText}
+              onChange={(e) => setSourceText(e.target.value)}
+              style={{
+                width: '100%',
+                minHeight: 240,
+                maxHeight: 320,
+                resize: 'vertical',
+                margin: 0,
+                overflow: 'auto',
+                padding: '6px 8px',
+                borderRadius: 6,
+                border: '0.5px solid var(--border-tertiary)',
+                background: 'var(--bg-secondary)',
+                color: 'var(--text-primary)',
+                fontSize: 11,
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                whiteSpace: 'pre',
+                boxSizing: 'border-box',
+              }}
+              placeholder={t('moleculer.noSource')}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                {((srcFormat ?? savedModel.current.format) || '?').toUpperCase()} · {sourceText ? sourceText.split('\n').length : 0} lines
+              </span>
+              <select
+                value={srcFormat ?? savedModel.current.format}
+                onChange={(e) => setSrcFormat(e.target.value)}
+                title={t('moleculer.formatHint')}
+                style={{ fontSize: 11, padding: '2px 4px', borderRadius: 4, border: '0.5px solid var(--border-tertiary)' }}
+              >
+                <option value="xyz">XYZ</option>
+                <option value="cif">CIF</option>
+                <option value="pdb">PDB</option>
+                <option value="mol">MOL</option>
+                <option value="sdf">SDF</option>
+                <option value="pqr">PQR</option>
+                <option value="mol2">MOL2</option>
+              </select>
+              <div style={{ flex: 1 }} />
+              <button
+                disabled={!sourceText}
+                onClick={() => navigator.clipboard?.writeText(sourceText)}
+              >{t('dataviewer.copy')}</button>
+              <button
+                disabled={!sourceText}
+                onClick={() => loadModel(sourceText, srcFormat ?? savedModel.current.format)}
+              >{t('moleculer.apply')}</button>
+            </div>
+          </ExtraInfoButton>
+        }
+        zoomPct={Math.round(molZoom * 100)}
+        onZoomOut={() => molZoomBy(1 / 1.25)}
+        onZoomIn={() => molZoomBy(1.25)}
+        onReset={molFit}
+        onFit={molFit}
+      />
+      {modal}
+      {bondModalOpen && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+          background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999
+        }} onClick={() => setBondModalOpen(false)}>
+          <div style={{
+            background: 'var(--bg-primary,#fff)', borderRadius: 10, padding: '20px 24px',
+            width: 720, maxHeight: '90vh', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', gap: 14
+          }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: 15, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 8 }}>{t('moleculer.bondSearchSettings')} (Cmd+B)</div>
+            <div style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
+              {/* Rule table */}
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                <div style={{ display: 'flex', fontSize: 11, fontWeight: 600, color: 'var(--text-tertiary)', padding: '4px 6px', borderBottom: '1px solid var(--border-tertiary)' }}>
+                  <span style={{ width: 32 }}>{t('moleculer.no')}</span>
+                  <span style={{ width: 56 }}>Atom 1</span>
+                  <span style={{ width: 56 }}>Atom 2</span>
+                  <span style={{ width: 60 }}>Min (Å)</span>
+                  <span style={{ width: 60 }}>Max (Å)</span>
+                  <span style={{ width: 44 }}>Ord.</span>
+                  <span style={{ width: 36 }}>On</span>
+                </div>
+                <div style={{ overflowY: 'auto', maxHeight: 340, display: 'flex', flexDirection: 'column' }}>
+                  {bondRules.map((r, idx) => {
+                    const sel = selectedRuleId === r.id
+                    return (
+                      <div key={r.id} onClick={() => setSelectedRuleId(sel ? null : r.id)}
+                        style={{
+                          display: 'flex', alignItems: 'center', padding: '5px 6px', cursor: 'pointer',
+                          background: sel ? 'var(--accent,#3b82f6)' : 'transparent',
+                          color: sel ? '#fff' : 'var(--text-primary)',
+                          borderBottom: '1px solid var(--border-tertiary,#eee)',
+                          fontSize: 12
+                        }}>
+                        <span style={{ width: 32 }}>{idx + 1}</span>
+                        <span style={{ width: 56 }}>{r.a}</span>
+                        <span style={{ width: 56 }}>{r.b}</span>
+                        <span style={{ width: 60 }}>{r.min.toFixed(2)}</span>
+                        <span style={{ width: 60 }}>{r.max.toFixed(2)}</span>
+                        <span style={{ width: 44 }}>{r.order}</span>
+                        <span style={{ width: 36 }}><input type="checkbox" checked={r.enabled} onChange={(e) => {
+                          const next = bondRules.map((x) => x.id === r.id ? { ...x, enabled: e.target.checked } : x)
+                          setBondRules(next); bondRulesRef.current = next; e.stopPropagation()
+                        }} /></span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+              {/* Right buttons */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 80, paddingTop: 24 }}>
+                <button onClick={() => {
+                  const newRule: BondRule = { id: nextRuleId++, a: 'C', b: 'C', min: 0.5, max: 2.0, order: 1, enabled: true }
+                  const next = [...bondRules, newRule]
+                  setBondRules(next); bondRulesRef.current = next; setSelectedRuleId(newRule.id)
+                }} style={{ padding: '5px 0', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-tertiary)' }}>{t('moleculer.new')}</button>
+                <button onClick={() => {
+                  if (selectedRuleId == null) return
+                  const next = bondRules.filter((r) => r.id !== selectedRuleId)
+                  setBondRules(next); bondRulesRef.current = next; setSelectedRuleId(null)
+                }} style={{ padding: '5px 0', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-tertiary)', color: 'var(--text-tertiary)' }}>{t('moleculer.delete')}</button>
+                <button onClick={() => { setBondRules(DEFAULT_RULES); bondRulesRef.current = DEFAULT_RULES; setSelectedRuleId(null) }}
+                  style={{ padding: '5px 0', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-tertiary)' }}>{t('moleculer.clear')}</button>
+                <div style={{ height: 1, background: 'var(--border-tertiary)', margin: '4px 0' }} />
+                <button onClick={() => {
+                  const idx = bondRules.findIndex((r) => r.id === selectedRuleId)
+                  if (idx <= 0) return
+                  const next = [...bondRules]; [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]]
+                  setBondRules(next); bondRulesRef.current = next
+                }} style={{ padding: '5px 0', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-tertiary)' }}>↑</button>
+                <button onClick={() => {
+                  const idx = bondRules.findIndex((r) => r.id === selectedRuleId)
+                  if (idx < 0 || idx >= bondRules.length - 1) return
+                  const next = [...bondRules]; [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]]
+                  setBondRules(next); bondRulesRef.current = next
+                }} style={{ padding: '5px 0', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-tertiary)' }}>↓</button>
+              </div>
+            </div>
+            {/* Selected-rule quick editor */}
+            {selectedRuleId != null && (() => {
+              const r = bondRules.find((x) => x.id === selectedRuleId)
+              if (!r) return null
+              const upd = (patch: Partial<BondRule>) => {
+                const next = bondRules.map((x) => x.id === selectedRuleId ? { ...x, ...patch } : x)
+                setBondRules(next); bondRulesRef.current = next
+              }
+              return (
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 12, padding: '8px 0', borderTop: '1px solid var(--border-tertiary)' }}>
+                  <label>A1: <input value={r.a} onChange={(e) => upd({ a: e.target.value.toUpperCase() })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
+                  <label>A2: <input value={r.b} onChange={(e) => upd({ b: e.target.value.toUpperCase() })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
+                  <label>Min: <ClearableNumber step={0.01} min={0} max={5} value={r.min} onChange={(v) => upd({ min: v })} style={{ width: 56, fontSize: 12 }} /></label>
+                  <label>Max: <ClearableNumber step={0.01} min={0} max={5} value={r.max} onChange={(v) => upd({ max: v })} style={{ width: 56, fontSize: 12 }} /></label>
+                  <label>Order: <ClearableNumber min={1} max={3} value={r.order} onChange={(v) => upd({ order: v })} style={{ width: 40, fontSize: 12 }} /></label>
+                </div>
+              )
+            })()}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', borderTop: '1px solid var(--border-tertiary)', paddingTop: 10 }}>
+              <button onClick={() => { reBond(); setBondModalOpen(false) }}
+                style={{ padding: '6px 16px', fontSize: 13, background: 'var(--accent,#3b82f6)', color: '#fff', border: 'none', borderRadius: 6 }}>{t('moleculer.applyRebond')}</button>
+              <button onClick={() => setBondModalOpen(false)}
+                style={{ padding: '6px 16px', fontSize: 13, border: '1px solid var(--border-tertiary)', borderRadius: 6 }}>{t('moleculer.cancel')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Export Settings dialog */}
+      {exportModalOpen && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+          background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999
+        }} onClick={() => setExportModalOpen(false)}>
+          <div style={{
+            background: 'var(--bg-primary,#fff)', borderRadius: 10, padding: '24px 28px',
+            width: 820, maxWidth: '94vw', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', gap: 16
+          }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: 15, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 10 }}>
+              {t('moleculer.exportSettings')}
+            </div>
+
+            {/* Modes (left) + live preview (right) */}
+            <div style={{ display: 'flex', flexDirection: 'row', gap: 22, alignItems: 'flex-start' }}>
+            {/* Mode options */}
+            <div style={{ flex: '0 0 340px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label style={{
+                display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
+                border: `1.5px solid ${exportMode === 'fullwindow' ? 'var(--accent,#3b82f6)' : 'var(--border-tertiary)'}`,
+                borderRadius: 8, cursor: 'pointer', fontSize: 12,
+                background: exportMode === 'fullwindow' ? 'var(--accent-soft,rgba(59,130,246,0.08))' : 'transparent',
+                transition: 'border-color 0.1s, background 0.1s',
+              }}>
+                <input type="radio" name="exportMode" checked={exportMode === 'fullwindow'} onChange={() => setExportMode('fullwindow')}
+                  style={{ accentColor: 'var(--accent,#3b82f6)' }} />
+                <div>
+                  <div style={{ fontWeight: 600 }}>{t('moleculer.fullWindow')}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{t('moleculer.captureViewportHint')}</div>
+                </div>
+              </label>
+
+              <label style={{
+                display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
+                border: `1.5px solid ${exportMode === 'specified' ? 'var(--accent,#3b82f6)' : 'var(--border-tertiary)'}`,
+                borderRadius: 8, cursor: 'pointer', fontSize: 12,
+                background: exportMode === 'specified' ? 'var(--accent-soft,rgba(59,130,246,0.08))' : 'transparent',
+                transition: 'border-color 0.1s, background 0.1s',
+              }}>
+                <input type="radio" name="exportMode" checked={exportMode === 'specified'} onChange={() => setExportMode('specified')}
+                  style={{ accentColor: 'var(--accent,#3b82f6)' }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 600 }}>{t('moleculer.specifiedSize')}</div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>W:</span>
+                    <ClearableNumber value={exportWidth} min={100} max={4096} step={50}
+                      disabled={exportMode !== 'specified'}
+                      onChange={(v) => setExportWidth(v)}
+                      style={{ width: 72, fontSize: 12, padding: '3px 6px', border: '1px solid var(--border-tertiary)', borderRadius: 4 }} />
+                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>H:</span>
+                    <ClearableNumber value={exportHeight} min={100} max={4096} step={50}
+                      disabled={exportMode !== 'specified'}
+                      onChange={(v) => setExportHeight(v)}
+                      style={{ width: 72, fontSize: 12, padding: '3px 6px', border: '1px solid var(--border-tertiary)', borderRadius: 4 }} />
+                    <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}>px</span>
+                  </div>
+                </div>
+              </label>
+
+              <label style={{
+                display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 14px',
+                border: `1.5px solid ${exportMode === 'molecule' ? 'var(--accent,#3b82f6)' : 'var(--border-tertiary)'}`,
+                borderRadius: 8, cursor: 'pointer', fontSize: 12,
+                background: exportMode === 'molecule' ? 'var(--accent-soft,rgba(59,130,246,0.08))' : 'transparent',
+                transition: 'border-color 0.1s, background 0.1s',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <input type="radio" name="exportMode" checked={exportMode === 'molecule'} onChange={() => setExportMode('molecule')}
+                    style={{ accentColor: 'var(--accent,#3b82f6)' }} />
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{t('moleculer.moleculeOnly')}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{t('moleculer.autoFitHint')}</div>
+                  </div>
+                </div>
+                {exportMode === 'molecule' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingLeft: 26 }}
+                    onClick={(e) => e.preventDefault()}>
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{t('moleculer.padding')}</span>
+                    <input type="range" min={-100} max={20} step={1} value={moleculeMargin}
+                      onChange={(e) => setMoleculeMargin(Number(e.target.value))}
+                      style={{ flex: 1, accentColor: 'var(--accent,#3b82f6)', cursor: 'pointer' }} />
+                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)', width: 34, textAlign: 'right' }}>{moleculeMargin}%</span>
+                  </div>
+                )}
+              </label>
+            </div>
+
+            {/* Live preview (right column — always visible, fixed-size window) */}
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>{t('moleculer.preview')}</div>
+              {(() => {
+                // Compute the exported image's *displayed* rectangle inside the
+                // fixed 368x300 box (object-fit: contain letterboxes it). We
+                // draw a dashed boundary around that rectangle so the user can
+                // see exactly where the image edge falls — it is only shown in
+                // the preview, never in the exported file.
+                const boxW = 368, boxH = 300
+                const clampW = Math.max(100, Math.min(4096, exportWidth))
+                const clampH = Math.max(100, Math.min(4096, exportHeight))
+                const liveV = (viewerRef.current as any)
+                const imgAspect = exportMode === 'specified'
+                  ? clampW / clampH
+                  : exportMode === 'molecule'
+                    ? (molExportSizeRef.current?.w ?? liveV?.WIDTH ?? boxW) /
+                      Math.max(1, molExportSizeRef.current?.h ?? liveV?.HEIGHT ?? boxH)
+                    : ((liveV?.WIDTH || boxW) / Math.max(1, liveV?.HEIGHT || boxH))
+                const boxAspect = boxW / boxH
+                let dispW = boxW, dispH = boxH
+                if (imgAspect >= boxAspect) { dispW = boxW; dispH = boxW / imgAspect }
+                else { dispH = boxH; dispW = boxH * imgAspect }
+                const boundsStyle: React.CSSProperties = {
+                  position: 'absolute',
+                  width: dispW, height: dispH,
+                  left: (boxW - dispW) / 2, top: (boxH - dispH) / 2,
+                  border: '1px dashed #ff4d4f',
+                  boxSizing: 'border-box', pointerEvents: 'none',
+                }
+                return (
+                  <div style={{
+                    width: boxW, height: boxH, flex: '0 0 auto', position: 'relative',
+                    display: 'flex', justifyContent: 'center', alignItems: 'center',
+                    background:
+                      'repeating-conic-gradient(#e9ebee 0% 25%, #ffffff 0% 50%) 50% / 16px 16px',
+                    border: '1px solid var(--border-tertiary)', borderRadius: 6, overflow: 'hidden',
+                  }}>
+                    {exportPreview
+                      ? <img src={exportPreview} alt={t('moleculer.exportPreview')} style={{ maxWidth: '100%', maxHeight: '100%', display: 'block', objectFit: 'contain' }} />
+                      : <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.noPreview')}</div>}
+                    {exportPreview && <div style={boundsStyle} title={t('moleculer.exportBoundary')} />}
+                  </div>
+                )
+              })()}
+              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 6, textAlign: 'center' }}>
+                {exportMode === 'specified'
+                  ? `${Math.max(100, Math.min(4096, exportWidth))} × ${Math.max(100, Math.min(4096, exportHeight))} px`
+                  : exportMode === 'molecule'
+                    ? (molExportSizeRef.current
+                        ? `${molExportSizeRef.current.w} × ${molExportSizeRef.current.h} px (${t('moleculer.autoFit')})`
+                        : t('moleculer.moleculeAutoFit'))
+                    : t('moleculer.currentViewport')}
+              </div>
+            </div>
+            </div>{/* end modes+preview row */}
+
+            {/* Buttons */}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', borderTop: '1px solid var(--border-tertiary)', paddingTop: 12 }}>
+              <button onClick={doExport}
+                style={{ padding: '7px 20px', fontSize: 13, background: 'var(--accent,#3b82f6)', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+                {t('moleculer.exportToCanvas')}
+              </button>
+              <button onClick={() => void doSaveFile('png')}
+                style={{ padding: '7px 16px', fontSize: 13, border: '1px solid var(--border-tertiary)', borderRadius: 6, background: 'transparent', cursor: 'pointer' }}>
+                {t('moleculer.savePng')}
+              </button>
+              <button onClick={() => void doSaveFile('pdf')}
+                style={{ padding: '7px 16px', fontSize: 13, border: '1px solid var(--border-tertiary)', borderRadius: 6, background: 'transparent', cursor: 'pointer' }}>
+                {t('moleculer.savePdf')}
+              </button>
+              <button onClick={() => setExportModalOpen(false)}
+                style={{ padding: '7px 20px', fontSize: 13, border: '1px solid var(--border-tertiary)', borderRadius: 6, background: 'transparent', cursor: 'pointer' }}>
+                {t('moleculer.cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Structural-format export (PDB / CIF / XYZ / …) via ASE sidecar */}
+      {exportStructOpen && (
+        <div className="modal-overlay" onMouseDown={() => setExportStructOpen(false)}>
+          <div className="modal-panel" style={{ width: 380 }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modal-title">{t('moleculer.exportStruct')}</div>
+            <div className="modal-sub" style={{ paddingBottom: 4 }}>
+              {t('moleculer.exportStructDesc')}
+            </div>
+            <div className="modal-body">
+              <label className="panel-label">{t('moleculer.format')}</label>
+              <select
+                className="formula-input"
+                value={exportFmt}
+                onChange={(e) => setExportFmt(e.target.value)}
+              >
+                {STRUCT_FORMATS.map((f) => (
+                  <option key={f.value} value={f.value}>{f.label}</option>
+                ))}
+              </select>
+              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 8 }}>
+                {t('moleculer.exportStructNote')}
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button onClick={() => setExportStructOpen(false)}>{t('moleculer.cancel')}</button>
+              <button className="primary" onClick={() => void doExportStruct()}>{t('moleculer.export')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </ViewerFrame>
+  )
+}

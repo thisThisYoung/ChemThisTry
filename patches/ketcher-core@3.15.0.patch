@@ -1,0 +1,232 @@
+diff --git a/dist/index.js b/dist/index.js
+index 75cbb50f17891b6e613d02c6460caafee3600be4..ee889aae08349a2c3bc945fd950ada34d8fd0fb5 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -11434,7 +11434,33 @@ var ReObject = function () {
+         }
+       } else if (this.hovering) {
+         this.changeSelectionStyle(options, drawOutline);
+-        this.hovering.hide();
++        // CTT: destroy the hover plate instead of merely hiding it.
++        // ReAtom/ReBond.show() replay setHover(this.hover, render) on every
++        // render.update() (undo, selection, options...), and a hidden-but-alive
++        // plate can be re-shown with a stale cyan outline / pale green fill.
++        var cttPlate = this.hovering;
++        this.hovering = null;
++        var cttEls = [];
++        try {
++          if (cttPlate.type === 'set' && typeof cttPlate.forEach === 'function') {
++            cttPlate.forEach(function (cttEl) { cttEls.push(cttEl); });
++          } else {
++            cttEls.push(cttPlate);
++          }
++        } catch (cttErr) {
++          cttEls.push(cttPlate);
++        }
++        cttEls.forEach(function (cttEl) {
++          try {
++            if (cttEl && cttEl.node && typeof cttEl.node.remove === 'function') {
++              cttEl.node.remove();
++            } else if (cttEl && typeof cttEl.remove === 'function') {
++              cttEl.remove();
++            } else if (cttEl && typeof cttEl.hide === 'function') {
++              cttEl.hide();
++            }
++          } catch (cttErr2) {}
++        });
+       }
+       this.hover = hover;
+     }
+@@ -14295,6 +14321,45 @@ function buildLabel(atom, paper, ps, options, atomId, sgroup) {
+   draw.recenterText(label.path, label.rbb);
+   var rightMargin = label.rbb.width / 2 * (options.zoom > 1 ? 1 : options.zoom);
+   var leftMargin = -label.rbb.width / 2 * (options.zoom > 1 ? 1 : options.zoom);
++  // Alias/pseudo labels (e.g. "COOH"): the ANCHOR character (the first one
++  // for a bond coming from the left, the last one for a bond from the right)
++  // is the connection atom and must sit exactly where a plain element symbol
++  // would — centered on the atom position, like "Cl" in chlorobenzene — with
++  // the rest of the label trailing away from the bond. Measure the anchor
++  // character advance width via the SVG text API on the label node that is
++  // ALREADY rendered (its getBBox was just taken above) — do NOT create a
++  // transient probe element: creating/removing extra paper nodes mid-render
++  // can throw on hidden/unrendered papers and abort the whole render pass,
++  // leaving stale hover/selection plates stuck on the canvas. If the
++  // measurement is unavailable, fall back to an approximation that still
++  // keeps the atom point strictly inside the label box so shiftRayBox /
++  // getShiftedSegmentPosition shorten the bond with the standard
++  // 3*lineWidth gap exactly as for element symbols. label.rbb is kept in
++  // sync by pathAndRBoxTranslate so bond trimming follows.
++  if (atom.a.alias || atom.a.pseudo) {
++    var aliasFromRight = atom.hydrogenOnTheLeft;
++    var aliasText = label.text || '';
++    var aliasAnchorW = 0;
++    if (aliasText.length > 0) {
++      try {
++        var aliasNode = label.path.node;
++        var aliasTspan = aliasNode && aliasNode.getElementsByTagName ? aliasNode.getElementsByTagName('tspan')[0] || aliasNode : aliasNode;
++        if (aliasTspan && aliasTspan.getNumberOfChars && aliasTspan.getNumberOfChars() > 0) {
++          var aliasCharCount = aliasTspan.getNumberOfChars();
++          aliasAnchorW = aliasTspan.getSubStringLength(aliasFromRight ? aliasCharCount - 1 : 0, 1);
++        }
++      } catch (e) {
++        aliasAnchorW = 0;
++      }
++      if (!aliasAnchorW) {
++        aliasAnchorW = Math.min(label.rbb.width, label.rbb.height * 0.6);
++      }
++    }
++    var aliasXShift = (aliasFromRight ? -1 : 1) * (label.rbb.width - aliasAnchorW) / 2;
++    pathAndRBoxTranslate(label.path, label.rbb, aliasXShift, 0);
++    rightMargin += aliasXShift;
++    leftMargin += aliasXShift;
++  }
+   if (atom.a.atomList !== null) {
+     var xShift = (atom.hydrogenOnTheLeft ? -1 : 1) * (label.rbb.width - label.rbb.height) / 2;
+     pathAndRBoxTranslate(label.path, label.rbb, xShift, 0);
+@@ -36325,7 +36390,15 @@ var AtomRenderer = function (_BaseRenderer) {
+         textElement === null || textElement === void 0 || textElement.append('tspan').text(this.labelText).attr('dy', hydrogenAmount > 1 ? -3 : 0);
+       }
+       var hydrogenLabelAnchor = 'middle';
+-      if (shouldHydrogenBeOnLeft) {
++      // `this.atom` is the drawing-domain Atom, which has `hasAlias` but NOT
++      // `isPseudo` (that lives on the chemistry-domain Atom). Calling
++      // `this.atom.isPseudo()` would throw and leave text-anchor at the
++      // default 'middle' (centered), so detect pseudo via the label instead.
++      var _atom2 = this.atom;
++      var isAliasOrPseudo = Boolean(_atom2.hasAlias) || (typeof _atom2.isPseudo === 'function' ? _atom2.isPseudo() : !_atom2.atomList && !_atom2.rglabel && !Elements.get(_atom2.label));
++      if (isAliasOrPseudo) {
++        hydrogenLabelAnchor = 'start';
++      } else if (shouldHydrogenBeOnLeft) {
+         hydrogenLabelAnchor = 'end';
+       } else if (hydrogenAmount > 0) {
+         hydrogenLabelAnchor = 'start';
+@@ -41304,9 +41377,10 @@ var ReBond = function (_ReObject) {
+       var bond = this.b;
+       var restruct = render.ctab,
+         options = render.options;
+-      var bondThickness = options.bondThickness,
+-        bondSpacingInPx = options.bondSpacingInPx,
+-        stereoBondWidth = options.stereoBondWidth;
++      var fallbackScale = options.microModeScale || 100;
++      var bondThickness = Number.isFinite(options.bondThickness) ? options.bondThickness : options.bondThicknessInPx || options.lineWidth || fallbackScale / 20;
++      var bondSpacingInPx = Number.isFinite(options.bondSpacingInPx) ? options.bondSpacingInPx : options.bondSpace || fallbackScale / 7;
++      var stereoBondWidth = Number.isFinite(options.stereoBondWidth) ? options.stereoBondWidth : options.stereoBondWidthInPx || options.stereoBond || fallbackScale / 7;
+       var regularSelectionThikness = bondSpacingInPx + bondThickness;
+       var halfBondStart = restruct.molecule.halfBonds.get(bond.hb1).p;
+       var halfBondEnd = restruct.molecule.halfBonds.get(bond.hb2).p;
+diff --git a/dist/index.modern.js b/dist/index.modern.js
+index 7937bb7d356d86ca8ad8e7e62e7fb3bc89c84282..0f289a6692a55f8004709effef89cd411a17b1df 100644
+--- a/dist/index.modern.js
++++ b/dist/index.modern.js
+@@ -11406,7 +11406,33 @@ var ReObject = function () {
+         }
+       } else if (this.hovering) {
+         this.changeSelectionStyle(options, drawOutline);
+-        this.hovering.hide();
++        // CTT: destroy the hover plate instead of merely hiding it.
++        // ReAtom/ReBond.show() replay setHover(this.hover, render) on every
++        // render.update() (undo, selection, options...), and a hidden-but-alive
++        // plate can be re-shown with a stale cyan outline / pale green fill.
++        var cttPlate = this.hovering;
++        this.hovering = null;
++        var cttEls = [];
++        try {
++          if (cttPlate.type === 'set' && typeof cttPlate.forEach === 'function') {
++            cttPlate.forEach(function (cttEl) { cttEls.push(cttEl); });
++          } else {
++            cttEls.push(cttPlate);
++          }
++        } catch (cttErr) {
++          cttEls.push(cttPlate);
++        }
++        cttEls.forEach(function (cttEl) {
++          try {
++            if (cttEl && cttEl.node && typeof cttEl.node.remove === 'function') {
++              cttEl.node.remove();
++            } else if (cttEl && typeof cttEl.remove === 'function') {
++              cttEl.remove();
++            } else if (cttEl && typeof cttEl.hide === 'function') {
++              cttEl.hide();
++            }
++          } catch (cttErr2) {}
++        });
+       }
+       this.hover = hover;
+     }
+@@ -14267,6 +14293,45 @@ function buildLabel(atom, paper, ps, options, atomId, sgroup) {
+   draw.recenterText(label.path, label.rbb);
+   var rightMargin = label.rbb.width / 2 * (options.zoom > 1 ? 1 : options.zoom);
+   var leftMargin = -label.rbb.width / 2 * (options.zoom > 1 ? 1 : options.zoom);
++  // Alias/pseudo labels (e.g. "COOH"): the ANCHOR character (the first one
++  // for a bond coming from the left, the last one for a bond from the right)
++  // is the connection atom and must sit exactly where a plain element symbol
++  // would — centered on the atom position, like "Cl" in chlorobenzene — with
++  // the rest of the label trailing away from the bond. Measure the anchor
++  // character advance width via the SVG text API on the label node that is
++  // ALREADY rendered (its getBBox was just taken above) — do NOT create a
++  // transient probe element: creating/removing extra paper nodes mid-render
++  // can throw on hidden/unrendered papers and abort the whole render pass,
++  // leaving stale hover/selection plates stuck on the canvas. If the
++  // measurement is unavailable, fall back to an approximation that still
++  // keeps the atom point strictly inside the label box so shiftRayBox /
++  // getShiftedSegmentPosition shorten the bond with the standard
++  // 3*lineWidth gap exactly as for element symbols. label.rbb is kept in
++  // sync by pathAndRBoxTranslate so bond trimming follows.
++  if (atom.a.alias || atom.a.pseudo) {
++    var aliasFromRight = atom.hydrogenOnTheLeft;
++    var aliasText = label.text || '';
++    var aliasAnchorW = 0;
++    if (aliasText.length > 0) {
++      try {
++        var aliasNode = label.path.node;
++        var aliasTspan = aliasNode && aliasNode.getElementsByTagName ? aliasNode.getElementsByTagName('tspan')[0] || aliasNode : aliasNode;
++        if (aliasTspan && aliasTspan.getNumberOfChars && aliasTspan.getNumberOfChars() > 0) {
++          var aliasCharCount = aliasTspan.getNumberOfChars();
++          aliasAnchorW = aliasTspan.getSubStringLength(aliasFromRight ? aliasCharCount - 1 : 0, 1);
++        }
++      } catch (e) {
++        aliasAnchorW = 0;
++      }
++      if (!aliasAnchorW) {
++        aliasAnchorW = Math.min(label.rbb.width, label.rbb.height * 0.6);
++      }
++    }
++    var aliasXShift = (aliasFromRight ? -1 : 1) * (label.rbb.width - aliasAnchorW) / 2;
++    pathAndRBoxTranslate(label.path, label.rbb, aliasXShift, 0);
++    rightMargin += aliasXShift;
++    leftMargin += aliasXShift;
++  }
+   if (atom.a.atomList !== null) {
+     var xShift = (atom.hydrogenOnTheLeft ? -1 : 1) * (label.rbb.width - label.rbb.height) / 2;
+     pathAndRBoxTranslate(label.path, label.rbb, xShift, 0);
+@@ -36297,7 +36362,15 @@ var AtomRenderer = function (_BaseRenderer) {
+         textElement === null || textElement === void 0 || textElement.append('tspan').text(this.labelText).attr('dy', hydrogenAmount > 1 ? -3 : 0);
+       }
+       var hydrogenLabelAnchor = 'middle';
+-      if (shouldHydrogenBeOnLeft) {
++      // `this.atom` is the drawing-domain Atom, which has `hasAlias` but NOT
++      // `isPseudo` (that lives on the chemistry-domain Atom). Calling
++      // `this.atom.isPseudo()` would throw and leave text-anchor at the
++      // default 'middle' (centered), so detect pseudo via the label instead.
++      var _atom2 = this.atom;
++      var isAliasOrPseudo = Boolean(_atom2.hasAlias) || (typeof _atom2.isPseudo === 'function' ? _atom2.isPseudo() : !_atom2.atomList && !_atom2.rglabel && !Elements.get(_atom2.label));
++      if (isAliasOrPseudo) {
++        hydrogenLabelAnchor = 'start';
++      } else if (shouldHydrogenBeOnLeft) {
+         hydrogenLabelAnchor = 'end';
+       } else if (hydrogenAmount > 0) {
+         hydrogenLabelAnchor = 'start';
+@@ -41276,9 +41349,10 @@ var ReBond = function (_ReObject) {
+       var bond = this.b;
+       var restruct = render.ctab,
+         options = render.options;
+-      var bondThickness = options.bondThickness,
+-        bondSpacingInPx = options.bondSpacingInPx,
+-        stereoBondWidth = options.stereoBondWidth;
++      var fallbackScale = options.microModeScale || 100;
++      var bondThickness = Number.isFinite(options.bondThickness) ? options.bondThickness : options.bondThicknessInPx || options.lineWidth || fallbackScale / 20;
++      var bondSpacingInPx = Number.isFinite(options.bondSpacingInPx) ? options.bondSpacingInPx : options.bondSpace || fallbackScale / 7;
++      var stereoBondWidth = Number.isFinite(options.stereoBondWidth) ? options.stereoBondWidth : options.stereoBondWidthInPx || options.stereoBond || fallbackScale / 7;
+       var regularSelectionThikness = bondSpacingInPx + bondThickness;
+       var halfBondStart = restruct.molecule.halfBonds.get(bond.hb1).p;
+       var halfBondEnd = restruct.molecule.halfBonds.get(bond.hb2).p;

@@ -1,0 +1,38 @@
+diff --git a/dist/tiptap-markdown.es.js b/dist/tiptap-markdown.es.js
+index 9e79cafeca5ccbde32b27fb39db880b379e5f85a..16247119b525d6a8ed74e24da1f57edd94c76939 100644
+--- a/dist/tiptap-markdown.es.js
++++ b/dist/tiptap-markdown.es.js
+@@ -122,16 +122,6 @@ class MarkdownSerializerState extends MarkdownSerializerState$1 {
+   }
+   render(node, parent, index) {
+     super.render(node, parent, index);
+-    const top = this.inlines[this.inlines.length - 1];
+-    if (top !== null && top !== void 0 && top.start && top !== null && top !== void 0 && top.end) {
+-      const {
+-        delimiter,
+-        start,
+-        end
+-      } = this.normalizeInline(top);
+-      this.out = trimInline(this.out, delimiter, start, end);
+-      this.inlines.pop();
+-    }
+   }
+   markString(mark, open, parent, index) {
+     const info = this.marks[mark.type.name];
+diff --git a/src/serialize/state.js b/src/serialize/state.js
+index d8374a2f23adee1bc2bdb7b4f05d4837114100c6..9fc20312b4c0b5f1d64c4f1d1ec6953b7f543ae9 100644
+--- a/src/serialize/state.js
++++ b/src/serialize/state.js
+@@ -17,12 +17,6 @@ export class MarkdownSerializerState extends BaseMarkdownSerializerState {
+ 
+     render(node, parent, index) {
+         super.render(node, parent, index);
+-        const top = this.inlines[this.inlines.length - 1];
+-        if(top?.start && top?.end) {
+-            const { delimiter, start, end } = this.normalizeInline(top);
+-            this.out = trimInline(this.out, delimiter, start, end);
+-            this.inlines.pop();
+-        }
+     }
+ 
+     markString(mark, open, parent, index) {

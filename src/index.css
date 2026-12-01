@@ -1,0 +1,5502 @@
+:root {
+  /* Light theme (default) */
+  --bg-primary: #ffffff;
+  --bg-secondary: #f9fafb;
+  --bg-tertiary: #f3f4f6;
+  --text-primary: #111827;
+  --text-secondary: #6b7280;
+  --text-tertiary: #9ca3af;
+  --border-tertiary: rgba(0, 0, 0, 0.12);
+  --border-secondary: rgba(0, 0, 0, 0.22);
+  --border-primary: rgba(0, 0, 0, 0.32);
+  --accent: #534ab7;
+  --accent-soft: #eeedfe;
+  --danger: #a32d2d;
+  --success: #3b6d11;
+  --warning: #854f0b;
+  /* Drawing canvas surface (FlowViewer etc.) — white in light, dark in dark. */
+  --canvas-bg: #ffffff;
+  /* Drawing canvas *surface* (visible page/pasteboard + GraphViewer workspace):
+     light gray in light mode, dark chrome in dark. Distinct from --canvas-bg
+     which is the white surface for FlowViewer etc. Mirrors Canvas.tsx pasteboardColor. */
+  --canvas-surface: #f5f5f5;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Ubuntu Sans',
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
+  /* ── Typographic scale (single source of truth) ─────────────────────
+     Coordinated ladder so the whole app shares consistent sizes.
+     xs=11 sm=12 base=13 md=14 lg=15 xl=18 (floor for body text is 11px). */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+}
+
+:root[data-theme='dark'] {
+  --bg-primary: #1e1e1e;
+  --bg-secondary: #252525;
+  --bg-tertiary: #2d2d2d;
+  --text-primary: #e5e7eb;
+  --text-secondary: #9ca3af;
+  --text-tertiary: #6b7280;
+  --border-tertiary: rgba(255, 255, 255, 0.12);
+  --border-secondary: rgba(255, 255, 255, 0.22);
+  --border-primary: rgba(255, 255, 255, 0.32);
+  --accent: #7f77dd;
+  --accent-soft: #2c215c;
+  --danger: #e24b4a;
+  --success: #639922;
+  --warning: #ba7517;
+  /* Drawing canvas surface — a touch darker than the app chrome so the page
+     reads as a distinct drawing area instead of blending into the panels. */
+  --canvas-bg: #1a1c22;
+  --canvas-surface: #1a1c22;
+}
+
+/* Sketcher: make Ketcher's editor canvas follow the theme instead of its
+   hardcoded white. Ketcher themes itself via CSS variables, so overriding them
+   on the host scope flips the drawing surface to the dark canvas colour. The
+   `!important` on the descendant svg/canvas is a safety net in case a future
+   Ketcher build stops reading the variable. */
+:root[data-theme='dark'] .sketcher-host {
+  --color-background-primary: var(--canvas-bg);
+  --color-background-canvas: var(--canvas-bg);
+  --color-background-secondary: #23262f;
+}
+:root[data-theme='dark'] .sketcher-host .ketcher-root,
+:root[data-theme='dark'] .sketcher-host svg,
+:root[data-theme='dark'] .sketcher-host canvas {
+  background-color: var(--canvas-bg) !important;
+}
+/* Host area itself is themed too (shows during ketcher load / before mount). */
+.sketcher-host {
+  background: var(--canvas-bg, #fff);
+}
+
+/* Dark mode: Ketcher hardcodes carbon/hydrogen atoms and bonds as #000000 SVG
+   presentation attributes, which are invisible on the dark canvas. Override them
+   to a light colour so the structure is legible. Heteroatom colours (O red,
+   N blue, …) are left untouched — they're already readable on a dark surface.
+   We target the literal black attribute values; Ketcher toolbar icons use
+   currentColor / theme variables, not #000000, so they are unaffected. */
+:root[data-theme='dark'] .sketcher-host svg [fill="#000000"],
+:root[data-theme='dark'] .sketcher-host svg [stroke="#000000"],
+:root[data-theme='dark'] .sketcher-host svg [fill="black"],
+:root[data-theme='dark'] .sketcher-host svg [stroke="black"],
+:root[data-theme='dark'] .sketcher-host svg [fill="rgb(0, 0, 0)"],
+:root[data-theme='dark'] .sketcher-host svg [fill="rgb(0,0,0)"],
+:root[data-theme='dark'] .sketcher-host svg [stroke="rgb(0, 0, 0)"],
+:root[data-theme='dark'] .sketcher-host svg [stroke="rgb(0,0,0)"] {
+  fill: #e8e8e8 !important;
+  stroke: #e8e8e8 !important;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* On macOS the window is vibrancy-backed; make the chrome transparent so the
+   translucent material shows through the title bar and any gaps. */
+.mac body {
+  background: transparent;
+}
+
+button {
+  font-family: inherit;
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+  background: transparent;
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--bg-tertiary);
+}
+button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+input,
+select {
+  font-family: inherit;
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+}
+
+.flex {
+  display: flex;
+}
+.col {
+  flex-direction: column;
+}
+.gap-1 {
+  gap: 4px;
+}
+.gap-2 {
+  gap: 8px;
+}
+.gap-3 {
+  gap: 12px;
+}
+.fill {
+  flex: 1;
+}
+.scroll {
+  overflow: auto;
+}
+
+/* ===== Resizable chrome handles ===== */
+.resize-handle {
+  position: absolute;
+  z-index: 2;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.resize-handle:hover,
+.resize-handle:active {
+  background: var(--accent, #4f86f7);
+  opacity: 0.5;
+}
+/* Right edge → drag width (e.g. Project Explorer) */
+.resize-handle.right {
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  cursor: col-resize;
+}
+/* Left edge → drag width (e.g. viewer Outliner panel) */
+.resize-handle.left {
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+}
+/* Top edge → drag height (e.g. Console/Terminal) */
+.resize-handle.top {
+  left: 0;
+  right: 0;
+  top: -3px;
+  height: 6px;
+  cursor: row-resize;
+}
+
+/* In-flow vertical divider inside the Console (Terminal/AI ↔ History).
+   Drag to resize the split; highlighted on hover for discoverability. */
+.split-handle {
+  flex: 0 0 5px;
+  order: 2;
+  cursor: col-resize;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.split-handle:hover {
+  background: var(--border-tertiary);
+}
+
+/* ===== Workspace split panes ===== */
+.pane-resizer {
+  position: relative;
+}
+.pane-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 3px;
+  background: var(--border-tertiary);
+  transition: background 0.12s ease;
+}
+.pane-resizer:hover::after,
+.pane-resizer:active::after {
+  background: var(--accent, #4f86f7);
+}
+.pane-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.pane-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+/* ===== Workspace component chrome (ViewerFrame) ===== */
+.viewer-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+}
+.viewer-toolbar {
+  flex: 0 0 auto;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-bottom: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+}
+/* Custom GraphViewer dropdown (chart type, DPI) — replaces the native <select>
+   so the opened menu's font size is fully CSS-controllable (a native <select>
+   popup is rendered by the OS on macOS and ignores our font-size). */
+.gv-select {
+  position: relative;
+  display: inline-flex;
+}
+.gv-select-trigger {
+  height: 28px;
+  min-width: 64px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1 1 auto;
+  font-size: 12px;
+  line-height: 28px;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-tertiary);
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gv-select-trigger:hover {
+  border-color: var(--border-secondary);
+}
+.gv-select-caret {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  margin-left: 2px;
+}
+.gv-select-pop {
+  min-width: 100%;
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  z-index: 200;
+}
+.gv-select-group {
+  padding: 6px 8px 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+.gv-select-opt {
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 4px;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gv-select-opt:hover,
+.gv-select-opt.hi {
+  background: var(--bg-tertiary);
+}
+.gv-select-opt.sel {
+  color: var(--accent);
+}
+
+/* Shared toolbar icon button (e.g. ExportButton). Matches the icon-only
+   buttons used in the Canvas toolbar (align/flip/etc.). */
+.tool-btn {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  border-radius: 5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  /* Long-press opens the sub-level flyout on touch screens: keep the button
+     from being selected/copyable and let the browser know taps are handled
+     (no double-tap zoom delay / text selection interfering with the timer). */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.tool-btn:hover { background: var(--bg-hover); }
+.tool-btn:active { background: var(--bg-active, var(--bg-hover)); }
+
+/* ExportButton popover (replaces the old <select> dropdown).
+   This is the SAME popover every viewer module uses (Canvas / GraphViewer /
+   Moleculer / Sketcher / DataViewer / FlowViewer / Articler) — placed after a
+   `.fill` spacer so it sits at the right of the toolbar. Keep it identical to
+   those modules; do not fork the direction/style per module. */
+.export-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 132px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+  z-index: 60;
+}
+.export-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.export-menu-item:hover { background: var(--bg-hover); }
+.export-menu-item:disabled {
+  color: var(--text-tertiary);
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* Shared module name label at the left of every viewer top bar (Canvas / Graph /
+   Moleculer / Flow / Sketcher / Data). Keeps all six visually identical. */
+.module-label {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  user-select: none;
+}
+.viewer-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.viewer-toolbox {
+  flex: 0 0 auto;
+  min-width: 44px;
+  position: relative;
+  border-right: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+}
+.viewer-toolbox-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+/* FlowViewer left toolbox: shape previews (ShapePreview) are drawn with
+   hardcoded light fill + near-black stroke. In dark mode the white fill is
+   fine but the dark stroke vanishes on the dark panel, so the glyphs read as
+   solid white blobs with no outline. Flip to a light outline (currentColor,
+   inherited from .tool-btn's --text-secondary) with a transparent fill so the
+   panel colour shows through — i.e. border light, fill dark, as it should be.
+   Scoped to the flowviewer region so Canvas / Graph toolboxes (lucide icons,
+   already currentColor) are untouched. SVG fill/stroke are presentation
+   attributes, so a plain stylesheet rule beats them; the text preview is an
+   inline-styled <span>, so it needs !important to override the inline border. */
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn svg path,
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn svg rect,
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn svg ellipse,
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn svg circle,
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn svg polyline,
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn svg polygon,
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn svg line {
+  stroke: currentColor;
+  fill: transparent;
+}
+:root[data-theme='dark'] .viewer-frame[data-region='flowviewer'] .viewer-toolbox .tool-btn span {
+  border-color: var(--text-secondary) !important;
+  color: var(--text-secondary) !important;
+}
+.viewer-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+.viewer-panel {
+  flex: 0 0 220px;
+  min-width: 0;
+  position: relative;
+  border-left: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.viewer-panel-inner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+/* When the inner panel contains a draggable split layout (Moleculer),
+   suppress outer scrolling so the split rows get a definite height and each
+   row scrolls internally via its own .panel-section-body. */
+.viewer-panel-inner > .mol-split {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.viewer-panel-inner:has(> .mol-split) {
+  overflow: hidden;
+}
+.viewer-bottombar {
+  flex: 0 0 26px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border-top: 0.5px solid var(--border-tertiary);
+}
+.viewer-collapse {
+  position: absolute;
+  top: 4px;
+  width: 16px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: var(--fs-base);
+  line-height: 1;
+}
+.viewer-toolbox .viewer-collapse {
+  right: -1px;
+}
+/* Fragment builder (Element / Ring fragments).
+   No fixed width: the group shrinks to its 32px icon buttons so the left
+   toolbox stays at the same 44px min-width as every other viewer's toolbox
+   (Canvas / Graph / Sketcher / Flow / Data). */
+.frag-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  margin: 2px 0;
+  position: relative;
+}
+.frag-group.armed {
+  outline: 1px solid #4f8cf7;
+  border-radius: 6px;
+  padding: 2px;
+}
+.frag-icon-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0.5px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+}
+/* Small caret hinting the fragment button opens a sub-level (element
+   periodic-table modal / ring-fragment menu). Mirrors .tool-btn-caret. */
+.frag-icon-btn::after {
+  content: '';
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 0;
+  height: 0;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+  border-top: 3.5px solid var(--text-tertiary);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.frag-icon-btn.active::after {
+  border-top-color: var(--accent);
+}
+.frag-icon-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.frag-icon-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.frag-menu {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  margin-left: 6px;
+  background: var(--bg-primary, #fff);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: 8px;
+  padding: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: frag-menu-in 0.12s ease-out;
+}
+@keyframes frag-menu-in {
+  from { opacity: 0; transform: translateX(-4px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.frag-menu-title {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--text-secondary);
+  padding-bottom: 4px;
+  border-bottom: 0.5px solid var(--border-tertiary);
+}
+.frag-menu-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 168px;
+}
+.frag-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 150px;
+}
+.frag-chip {
+  font-size: var(--fs-xs);
+  padding: 3px 8px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: center;
+  flex: 1 1 auto;
+}
+.frag-chip:hover { border-color: #4f8cf7; color: #4f8cf7; }
+.frag-chip.wide { text-align: left; }
+.frag-menu-ring-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 32px);
+  gap: 5px;
+}
+.frag-chip.icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  box-sizing: border-box;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s, color 0.1s;
+}
+.frag-chip.icon:hover {
+  border-color: #4f8cf7;
+  background: rgba(79, 140, 247, 0.12);
+  color: #4f8cf7;
+}
+.frag-chip.icon.sel {
+  border-color: #4f8cf7;
+  background: rgba(79, 140, 247, 0.2);
+  color: #4f8cf7;
+}
+.frag-armed {
+  font-size: var(--fs-xs);
+  color: #fff;
+  background: #4f8cf7;
+  border-radius: 3px;
+  padding: 2px 4px;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.frag-armed .x { font-weight: 700; }
+
+/* ---- Periodic-table fragment modal ---- */
+.pt-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+.pt-modal {
+  background: var(--bg-secondary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  padding: 16px;
+  width: min(880px, 95vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+.pt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+}
+.pt-x {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: var(--fs-xl);
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.pt-x:hover { color: var(--text-primary); }
+.pt-grid {
+  display: grid;
+  grid-template-columns: repeat(18, 1fr);
+  grid-auto-rows: 34px;
+  gap: 4px;
+  min-width: 640px;
+}
+.pt-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  cursor: pointer;
+  padding: 0;
+  min-width: 34px;
+  overflow: hidden;
+  line-height: 1.05;
+}
+.pt-cell:hover { border-color: #4f8cf7; background: rgba(79, 140, 247, 0.16); }
+.pt-z { font-size: 9px; color: var(--text-tertiary); }
+.pt-sym { font-size: 15px; font-weight: 700; }
+.pt-v { font-size: 9px; color: var(--text-tertiary); }
+.pt-fblock-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  color: var(--text-tertiary);
+  opacity: 0.6;
+}
+.pt-frags { display: flex; flex-direction: column; gap: 8px; }
+.pt-back {
+  align-self: flex-start;
+  font-size: var(--fs-xs);
+  color: #4f8cf7;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+.pt-frag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pt-frag {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 96px;
+  padding: 12px 14px;
+  background: var(--bg-tertiary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pt-frag:hover { border-color: #4f8cf7; background: rgba(79, 140, 247, 0.16); }
+.pt-frag-label { font-size: 18px; font-weight: 700; color: var(--text-primary); }
+.pt-frag-sub { font-size: 11px; color: var(--text-tertiary); }
+
+/* --- Moleculer debug overlays --- */
+/* Shared live cursor-coordinate read-out pill, used by both the Canvas
+   (2D artboard X/Y) and Moleculer (3D world X/Y/Z) viewers so their
+   coordinate overlays look identical and stay theme-aware. */
+.coord-readout {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 20;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  pointer-events: none;
+  user-select: none;
+}
+/* Flow: draw.io-style floating connection arrows (hover / selected node) */
+/* Flow: draggable waypoint dots on edges. Rendered as HTML overlays inside
+   React Flow's EdgeLabelRenderer (the edges <svg> layer is pointer-events:none,
+   so SVG children there can never receive a mousedown and thus can't be
+   dragged). EdgeLabelRenderer is viewport-transformed, so the inline
+   transform positions them at flow coordinates. */
+.rf-waypoint {
+  border-radius: 50%;
+  background: #6366f1;
+  border: 1.5px solid #fff;
+  cursor: move;
+  pointer-events: all;
+  box-sizing: border-box;
+}
+.rf-waypoint:hover { background: #4f46e5; }
+/* Flow: connector start/end point handles — draggable to re-attach the
+   connector to a node side (draw.io-style endpoint editing). */
+.rf-endpoint {
+  border-radius: 50%;
+  background: #0ea5e9;
+  border: 2px solid #fff;
+  cursor: crosshair;
+  pointer-events: all;
+  box-sizing: border-box;
+}
+.rf-endpoint:hover { background: #0284c7; }
+/* Flow: lift React Flow's EdgeLabelRenderer ABOVE the nodes layer. By default
+   `.react-flow__edges`/`.react-flow__nodes` are siblings with no z-index, so
+   nodes (later in DOM) paint on top — which means a connector's start/end
+   endpoint handle (sitting exactly on a node border) is covered by the node and
+   never receives the mousedown, so it can't be dragged. Raising the
+   edgelabel-renderer fixes this for the endpoint handles. The container itself
+   stays pointer-events:none (React Flow default), so only the specific handle
+   divs capture clicks and node interaction elsewhere is unaffected. */
+.react-flow__edgelabel-renderer {
+  z-index: 10;
+}
+/* Flow: segment-midpoint "+" bubble on a selected connector — click to insert
+   a new waypoint there (draw.io-style add path; symmetric with right-click
+   delete on an existing waypoint). */
+.rf-waypoint-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #fff;
+  border: 1.5px solid #6366f1;
+  cursor: pointer;
+  pointer-events: all;
+  box-sizing: border-box;
+}
+.rf-waypoint-plus {
+  color: #6366f1;
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 700;
+}
+.rf-waypoint-add:hover { background: #6366f1; }
+.rf-waypoint-add:hover .rf-waypoint-plus { color: #fff; }
+/* Flow: auto-routed bend-vertex handle (square) on a selected connector —
+   drag to MOVE the line (draw.io-style elbow grip). Shown only while the path
+   is still auto-generated (no manual waypoints). The square shape distinguishes
+   it from the round waypoint-dot (existing point) and the round "+" bubble
+   (add a point). First drag promotes the auto polyline into manual waypoints. */
+.rf-vertex-handle {
+  border-radius: 2px;
+  background: #6366f1;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px #6366f1;
+  cursor: move;
+  pointer-events: all;
+  box-sizing: border-box;
+}
+.rf-vertex-handle:hover { background: #4f46e5; }
+
+/* Flow: perimeter connect anchors (16 points ON an unselected node's border).
+   Drag any of them to start a connector. */
+.rf-connect-anchor {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1.5px solid #6366f1;
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+  z-index: 7;
+  transition: background 0.1s ease, transform 0.1s ease;
+}
+.rf-connect-anchor:hover {
+  background: #6366f1;
+  transform: translate(-50%, -50%) scale(1.3);
+}
+
+/* Flow: quick-create arrows floating OUTSIDE an unselected/selected node
+   (one per side). Click to open the shape menu (draw.io-style). */
+.rf-quick-arrow {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #6366f1;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  padding: 0;
+  z-index: 8;
+  transition: background 0.1s ease, transform 0.1s ease;
+}
+.rf-quick-arrow:hover {
+  background: #4f46e5;
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+/* Flow: quick-create shape menu (popup opened from an outer arrow). */
+.rf-quick-menu {
+  min-width: 132px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.18);
+  padding: 6px;
+  font-size: 12px;
+  color: #1e293b;
+}
+.rf-quick-menu-title {
+  padding: 4px 6px 6px;
+  font-weight: 600;
+  color: #475569;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 6px;
+}
+.rf-quick-menu-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.rf-quick-menu-item {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 6px;
+  padding: 6px 4px;
+  cursor: pointer;
+  font-size: 12px;
+  color: #1e293b;
+  text-align: center;
+}
+.rf-quick-menu-item:hover {
+  background: #eef2ff;
+  border-color: #6366f1;
+}
+
+/* Flow: live drag-to-connect preview (orthogonal polyline + cursor dot). */
+.rf-pending-path {
+  fill: none;
+  stroke: #6366f1;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+.rf-pending-dot { fill: #6366f1; }
+
+/* Flow: Smart Guides — temporary magenta alignment lines shown while dragging
+   a node near another shape's edge or center. */
+.rf-smart-guide {
+  stroke: #ec4899;
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+/* Flow: NodeResizer corner/edge handles */
+.react-flow__resize-control.handle {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: #fff;
+  border: 1.5px solid #6366f1;
+}
+.react-flow__resize-control.line {
+  background: transparent;
+}
+
+.mol-axes {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  width: 64px;
+  height: auto;
+  padding: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.mol-axes-handed {
+  margin: 2px auto 0;
+  width: fit-content;
+  font: 700 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-elevated) 80%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.viewer-panel .viewer-collapse {
+  left: -1px;
+  z-index: 3;
+}
+.viewer-collapse:hover {
+  color: var(--text-primary);
+  background: transparent;
+}
+.viewer-collapse-edge {
+  flex: 0 0 12px;
+  border: none;
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 0;
+}
+.viewer-collapse-edge.left {
+  border-right: 0.5px solid var(--border-tertiary);
+}
+.viewer-collapse-edge.right {
+  border-left: 0.5px solid var(--border-tertiary);
+}
+.viewer-collapse-edge:hover {
+  color: var(--accent);
+  background: var(--bg-secondary);
+}
+
+.tool-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0.5px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+}
+/* Ketcher <Icon> SVGs render at their NATIVE size (most are 48×48 solid
+   filled glyphs, some 32×32 / 24×24). The left toolbox and top toolbar are
+   rendered by ViewerFrame OUTSIDE `.sketcher-host`, so a `.sketcher-host
+   .tool-btn svg` rule never reaches them — the icons overflow their 32px /
+   28px buttons and look oversized / heavy next to the 18px lucide icons in
+   every other viewer. Scope the shrink to the wrappers we put around the
+   Sketcher chrome (`.sketcher-toolbox` / `.sketcher-topbar`) and match lucide's
+   18px footprint + thin 1.5px weight. NOTE: scoped to Sketcher's own wrappers
+   on purpose — the drawing canvas lives inside `.sketcher-host` and must NOT
+   be touched (it holds thousands of molecule SVGs). */
+.sketcher-toolbox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+.sketcher-topbar {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sketcher-toolbox .tool-btn svg,
+.sketcher-topbar .icon-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+/* Top-bar action buttons are NEVER functionally disabled (KBtn omits the
+   `disabled` attr), but Ketcher's icons paint via currentColor and the bar's
+   chrome colour is the muted grey `--text-secondary` — so they render grey and
+   LOOK disabled while still being clickable. Force the glyphs to the primary
+   text colour (accent on hover) so an enabled button reads as enabled. The
+   contextual truly-disabled state (grey only when inapplicable) is a separate,
+   larger change tracked as option B. */
+/* Mirror the left toolbox `.tool-btn` exactly so the top bar and toolbox read
+   as one chrome family: grey idle, no colour shift, background-only hover. */
+.sketcher-topbar .icon-btn {
+  color: var(--text-secondary);
+  border-radius: 5px;
+}
+.sketcher-topbar .icon-btn:hover {
+  background: var(--bg-hover);
+}
+.sketcher-topbar .icon-btn:active {
+  background: var(--bg-active, var(--bg-hover));
+}
+/* --- Shift+A radial tool wheel (rendered via portal on <body>) --- */
+.rtm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+}
+.rtm-wheel {
+  position: fixed;
+  width: 0;
+  height: 0;
+}
+.rtm-item {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-secondary);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease, transform 0.1s ease;
+}
+.rtm-item:hover,
+.rtm-item.active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+.rtm-item.active {
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.08), 0 2px 10px rgba(0, 0, 0, 0.22);
+  z-index: 1;
+}
+.rtm-item .rtm-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+.rtm-item .rtm-ico svg {
+  width: 22px;
+  height: 22px;
+}
+/* 1..N digit hint badge (matches the number-key shortcut). */
+.rtm-item .rtm-num {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  font-weight: 600;
+}
+.rtm-hub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  cursor: default;
+  user-select: none;
+}
+.rtm-hub-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 56px;
+  height: 56px;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.2));
+}
+.rtm-hub-label {
+  position: relative;
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1;
+  display: none;
+}
+/* Match the 1.5px line weight of lucide icons (size 18 → strokeWidth 2 over a
+   24 viewBox ≈ 1.5px). Ketcher's few stroked glyphs (e.g. the custom charge /
+   radical buttons) normalize to the same weight; solid filled glyphs are
+   unaffected (they carry no stroke). */
+.sketcher-toolbox .tool-btn svg [stroke],
+.sketcher-toolbox .tool-btn svg path,
+.sketcher-toolbox .tool-btn svg line,
+.sketcher-toolbox .tool-btn svg circle,
+.sketcher-toolbox .tool-btn svg rect,
+.sketcher-toolbox .tool-btn svg ellipse,
+.sketcher-toolbox .tool-btn svg polyline,
+.sketcher-toolbox .tool-btn svg polygon,
+.sketcher-topbar .icon-btn svg [stroke],
+.sketcher-topbar .icon-btn svg path,
+.sketcher-topbar .icon-btn svg line,
+.sketcher-topbar .icon-btn svg circle,
+.sketcher-topbar .icon-btn svg rect,
+.sketcher-topbar .icon-btn svg ellipse,
+.sketcher-topbar .icon-btn svg polyline,
+.sketcher-topbar .icon-btn svg polygon {
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+/* Collapsed multi-tool group (Ketcher-style): the group button stays in the
+   column and a flyout of its variants opens to the right, over the canvas. */
+.tool-group {
+  position: relative;
+  display: flex;
+}
+/* Small caret hinting the group button opens a sub-level flyout of variants. */
+.tool-btn.has-flyout {
+  position: relative;
+}
+.tool-btn-caret {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tool-btn-caret::before {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 4.5px solid var(--text-tertiary);
+  opacity: 0.85;
+}
+.tool-btn.active .tool-btn-caret::before {
+  border-top-color: var(--accent);
+}
+.tool-group-popup {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  margin-left: 6px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg-surface, #fff);
+  border: 1px solid var(--border-tertiary, #e2e8f0);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  z-index: 60;
+  max-width: 78vw;
+  overflow-x: auto;
+}
+.tool-group-div {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border-tertiary, #e2e8f0);
+  margin: 2px 3px;
+}
+/* When the flyout is portaled to <body> on mobile (escape the 56px drawer's
+   scroll-clip), the wrapper is already pinned at the button via position:fixed.
+   Neutralize the in-place box's own absolute/left:100% so it sits normally
+   inside the wrapper instead of escaping to the right by its own width. */
+.tool-group-popup-portal .tool-group-popup,
+.tool-group-popup-portal .template-flyout,
+.tool-group-popup-portal .bulk-add-pop,
+.tool-group-popup-portal .frag-menu {
+  position: static;
+  left: auto;
+  top: auto;
+  margin-left: 0;
+}
+/* Portal flyout escapes .sketcher-toolbox, so re-apply the 18px Ketcher-icon
+   shrink (see .sketcher-toolbox .tool-btn svg above) — otherwise the sub-tool
+   icons render at their NATIVE ~48×48 size and look oversized vs the left
+   toolbox. Stroke-weight match mirrors the same block above. */
+.tool-group-popup-portal .tool-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.tool-group-popup-portal .tool-btn svg [stroke],
+.tool-group-popup-portal .tool-btn svg path,
+.tool-group-popup-portal .tool-btn svg line,
+.tool-group-popup-portal .tool-btn svg circle,
+.tool-group-popup-portal .tool-btn svg rect,
+.tool-group-popup-portal .tool-btn svg ellipse,
+.tool-group-popup-portal .tool-btn svg polyline,
+.tool-group-popup-portal .tool-btn svg polygon {
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+/* Common-fragment palette (templates group flyout) — single row of ring icons,
+   matching Ketcher's bottom template bar. */
+.template-flyout {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  width: auto;
+  max-width: none;
+}
+.template-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary, #475569);
+  cursor: pointer;
+}
+.template-tile:hover {
+  background: var(--accent-soft, #d8f0ea);
+  border-color: var(--accent, #28b894);
+}
+.template-tile.active {
+  background: var(--accent-soft, #d8f0ea);
+  border-color: var(--accent, #28b894);
+  color: var(--accent, #28b894);
+}
+.template-tile svg { width: 24px; height: 24px; }
+.tool-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.tool-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.tool-btn.disabled,
+.tool-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  color: var(--text-tertiary);
+}
+.tool-btn.disabled:hover,
+.tool-btn:disabled:hover {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+/* ===== Bulk add (multiple rows / columns) popover ===== */
+.bulk-add-wrap {
+  position: relative;
+}
+/* ===== Insert / Delete toolbar dropdown submenu (button + submenu) ===== */
+.dv-menu-wrap {
+  position: relative;
+}
+.dv-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 184px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.dv-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-base);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dv-menu-item:hover:not(:disabled) {
+  background: var(--bg-secondary);
+}
+.dv-menu-item:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+.dv-menu-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border-secondary);
+}
+.bulk-add-pop {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 8px);
+  z-index: 30;
+  width: 132px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.bulk-add-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.bulk-add-pop input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  font-size: var(--fs-base);
+  border: 1px solid var(--border-secondary);
+  border-radius: 5px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+.bulk-add-pop input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.bulk-add-pop button {
+  height: 28px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #fff;
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+.bulk-add-pop button:hover {
+  filter: brightness(1.06);
+}
+
+/* ===== Right-panel sections (Plot Console / Outliner / Properties) ===== */
+.panel-section {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.panel-section + .panel-section {
+  border-top: 0.5px solid var(--border-tertiary);
+}
+.panel-section-head {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  border-bottom: 0.5px solid var(--border-tertiary);
+}
+.panel-section-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Sub-groups inside a single Properties panel (e.g. Moleculer: everything
+   except the Outliner collapses into one scrollable Properties section). */
+.prop-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.prop-group + .prop-group {
+  border-top: 0.5px solid var(--border-tertiary);
+  margin-top: 6px;
+  padding-top: 8px;
+}
+.prop-group-head {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+.prop-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+/* Moleculer panel: Outliner (top row) and Properties (bottom row) become two
+   stacked rows with a draggable height divider. On desktop/Electron .ws-phonecol
+   is a vertical flex container driven by the --mol-split-top custom property;
+   under .ws-phoneweb it stays a 2-column grid (reset rules further below hide
+   the splitter and revert the row sizing). */
+.mol-split {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.mol-split > .mol-row {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.mol-split > .ws-col-left.mol-row {
+  flex: 0 0 33.333%;
+  min-height: 0;
+  max-height: calc(100% - 120px);
+}
+.mol-split > .mol-row > .panel-section {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* Phone-web: the bottom-docked panel has a bounded height, so its two split
+   rows must share that height (not grow to content) and each scroll inside
+   via .panel-section-body. Without min-height:0 the rows expand to full
+   content height and overflow the panel, truncating the lower sections. */
+.ws-phoneweb .mol-split {
+  display: flex;
+  flex-direction: column;
+}
+.ws-phoneweb .mol-split > .mol-row {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ws-phoneweb .mol-split > .mol-row > .panel-section {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.mol-splitter {
+  flex: 0 0 5px;
+  cursor: row-resize;
+  background: transparent;
+}
+/* Match the relationship-graph handle (`.explorer-relgraph-handle`): a thin,
+   invisible-at-rest strip that reveals a faint border-coloured fill only on
+   hover/active — no grip, no accent. */
+.mol-splitter:hover,
+.mol-splitter:active {
+  background: var(--border-secondary, var(--border-tertiary));
+}
+.mol-splitter-grip {
+  display: none;
+}
+.panel-label {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  margin-top: 6px;
+  line-height: 1.4;
+}
+.mini-btn {
+  font-size: var(--fs-xs);
+  padding: 4px 8px;
+  border: 0.5px solid var(--border-secondary);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.mini-btn:hover {
+  background: var(--bg-tertiary);
+}
+.mini-btn.active {
+  background: var(--accent, #2563eb);
+  color: #fff;
+  border-color: var(--accent, #2563eb);
+}
+.readonly-value {
+  font-size: 12px;
+  padding: 3px 6px;
+  background: var(--bg-tertiary);
+  border-radius: 4px;
+}
+.panel-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.stat-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 0.5px solid var(--border-secondary);
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+}
+.stat-opts select {
+  width: 100%;
+}
+.stat-num {
+  width: 72px;
+}
+/* Explanatory note inside a chart-option panel (e.g. grouped-bar grouping
+   rules). Reads as secondary text, wraps freely. */
+.stat-hint {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  white-space: normal;
+}
+.meas-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: var(--bg-tertiary);
+  border-radius: 4px;
+  font-size: var(--fs-sm);
+}
+
+/* ===== Curve Fitting dialog ===== */
+.fit-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 16px;
+}
+.fit-dialog {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-tertiary);
+  border-radius: var(--radius-lg);
+  width: 400px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow: auto;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
+  padding: 18px 20px;
+}
+.fit-head {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-tertiary);
+}
+.fit-field {
+  display: block;
+}
+.fit-field + .fit-field {
+  margin-top: 12px;
+}
+.fit-label {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+.fit-section {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-tertiary);
+  border-radius: var(--radius-md);
+}
+.fit-section-title {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: 9px;
+}
+.fit-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.fit-row > label {
+  flex: 1;
+  min-width: 0;
+}
+.fit-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
+  margin-top: 4px;
+}
+.fit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.fit-result {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-tertiary);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.fit-result .eq {
+  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.fit-result .meta {
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.fit-result .params {
+  color: var(--text-secondary);
+  margin-top: 4px;
+  word-spacing: 2px;
+}
+.fit-param-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.fit-param-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fit-param-name {
+  flex: 0 0 auto;
+  min-width: 32px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.fit-param-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+.fit-param-chk {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.fit-param-chk input[type='checkbox'] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 14px;
+  height: 14px;
+}
+.fit-param-bounds {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fit-param-bounds input {
+  width: 50px;
+  padding: 2px 6px;
+  font-size: var(--fs-sm);
+}
+.fit-guess {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: var(--fs-sm);
+  padding: 4px 12px;
+  background: var(--bg-tertiary);
+  border-color: var(--border-secondary);
+  color: var(--text-primary);
+}
+.fit-guess:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+.btn-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.meas-label {
+  flex: 1;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.meas-value {
+  color: var(--accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.meas-del {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: var(--fs-lg);
+  line-height: 1;
+  border-radius: 3px;
+}
+.meas-del:hover {
+  color: var(--danger);
+  background: var(--bg-secondary);
+}
+
+/* ---- Moleculer Outliner (atoms / bonds / polyhedra + per-atom props) ---- */
+.outliner-scroll {
+  overflow: auto;
+  min-height: 0;
+}
+.outliner-group {
+  border-bottom: 0.5px solid var(--border-tertiary);
+}
+.outliner-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+.outliner-group-head .caret {
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
+  width: 10px;
+  display: inline-block;
+}
+.outliner-list {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  min-height: 0;
+}
+.atom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 22px;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+.atom-row:hover {
+  background: var(--bg-tertiary);
+}
+.atom-row.active {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+.atom-row .swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+  border: 0.5px solid rgba(0, 0, 0, 0.25);
+}
+.atom-row .elem {
+  font-weight: 600;
+  width: 30px;
+}
+.atom-row .serial {
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.atom-row .ico,
+.bond-row .ico {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  display: flex;
+  align-items: center;
+}
+.atom-row .ico input,
+.bond-row .ico input {
+  cursor: pointer;
+}
+.bond-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 22px;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+.bond-row:hover {
+  background: var(--bg-tertiary);
+}
+.bond-row.active {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+.bond-row .swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+  border: 0.5px solid rgba(0, 0, 0, 0.25);
+}
+.bond-row .elem {
+  font-weight: 600;
+  width: 34px;
+}
+.bond-row .bond-dash {
+  color: var(--text-tertiary);
+  width: 12px;
+  text-align: center;
+}
+.atom-prop {
+  padding: 8px 10px 10px;
+  border-top: 0.5px solid var(--border-tertiary);
+  background: var(--bg-tertiary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.atom-prop .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.atom-prop input[type='range'] {
+  flex: 1;
+}
+.atom-prop select.elem-select {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 4px;
+  outline: none;
+  cursor: pointer;
+}
+.atom-prop select.elem-select:focus {
+  border-color: var(--accent, #4f8cf7);
+}
+
+/* ---- Moleculer source-code mode ---- */
+.src-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary);
+}
+.src-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 0.5px solid var(--border-tertiary);
+}
+.src-tab {
+  padding: 4px 12px;
+  font-size: var(--fs-sm);
+  border: 0.5px solid var(--border-tertiary);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.src-tab.active {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.src-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 12px;
+  font-family: var(--font-mono, 'SF Mono', Menlo, Consolas, monospace);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  tab-size: 2;
+}
+.src-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 0.5px solid var(--border-tertiary);
+}
+
+/* DataViewer grid: gray empty area outside the canvas, white rows */
+.dataviewer-grid {
+  --ag-background-color: #e5e5e5;
+}
+.dataviewer-grid .ag-row {
+  background-color: #fff !important;
+}
+.dataviewer-grid .ag-row-odd {
+  background-color: #f5f5f5 !important;
+}
+
+/* Box (range) cell-selection highlight — a translucent accent fill so the
+   dragged rectangle reads clearly over both odd/even rows. (The row-index
+   strip below uses a left-bar indicator instead — see .cell-range-row.) */
+.dataviewer-grid .ag-cell.cell-range {
+  background: rgba(79, 134, 247, 0.22) !important;
+}
+/* Row-header (pinned index strip) selection indicator — Excel-style: a bold
+   blue LEFT bar instead of a full fill, so the selected rows read clearly
+   without painting the whole row-number column. Pairs with the column-header
+   TOP bar (.col-hdr-sel) to form the inverted-L selection marker. */
+.dataviewer-grid .ag-cell.cell-range-row {
+  background: transparent !important;
+  box-shadow: inset 3px 0 0 0 #2563eb !important;
+}
+/* Column-header selection indicator — Excel-style bold blue TOP bar on the top
+   (Title) band of each column inside a body/cell box-selection. */
+.dataviewer-grid .col-hdr-band.col-hdr-sel {
+  box-shadow: inset 0 3px 0 0 #2563eb;
+}
+/* Fill-handle drag preview — the region the drag would overwrite. Slightly
+   stronger than the selection fill so the fill extent is obvious. */
+.dataviewer-grid .ag-cell.fill-preview {
+  background: rgba(37, 99, 235, 0.4) !important;
+}
+/* Find / Replace result highlight. `.find-match` tints every hit; `.find-current`
+   marks the active one (stronger tint + amber outline). Defined after
+   `.cell-range` / `.fill-preview` so the later, higher-specificity-but-equal
+   rules win where a cell is both selected and a find hit. */
+.dataviewer-grid .ag-cell.find-match {
+  background: rgba(250, 204, 21, 0.42) !important;
+}
+.dataviewer-grid .ag-cell.find-current {
+  background: rgba(250, 204, 21, 0.92) !important;
+  outline: 2px solid #d97706;
+  outline-offset: -2px;
+}
+/* Vertically center data-cell content. AG Grid's default `.ag-cell` is
+   `display:inline-block` and relies on line-height, which fails for formula /
+   icon / multi-line content (it sits at the top). Switch the cell to a flex box
+   so the renderer's root is centered on the cross axis.
+   IMPORTANT: DataViewer renders cells with a CUSTOM renderer (TexCell) whose
+   root element is `.cell-tex` / `.cell-text` — NOT AG Grid's `.ag-cell-value`.
+   AG Grid's built-in `.ag-right-aligned-cell` margin/text-align rules therefore
+   never reach the actual content, so under flex we must map the alignment class
+   onto the flex MAIN axis (justify-content) ourselves. */
+.dataviewer-grid .ag-cell {
+  display: flex;
+  align-items: center;
+}
+.dataviewer-grid .ag-cell.ag-right-aligned-cell {
+  justify-content: flex-end;
+}
+.dataviewer-grid .ag-cell.ag-center-aligned-cell {
+  justify-content: center;
+}
+/* The cell renderer wraps every value in `.cell-text` / `.cell-tex`, which
+   carries `padding: 0 8px` for breathing room on left-aligned text columns.
+   Under flex `justify-content: flex-end/center` on the .ag-cell, that wrapper
+   padding pushes the rendered text INWARD — right-aligned numbers end up with
+   an 8px gap to the cell edge, while header bands (no wrapper padding) hug the
+   edge. Drop the wrapper's right padding on right/center aligned columns so
+   the data text reaches the cell edge just like the header does. Left padding
+   is preserved so left-aligned columns keep their leading breathing room. */
+.dataviewer-grid .ag-cell.ag-right-aligned-cell .cell-text,
+.dataviewer-grid .ag-cell.ag-right-aligned-cell .cell-tex,
+.dataviewer-grid .ag-cell.ag-center-aligned-cell .cell-text,
+.dataviewer-grid .ag-cell.ag-center-aligned-cell .cell-tex {
+  padding-right: 0;
+}
+
+/* Plot Console (DataViewer right panel) — scope here pins ALL font sizes to
+   12px so the configured chart panel reads as one consistent block (titles,
+   labels, inputs, buttons, dropdowns, even the section header). Visual
+   hierarchy comes from font-weight, colour, and gap, not from competing
+   font-sizes. The only exceptions are the *base* `--fs-xs` (11px) labels
+   used OUTSIDE this panel (e.g. explorer toolbars). */
+.plot-console,
+.plot-console * {
+  font-size: 12px;
+}
+/* Section header inside Plot Console: same 12px as everything else but
+   bolder + darker, and we drop the uppercase / wide tracking from the
+   generic .panel-section-head so it doesn't visually dominate. */
+.plot-console .panel-section-head {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-primary);
+  padding: 8px 10px;
+}
+.plot-console {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.plot-console-body {
+  flex: 1;
+  min-height: 0;
+  /* 10px horizontal padding: the panel is narrow and the axis rows need the
+     width — every px goes to the six-column mini tables (#1329d). */
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* Desktop Plot Console: ws-phonecol has no base layout rule (only phone-web
+   does), so its two child columns (ws-col-left / ws-col-right) end up as
+   plain blocks stacked with zero gap — which is why "图表类型" was pressed
+   against the bottom of the Y-axis list. Make it a vertical flex column with
+   a generous 14px gap. phone-web overrides this with its own flex-row rule
+   (higher specificity via `.ws-phoneweb` + `:not(.mol-split)`). */
+.plot-console .ws-phonecol {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  min-width: 0;
+  /* Don't let the plot console's flex:1 body shrink this block and clip its
+     bottom (it holds the right column whose last items are the log-X / log-Y
+     checkboxes — log-Y was getting cut off when the panel was short). Let the
+     body scroll instead. */
+  flex-shrink: 0;
+  overflow: visible;
+}
+/* Within each column, stack items with a consistent 10px gap so labels,
+   buttons, selects and checkboxes all breathe the same. The parent
+   `.plot-console .ws-phonecol` rule's specificity (0,2,0) beats the phoneweb
+   column rule (0,3,0) only inside phone-web — outside phone-web (desktop)
+   this rule provides the rhythm. */
+.plot-console .ws-col-left,
+.plot-console .ws-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  /* Same reason as .ws-phonecol: never shrink, or the bottom items (log-Y,
+     template) get clipped. */
+  flex-shrink: 0;
+}
+/* Inside the Plot Console, drop panel-label's 6px margin-top so labels don't
+   double-space on top of the flex gap (gap already provides 10px above each
+   item). */
+.plot-console .panel-label {
+  margin-top: 0;
+}
+.y-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow: auto;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 4px;
+  /* 3px: axis rows are width-critical six-column tables (#1329d). */
+  padding: 3px;
+}
+/* X-axis column list in the Plot Console: cap to ~5 visible rows (per request)
+   so a wide dataset doesn't dump every column into the panel at once. The extra
+   class raises specificity above `.y-list` so this wins over its 180px default. */
+.plot-console .axis-list-x {
+  max-height: 120px;
+}
+.y-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  padding: 2px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.y-item:hover {
+  background: var(--bg-tertiary);
+}
+/* `.err-select` is applied to the `Select` WRAPPER div. Layout only — the
+   visible frame lives solely on the inner `.gv-select-trigger` (#1325):
+   bordering both wrapper and trigger drew a double frame ("a box inside a
+   box"). The inline `style={{ width }}` on each instance drives the real
+   resizable column width (#1323). */
+.err-select {
+  flex: 0 0 auto;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 0;
+}
+/* When `.err-select` is applied to our `Select` wrapper the trigger fills the
+   wrapper: the wrapper keeps the 110px default, but rows in the axis table
+   pass an inline `style={{ width }}` so the resizable control column (#1323)
+   drives the real width. */
+.err-select .gv-select-trigger {
+  width: 100%;
+  height: 24px;
+  font-size: 12px;
+  padding: 0 6px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 3px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  opacity: 1;
+}
+.err-select .gv-select-trigger.disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+/* Table-style axis-list rows (#1323): CSS grid with fixed control columns so
+   the side button / error-bar / label-col Selects align like spreadsheet
+   cells. Column widths come from the inline gridTemplateColumns. */
+.axis-row {
+  display: grid;
+  align-items: center;
+  /* No column gap: the divider grips ARE the column separation, and the
+     drag budget (name min 40 + err min 60 + label min 60 + tracks) must
+     match the visible row width exactly so rows hug the panel edge
+     (#1329d). */
+  min-width: 0;
+}
+/* Long column names ellipsize inside the fixed grid track instead of pushing
+   the control columns around (spreadsheet-cell feel, #1323). */
+.axis-row .y-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Column-boundary divider on the RIGHT edge of each resizable control column
+   (error-bar / label-col Selects) — styled like a spreadsheet column border,
+   not an invisible grip (#1327; moved from the left edge in #1326: on the
+   left, widening the control column shrank the flexible name column, so the
+   divider drifted opposite to the mouse). A 1px vertical line runs the full
+   row height between the two columns; hover/drag highlights it in the accent
+   colour and thickens it, exactly like a data-grid resize boundary.
+   `::after` widens the hit area to 11px without touching the 5px grid track;
+   mousedown starts the drag handled by `startColResize` (#1323). */
+.axis-row .col-grip {
+  position: relative;
+  align-self: stretch;
+  min-height: 22px;
+  width: 5px;
+  cursor: col-resize;
+  border-radius: 1px;
+}
+.axis-row .col-grip::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--border-tertiary);
+  border-radius: 1px;
+}
+.axis-row .col-grip::after {
+  content: '';
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 0;
+  bottom: 0;
+}
+.axis-row .col-grip:hover {
+  background: rgba(79, 134, 247, 0.12);
+}
+.axis-row .col-grip:hover::before {
+  left: 1.5px;
+  width: 2px;
+  background: rgba(79, 134, 247, 0.8);
+}
+/* Stay highlighted for the whole drag, even when the cursor leaves the
+   11px hit strip during edge auto-scroll (#1327). */
+.axis-row .col-grip.dragging {
+  background: rgba(79, 134, 247, 0.12);
+}
+.axis-row .col-grip.dragging::before {
+  left: 1.5px;
+  width: 2px;
+  background: rgba(79, 134, 247, 0.8);
+}
+/* While a divider drag is active, force the resize cursor page-wide and
+   suppress text selection. Otherwise the cursor follows whatever element is
+   under the pointer mid-drag — gliding over a disabled Select shows the
+   "not-allowed" 🚫 glyph (#1330). Removed on mouseup by startColResize /
+   startNameResize. */
+body.ctt-col-resizing,
+body.ctt-col-resizing * {
+  cursor: col-resize !important;
+}
+body.ctt-col-resizing {
+  user-select: none;
+}
+/* 22 × 22 toggle button used to switch a Y series between the left/right axis
+   (was previously a tiny 20 × 18 button with inline `fontSize: 10`, which
+   blended it into nothing — bump to a clean 22 × 22 to match the input height). */
+.axis-side-btn {
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 3px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.err-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  margin-bottom: 3px;
+}
+.err-row-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.err-row select {
+  flex: 0 0 auto;
+  width: 92px;
+  font-size: var(--fs-xs);
+  height: 22px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 3px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+/* ===== DataViewer three-row column header (Title / Unit / Label) ===== */
+.ag-theme-quartz .ag-header-cell,
+.ag-theme-quartz-dark .ag-header-cell {
+  padding: 0 2px;
+}
+.ag-theme-quartz .ag-header-cell-label,
+.ag-theme-quartz-dark .ag-header-cell-label {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+.ag-theme-quartz .ag-header-cell,
+.ag-theme-quartz-dark .ag-header-cell {
+  display: flex;
+}
+
+/* DataViewer (AG Grid) dark mode: follow the app's neutral dark palette instead
+   of AG Grid's default bluish #182230, so the table blends with the rest of the
+   dark UI instead of standing out ("扎眼"). Scoped to the dark theme and given
+   higher specificity than AG Grid's own .ag-theme-quartz-dark rule. Uses the
+   app's --bg-* tokens so it stays consistent with every other viewer. */
+:root[data-theme='dark'] .ag-theme-quartz-dark {
+  --ag-background-color: var(--bg-primary);
+  --ag-header-background-color: var(--bg-secondary);
+  --ag-odd-row-background-color: color-mix(in srgb, var(--bg-primary) 96%, #ffffff 4%);
+  --ag-control-panel-background-color: var(--bg-secondary);
+  --ag-panel-background-color: var(--bg-secondary);
+  --ag-menu-background-color: var(--bg-secondary);
+  --ag-tooltip-background-color: var(--bg-secondary);
+  --ag-input-background-color: var(--bg-tertiary);
+  --ag-input-focus-background-color: var(--bg-tertiary);
+  --ag-row-hover-color: color-mix(in srgb, transparent, var(--accent) 14%);
+  --ag-selected-row-background-color: color-mix(in srgb, transparent, var(--accent) 10%);
+  --ag-range-selection-background-color: color-mix(in srgb, transparent, var(--accent) 22%);
+  --ag-range-selection-background-color-2: color-mix(in srgb, transparent, var(--accent) 32%);
+  --ag-range-selection-background-color-3: color-mix(in srgb, transparent, var(--accent) 44%);
+  --ag-range-selection-background-color-4: color-mix(in srgb, transparent, var(--accent) 56%);
+}
+/* Bulletproof dark surfaces: AG Grid's quartz theme defines NO odd-row
+   background, so odd rows fall back to AG Grid's built-in LIGHT tint and read as
+   white-gray in dark mode. Force every grid surface dark. The cell-range /
+   fill-preview highlights use .ag-cell.cell-range / .ag-cell.fill-preview
+   (higher specificity, also !important) so they still win over the plain .ag-cell
+   rule below. */
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-root,
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-body-viewport,
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-center-cols-viewport,
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-virtual-list-viewport,
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-row,
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-row-even {
+  background-color: var(--bg-primary) !important;
+}
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-row-odd {
+  background-color: color-mix(in srgb, var(--bg-primary) 94%, #ffffff 6%) !important;
+}
+:root[data-theme='dark'] .ag-theme-quartz-dark .ag-cell {
+  background-color: transparent !important;
+}
+/* ===== DataViewer column header: three equal-height bands ===== */
+/* Each band is exactly one data-row tall (rowHeight = 32px, headerHeight = 96). */
+.col-header {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  overflow: hidden;
+  /* Anchor for the absolutely-positioned whole-COLUMN pick strip (#1316). */
+  position: relative;
+}
+/* Whole-COLUMN pick strip (task #1316): a thin hot zone ABOVE the Title band.
+   Pressing + dragging here selects ENTIRE columns; dragging inside the three
+   bands below draws a plain band rectangle instead. Invisible at rest, faintly
+   tinted on hover so the user can find it. */
+.col-pick-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  z-index: 6;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  border-radius: 3px;
+}
+.col-pick-strip:hover {
+  background: rgba(79, 134, 247, 0.18);
+}
+.col-hdr-band {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px; /* match .cell-text horizontal padding so header value aligns with body cells */
+  position: relative;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  overflow: hidden;
+  cursor: default;
+  /* Allow drag-select / copy of Title·Unit·Label text when not editing.
+     Overrides AG Grid's inherited `.ag-header { user-select: none }`.
+     (cursor stays `default`; the caret only appears once the user actually
+     starts a text selection, not on plain hover.) */
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* Header-CELL box-selection highlight (task #836) — mirrors the body
+   `.cell-range` translucent accent fill so the dragged rectangle reads
+   consistently whether it spans data rows or header bands. */
+.col-hdr-band.col-hdr-range {
+  background: rgba(79, 134, 247, 0.28);
+}
+/* While a header-CELL box selection is ACTIVE — i.e. the drag has been
+   promoted to a cross-cell / cross-band range — suppress the browser's native
+   text selection so the user sees the CELL highlight, not selected text. The
+   class is only added once the drag crosses into a different band/column, so a
+   single-band drag (task #835: copy part of a Title/Unit/Label) keeps its
+   native selection. */
+body.ctt-header-box-selecting .col-hdr-band,
+body.ctt-header-box-selecting .col-hdr-val {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.col-hdr-name {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+/* Hairline divider between the Title (T) and Unit (U) bands */
+.col-hdr-unit {
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border-tertiary);
+}
+/* Hairline divider between the Unit (U) and Label (L) bands */
+.col-hdr-label {
+  color: var(--accent);
+  font-weight: 500;
+  border-top: 1px solid var(--border-tertiary);
+}
+.col-hdr-val {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Inherits user-select:text from .col-hdr-band; made explicit so drag
+     selection works even when the value is wrapped in KaTeX/span nodes. */
+  -webkit-user-select: text;
+  user-select: text;
+}
+.col-hdr-ph {
+  opacity: 0.42;
+  font-weight: 400;
+  font-style: normal;
+}
+.col-hdr-tex {
+  font-size: var(--fs-sm);
+  line-height: 1.1;
+}
+.col-hdr-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0 4px;
+  height: 24px;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  font-family: inherit;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  outline: none;
+}
+/* T / ∑ toggle (explicit text-vs-LaTeX switch). Shown ONLY while a header band
+   is being edited — mirroring the data-cell editor, where the toggle lives
+   inside the editor row and is never visible on the static (non-editing) cell.
+   This makes the header's LaTeX switch logically identical to the body cell's. */
+.col-hdr-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+/* Per-column alignment: numeric columns are right-aligned by AG Grid's
+ * numericColumn type, so right-align the matching header band (display AND
+ * edit row) to keep each column internally consistent. Text columns default
+ * to left (no modifier class). */
+.col-hdr-band-numeric .col-hdr-val,
+.col-hdr-band-numeric .col-hdr-edit-row {
+  justify-content: flex-end;
+}
+.col-hdr-tex-toggle {
+  flex: 0 0 auto;
+  position: static;
+  width: 18px;
+  height: 22px;
+  line-height: 20px;
+  text-align: center;
+  font-size: var(--fs-sm);
+  padding: 0;
+  border: 1px solid var(--border-tertiary);
+  border-radius: 3px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.col-hdr-tex-toggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ===== Locked first column (row index + static header) ===== */
+.row-header .col-hdr-band {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+  cursor: default;
+  /* Center the static Title / Unit / Label text in the locked column. */
+  justify-content: center;
+  text-align: center;
+  padding-right: 6px;
+}
+.row-header .col-hdr-unit,
+.row-header .col-hdr-label {
+  border-top: 1px solid var(--border-tertiary);
+}
+.row-header-col .ag-header-cell-label {
+  padding: 0;
+}
+/* The structural row-index column (__row__) must have NO cell padding: the
+   renderer div fills the content box, so the theme's 15px horizontal padding
+   would leave dead zones at both ends of the visible strip (pressing/dragging
+   there hit .ag-cell directly and never reached the whole-row selection
+   handlers, task #1287). */
+.ag-cell[col-id='__row__'] {
+  padding: 0 !important;
+}
+.row-index-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  height: 100%;
+  /* AG Grid v32 makes .ag-cell a FLEX container, so this renderer div (the
+     cell's only child) shrinks to its content width (grip + number ≈ 28px)
+     while the cell itself is 88–160px wide — the blank areas left of the grip
+     and right of the number were DEAD ZONES: pressing/dragging there never
+     reached the whole-row selection handlers (task #1287 user report: "dragging
+     the strip next to the row numbers does not multi-select rows"). Grow the
+     div to fill the entire cell so the whole visible strip is interactive. */
+  flex: 1 1 auto;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  cursor: default;
+  user-select: none;
+}
+.row-index-cell.drag-over {
+  background: var(--accent);
+  color: #fff;
+  outline: 1px dashed rgba(255, 255, 255, 0.7);
+  outline-offset: -2px;
+}
+.row-num {
+  flex: 1 1 auto;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.row-drag-grip {
+  flex: 0 0 auto;
+  cursor: grab;
+  opacity: 0.45;
+  font-size: var(--fs-sm);
+  line-height: 1;
+  padding: 2px 1px;
+  border-radius: 3px;
+}
+.row-drag-grip:hover {
+  opacity: 1;
+  background: var(--bg-tertiary);
+}
+.row-drag-grip:active {
+  cursor: grabbing;
+}
+.col-drag-grip {
+  flex: 0 0 auto;
+  cursor: grab;
+  opacity: 0.45;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  padding: 2px 1px;
+  border-radius: 3px;
+  /* Keep the grip from stretching the band's flex value text. */
+  align-self: center;
+}
+.col-drag-grip:hover {
+  opacity: 1;
+  background: var(--bg-tertiary);
+}
+.col-drag-grip:active {
+  cursor: grabbing;
+}
+/* Highlight a column header as a drop target while a column grip is dragged
+   over it (the dragged column will be inserted before this one). */
+.col-hdr-band.col-hdr-drop-target {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* Column header right-click context menu */
+.col-ctx-menu,
+.cell-ctx-menu {
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  padding: 4px;
+  min-width: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.col-ctx-menu button,
+.cell-ctx-menu button {
+  text-align: left;
+  font-size: var(--fs-sm);
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.col-ctx-menu button:hover:not(:disabled),
+.cell-ctx-menu button:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+}
+.col-ctx-menu button.danger,
+.cell-ctx-menu button.danger {
+  color: #d9483b;
+}
+.col-ctx-menu button.danger:hover:not(:disabled),
+.cell-ctx-menu button.danger:hover:not(:disabled) {
+  background: rgba(217, 72, 59, 0.12);
+}
+.col-ctx-menu button:disabled,
+.cell-ctx-menu button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+/* Two-level submenu inside the shared cell context menu: the trigger row
+   opens a flyout to its right on hover (Excel-style). */
+.cell-ctx-menu .ctx-sub {
+  position: relative;
+}
+.cell-ctx-menu .ctx-sub-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-sm);
+  padding: 6px 8px;
+  border-radius: 4px;
+  color: var(--text-primary);
+  cursor: default;
+  user-select: none;
+}
+.cell-ctx-menu .ctx-sub-trigger .ctx-sub-caret {
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+.cell-ctx-menu .ctx-sub:hover .ctx-sub-trigger {
+  background: var(--bg-tertiary);
+}
+.cell-ctx-menu .ctx-sub-menu {
+  display: none;
+  position: absolute;
+  left: calc(100% + 2px);
+  top: -5px;
+  min-width: 168px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  padding: 4px;
+  z-index: 1001;
+}
+.cell-ctx-menu .ctx-sub:hover .ctx-sub-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cell-ctx-menu .ctx-sub-menu button {
+  white-space: nowrap;
+}
+.col-ctx-sep {
+  height: 0.5px;
+  background: var(--border-tertiary);
+  margin: 3px 2px;
+}
+
+/* Toolbox separator between edit-group and selection-group buttons */
+.tool-sep {
+  width: 0.5px;
+  align-self: stretch;
+  margin: 4px 2px;
+  background: var(--border-tertiary);
+}
+
+/* ===== Data cells (text + LaTeX) ===== */
+.cell-text,
+.cell-tex {
+  padding: 0 8px;
+  font-size: var(--fs-sm);
+  line-height: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-text.cell-empty {
+  color: transparent;
+}
+/* Make KaTeX match the surrounding text exactly (global, so Plot Console
+ * titles and any other LaTeX also match):
+ * - font-family Arial → sans-serif letters/numbers
+ * - font-size 1em cancels KaTeX's default `font: 1.21em …` inflation, so a
+ *   formula renders at the SAME glyph size as the 12px plain-text cells.
+ *   This is what stops the row layout from jumping when toggling LaTeX <-> text.
+ * - vertical-align middle keeps the inline formula centered on the 32px line
+ *   the same way the plain text sits, so even vertical position stays stable. */
+.katex {
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important;
+  font-size: 1em !important;
+  vertical-align: middle;
+}
+
+/* Render KaTeX with an Arial (sans-serif) look.
+ * Target the ACTUAL KaTeX face classes: `.katex .mathrm`, `.katex .mathit`, …
+ * (the font face class has NO "katex-" prefix — verified in katex.min.css:
+ * `.katex .mathrm{font-family:KaTeX_Main}`, `.katex .mathnormal{font-family:KaTeX_Math;font-style:italic}`, …).
+ * We also force the bare math-atom classes (.mord holds digits/operators with
+ * NO face class of their own, so they otherwise fall back to KaTeX_Main's
+ * serif digits) to Arial. Fraction bars, roots, stretchy delimiters and
+ * accents live in .frac/.sqrt/.delim/.accent and are NOT touched here. */
+.katex .mathrm,
+.katex .mathit,
+.katex .mathnormal,
+.katex .mathbf,
+.katex .mathsf,
+.katex .mathtt,
+.katex .textrm,
+.katex .textsf,
+.katex .texttt,
+.katex .boldsymbol,
+.katex .mathcal,
+.katex .mathbb,
+.katex .ams,
+.katex .mainrm,
+.katex .mord,
+.katex .mbin,
+.katex .mrel,
+.katex .mpunct {
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important;
+}
+
+/* ===== Custom cell editor (T/∑ toggle) ===== */
+.tex-cell-editor {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0 4px;
+  background: var(--bg-primary);
+}
+.tex-cell-editor .col-hdr-tex-toggle {
+  position: static;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 22px;
+  line-height: 20px;
+}
+.tex-cell-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: var(--fs-sm);
+  font-family: inherit;
+  outline: none;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+/* Formula editor: range-pick (🎯) button + function autocomplete dropdown */
+.tex-cell-editor .cell-point-btn {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 22px;
+  line-height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-secondary);
+  border-radius: 3px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 13px;
+}
+.tex-cell-editor .cell-point-btn.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.formula-autocomplete {
+  position: fixed;
+  z-index: 10000;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+}
+.formula-autocomplete .ac-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.formula-autocomplete .ac-item.selected,
+.formula-autocomplete .ac-item:hover {
+  background: var(--accent);
+  color: #fff;
+}
+.formula-autocomplete .ac-name {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+.formula-autocomplete .ac-desc {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.plot-console-footer {
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border-top: 0.5px solid var(--border-tertiary);
+}
+button.primary {
+  width: 100%;
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+  font-weight: 600;
+}
+button.primary:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+button.primary:disabled {
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+  border-color: var(--border-secondary);
+  cursor: not-allowed;
+}
+
+/* Outliner (GraphViewer / Canvas) */
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  font-size: var(--fs-sm);
+  cursor: grab;
+}
+.layer-row:active {
+  cursor: grabbing;
+}
+.layer-row:hover {
+  background: var(--bg-tertiary);
+}
+.layer-row.active {
+  background: var(--accent-soft);
+}
+/* Outliner multi-select (Ctrl/Cmd+click): rows in the multi-selection get a
+   distinct highlight so they can be told apart from the single canvas-active
+   row (which uses .active). When both apply, .active wins visually. */
+.layer-row.selected {
+  background: var(--bg-secondary);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layer-subhead {
+  margin: 6px 4px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.layer-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+.layer-rename,
+.explorer-rename {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  padding: 1px 4px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  outline: none;
+}
+.explorer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: var(--fs-base);
+  border-top: 2px solid transparent;
+}
+.explorer-row:hover { background: var(--bg-tertiary); }
+.explorer-row.active { background: var(--bg-tertiary); }
+.explorer-row.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.explorer-row.drop { border-top: 2px solid var(--accent); background: var(--bg-tertiary); }
+/* Non-collapsible "Main" root container: always expanded, never a draggable /
+   selectable row, so it shouldn't show the row hover background. The bottom
+   separator visually groups everything beneath it as the project root. */
+.explorer-main-row { border-top: 2px solid transparent; border-bottom: 1px solid var(--border-tertiary); margin-top: 2px; }
+.explorer-main-row:hover { background: transparent; }
+.explorer-main-row.drop { border-top: 2px solid var(--accent); background: var(--bg-tertiary); }
+.explorer-toolbtn {
+  padding: 2px 8px;
+  border: 0.5px solid var(--border-tertiary);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+}
+.explorer-toolbtn:hover { background: var(--bg-tertiary); }
+.explorer-iconbtn {
+  margin-left: auto;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: var(--fs-base);
+  line-height: 1;
+}
+.explorer-iconbtn:hover { color: var(--danger); }
+/* Bottom action bar (Obsidian-style icon buttons) */
+.explorer-bottombar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+}
+.explorer-actionbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.explorer-actionbtn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.explorer-actionbtn:active { background: var(--bg-quaternary, var(--bg-tertiary)); }
+/* Relationship graph panel (Obsidian-style network of document links) */
+.explorer-relgraph {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-secondary);
+  border-top: 0.5px solid var(--border-tertiary);
+}
+.explorer-relgraph-handle {
+  height: 5px;
+  flex: 0 0 auto;
+  cursor: row-resize;
+}
+.explorer-relgraph-handle:hover { background: var(--border-secondary, var(--border-tertiary)); }
+.explorer-relgraph-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  user-select: none;
+  font-size: var(--fs-sm);
+}
+.explorer-relgraph-title {
+  font-weight: 500;
+  font-size: var(--fs-sm);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.explorer-relgraph-count {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-size: var(--fs-xs);
+}
+.explorer-relgraph-body {
+  flex: 0 0 auto;
+  position: relative;
+  width: 100%;
+}
+.explorer-relgraph-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
+  text-align: center;
+  pointer-events: none;
+}
+/* Header sort control */
+/* Explorer header toolbar (Obsidian-style icon buttons) */
+.explorer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 4px;
+}
+.explorer-title {
+  font-weight: 500;
+  font-size: var(--fs-sm);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+/* Sort popover (single sort button → reveals options) */
+.explorer-sort-pop {
+  position: fixed;
+  z-index: 1100;
+  min-width: 156px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  padding: 4px 0;
+}
+.explorer-sort-pop-title {
+  padding: 2px 10px 4px;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-tertiary);
+}
+.explorer-sort-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  text-align: left;
+}
+.explorer-sort-opt:hover { background: var(--bg-tertiary); }
+.explorer-sort-opt.active { color: var(--accent); font-weight: 600; }
+.explorer-sort-check { color: var(--accent); }
+.explorer-sort-sep { height: 1px; margin: 4px 0; background: var(--border-tertiary); }
+.explorer-sort-dirrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 10px 4px;
+}
+.explorer-sort-dirrow.disabled { opacity: 0.4; pointer-events: none; }
+.explorer-sort-dirlabel { font-size: var(--fs-xs); color: var(--text-secondary); }
+.explorer-sort-dirbtns { display: flex; gap: 2px; }
+.explorer-sort-dirbtn {
+  width: 22px;
+  height: 22px;
+  border: 0.5px solid var(--border-tertiary);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  line-height: 1;
+}
+.explorer-sort-dirbtn.on { color: var(--accent); border-color: var(--accent); }
+.explorer-sort-dirbtn:hover { color: var(--text-primary); }
+/* Reveal highlight for "show current file" */
+.explorer-row.reveal {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: var(--radius-sm);
+}
+.explorer-selhint {
+  padding: 5px 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+  border-top: 0.5px solid var(--border-tertiary);
+  flex-shrink: 0;
+}
+.drag-handle {
+  display: flex;
+  align-items: center;
+  color: var(--text-tertiary);
+  opacity: 0.55;
+  cursor: grab;
+  user-select: none;
+}
+.drag-handle:hover {
+  opacity: 1;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.layer-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layer-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+}
+/* Per-series appearance controls in the GraphViewer properties panel */
+.series-style-block {
+  border: 1px solid var(--border-tertiary);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.series-style-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-tertiary);
+  border-radius: 3px;
+  background: none;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.series-style-name {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.series-style-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 8px;
+}
+.series-style-grid label {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
+  gap: 2px;
+  min-width: 0;
+}
+.series-style-grid label span {
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Form controls refuse to shrink below their intrinsic size by default
+   (min-width: auto), which made the size/width number inputs overflow the
+   panel when it was narrowed. Force them to fill and shrink with the column. */
+.series-style-grid input,
+.series-style-grid select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.icon-btn {
+  border: none;
+  background: transparent;
+  padding: 3px;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.icon-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+/* Active (toggled-on) state for icon buttons — background highlight only, no
+   border, so it stays consistent with the borderless toolbar rule. */
+.icon-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Canvas right-click context menu */
+.ctx-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 150px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  padding: 6px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  width: 100%;
+}
+.ctx-shortcut {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  letter-spacing: 0.2px;
+  user-select: none;
+}
+.ctx-trail {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.ctx-item:hover {
+  background: var(--accent-soft);
+}
+.ctx-item:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+.ctx-item:disabled:hover {
+  background: transparent;
+}
+.ctx-sep {
+  height: 1px;
+  background: var(--border-tertiary);
+  margin: 4px 2px;
+}
+.ctx-item-wrap {
+  position: relative;
+}
+.ctx-chevron {
+  flex: none;
+  margin-left: 0;
+  font-size: 10px;
+  color: var(--text-tertiary);
+  user-select: none;
+}
+.ctx-submenu {
+  position: absolute;
+  left: 100%;
+  top: -4px;
+  min-width: 160px;
+  max-height: 340px;
+  overflow-y: auto;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  z-index: 10000;
+}
+
+/* ===== Export-to-Canvas selection modal ===== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+.modal-panel {
+  width: 320px;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+.modal-title {
+  padding: 12px 14px 2px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.modal-sub {
+  padding: 0 14px 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+.modal-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.modal-empty {
+  padding: 8px 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-tertiary);
+}
+.canvas-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+.canvas-pick:hover {
+  background: var(--bg-tertiary);
+  border-color: var(--accent);
+}
+.canvas-pick-name {
+  font-size: var(--fs-base);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-pick-add {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+.modal-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border-top: 0.5px solid var(--border-tertiary);
+}
+.modal-actions button {
+  flex: 1 1 0;
+  min-width: 0;
+  /* Override the global `button.primary { width: 100% }` so the two buttons
+     share the row instead of the primary one hogging the whole width. */
+}
+.modal-actions button.primary {
+  width: auto;
+  white-space: nowrap;
+}
+/* Export-to-Canvas dialog: primary + spacer(.fill) + Cancel. Size the
+   buttons to their content so the spacer absorbs the slack — otherwise the
+   primary is squeezed below its text width and "+ New Canvas" clips. */
+.modal-actions.canvas-export-actions button {
+  flex: 0 0 auto;
+}
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* ---- Preferences modal ---- */
+.pref-panel {
+  width: 600px;
+  max-height: 82vh;
+}
+.pref-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 0.5px solid var(--border-tertiary);
+}
+.pref-head-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+/* Left menu / right content layout (master-detail). */
+.pref-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+.pref-nav {
+  width: 156px;
+  flex-shrink: 0;
+  border-right: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  overflow-y: auto;
+}
+.pref-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: var(--fs-base);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+}
+.pref-nav-item:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.pref-nav-item.active {
+  background: var(--bg-tertiary);
+  color: var(--accent);
+  font-weight: 600;
+}
+/* Search box pinned at the top of the nav. */
+.pref-nav-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  margin-bottom: 4px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+}
+.pref-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+}
+/* Grouped nav sections. */
+.pref-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.pref-nav-group-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  padding: 6px 10px 2px;
+}
+.pref-nav-empty {
+  padding: 16px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-tertiary);
+  text-align: center;
+}
+.pref-content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pref-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.pref-close:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.pref-input {
+  padding: 5px 8px;
+  font-size: var(--fs-sm);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  outline: none;
+  font-family: var(--font-mono, monospace);
+}
+.pref-input:focus {
+  border-color: var(--accent);
+}
+/* Section header row inside a preferences tab (title + reset button). */
+.pref-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+.pref-section-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.pref-section-head .pref-hint {
+  margin-top: 2px;
+}
+.btn-ghost {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.btn-ghost:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* Keyboard shortcuts table. */
+.pref-shortcuts {
+  display: flex;
+  flex-direction: column;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.pref-shortcuts-head,
+.pref-shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: var(--fs-base);
+}
+.pref-shortcuts-head {
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pref-shortcuts-row:nth-child(even) {
+  background: var(--bg-secondary);
+}
+.pref-kbd {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+/* Grouped shortcut sections. */
+.pref-shortcut-group {
+  margin-top: 18px;
+}
+.pref-shortcut-group:first-of-type {
+  margin-top: 4px;
+}
+.pref-subsection-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+/* About panel. */
+.pref-about {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pref-about-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pref-about-desc {
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+/* Confirmation toast shown after a reset. */
+.pref-reset-msg {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+}
+/* ──── Help Panel ──── */
+.help-panel { width: 800px; max-height: 82vh; }
+.help-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-bottom: 0.5px solid var(--border-tertiary);
+}
+.help-head-title { font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
+.help-head-controls { display: flex; align-items: center; gap: 8px; }
+.help-lang {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--text-secondary); font-size: var(--fs-sm);
+}
+.help-lang-select {
+  appearance: none; -webkit-appearance: none;
+  background: var(--bg-tertiary); color: var(--text-primary);
+  border: 0.5px solid var(--border-secondary); border-radius: var(--radius-sm);
+  font-size: var(--fs-sm); padding: 3px 18px 3px 6px; cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat; background-position: right 5px center;
+}
+.help-lang-select:hover { border-color: var(--accent); }
+.help-body { display: flex; height: calc(82vh - 48px); min-height: 420px; }
+.help-sidebar {
+  width: 210px; flex-shrink: 0; border-right: 0.5px solid var(--border-tertiary);
+  display: flex; flex-direction: column;
+}
+.help-search-wrap {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px; border-bottom: 0.5px solid var(--border-tertiary);
+}
+.help-search-icon { flex-shrink: 0; color: var(--text-tertiary); }
+.help-search {
+  flex: 1; padding: 5px 8px; font-size: var(--fs-sm);
+  border: 0.5px solid var(--border-tertiary); border-radius: var(--radius-sm);
+  background: var(--bg-primary); color: var(--text-primary); outline: none;
+}
+.help-search:focus { border-color: var(--accent); }
+.help-nav { flex: 1; overflow-y: auto; padding: 4px 0; }
+.help-nav-section {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 6px 12px; font-size: var(--fs-sm); border: none; background: none;
+  color: var(--text-secondary); cursor: pointer; text-align: left;
+}
+.help-nav-section:hover { background: var(--bg-tertiary); }
+.help-nav-section.active { background: var(--bg-tertiary); color: var(--accent); font-weight: 500; }
+.help-nav-subs { padding-left: 16px; border-left: 0.5px solid var(--border-tertiary); margin-left: 12px; }
+.help-nav-sub {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 4px 8px; font-size: var(--fs-xs); border: none; background: none;
+  color: var(--text-tertiary); cursor: pointer; text-align: left;
+}
+.help-nav-sub:hover { color: var(--text-secondary); }
+.help-nav-sub.active { color: var(--accent); font-weight: 500; }
+.help-content { flex: 1; overflow-y: auto; padding: 20px 24px; min-width: 0; }
+.help-h2 { font-size: var(--fs-xl); font-weight: 600; color: var(--text-primary); margin: 0 0 12px 0; }
+.help-h3 { font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); margin: 18px 0 6px 0; }
+.help-h4 { font-size: var(--fs-base); font-weight: 600; color: var(--text-secondary); margin: 14px 0 4px 0; }
+.help-p {
+  font-size: var(--fs-sm); line-height: 1.65; color: var(--text-secondary); margin: 4px 0;
+}
+.help-inline-code {
+  font-family: var(--font-mono); font-size: var(--fs-xs);
+  background: var(--bg-tertiary); padding: 1px 4px; border-radius: 2px;
+}
+.help-link {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 0.5px solid var(--accent);
+}
+.help-link:hover {
+  opacity: 0.8;
+}
+.help-table {
+  width: 100%; border-collapse: collapse; font-size: var(--fs-sm); margin: 8px 0;
+}
+.help-table th {
+  text-align: left; padding: 4px 8px; border-bottom: 0.5px solid var(--border-tertiary);
+  font-weight: 600; color: var(--text-primary); background: var(--bg-tertiary);
+}
+.help-table td {
+  padding: 4px 8px; border-bottom: 0.5px solid var(--border-tertiary);
+  color: var(--text-secondary);
+}
+/* AI Chat streaming cursor */
+.ai-cursor-blink {
+  animation: ai-blink 0.8s steps(1) infinite;
+  color: var(--text-secondary);
+}
+@keyframes ai-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+.spin { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pref-hint {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.pref-hint code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-xs);
+  background: var(--bg-tertiary);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+/* general tab */
+.pref-general {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pref-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pref-label {
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+  min-width: 48px;
+}
+.pref-select {
+  flex: 1;
+  padding: 5px 8px;
+  font-size: var(--fs-sm);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  outline: none;
+  cursor: pointer;
+}
+.pref-select:focus {
+  border-color: var(--accent);
+}
+.pref-sep {
+  height: 0;
+  border-top: 0.5px solid var(--border-tertiary);
+  margin: 4px 0;
+}
+.pref-seg {
+  display: inline-flex;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.pref-seg-btn {
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+  border: none;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.pref-seg-btn + .pref-seg-btn {
+  border-left: 0.5px solid var(--border-tertiary);
+}
+.pref-seg-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+/* plugins tab */
+.pref-plugins {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pref-install-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pref-install-row .pref-hint {
+  flex: 1;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: var(--fs-base);
+  cursor: pointer;
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+.btn:hover {
+  background: var(--bg-tertiary);
+}
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.btn-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+.btn-danger:hover {
+  background: var(--danger);
+  filter: brightness(1.08);
+}
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.btn-ghost:hover {
+  background: var(--bg-tertiary);
+}
+.pref-msg {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  padding: 6px 8px;
+  background: var(--bg-secondary);
+  border-radius: var(--radius-sm);
+}
+.pref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pref-plugin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+.pref-plugin-main {
+  min-width: 0;
+}
+.pref-plugin-name {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pref-badge {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.pref-plugin-desc {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pref-plugin-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+.pref-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.pref-switch input {
+  accent-color: var(--accent);
+}
+.pref-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.pref-icon-btn:hover {
+  background: rgba(220, 80, 80, 0.12);
+  color: #e06b6b;
+}
+.pref-foot-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
+}
+
+.import-preview-table {
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.import-preview-table th,
+.import-preview-table td {
+  border: 0.5px solid var(--border-tertiary);
+  padding: 3px 7px;
+  text-align: right;
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.import-preview-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  z-index: 1;
+  text-align: right;
+}
+.import-preview-table tbody tr:nth-child(even) {
+  background: rgba(127, 127, 127, 0.05);
+}
+.formula-input,
+.formula-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: var(--fs-base);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+}
+.formula-input:focus,
+.formula-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.formula-hint {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+.formula-error {
+  font-size: var(--fs-sm);
+  color: #e5484d;
+}
+.formula-preview {
+  font-size: var(--fs-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  word-break: break-all;
+}
+
+/* ===== Filter dialog (DataViewer) ===== */
+.filter-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.filter-rule-row select,
+.filter-rule-row input {
+  min-width: 0;
+}
+.filter-rule-row select {
+  font-size: var(--fs-sm);
+  padding: 6px 6px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+.filter-rule-del {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  border: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.filter-rule-del:hover {
+  color: #e5484d;
+  border-color: #e5484d;
+}
+.filter-add-rule {
+  align-self: flex-start;
+  font-size: var(--fs-sm);
+  padding: 5px 10px;
+  border: 0.5px dashed var(--border-tertiary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+.filter-add-rule:hover {
+  background: var(--bg-secondary);
+}
+
+/* ===== Derived (formula) column badge ===== */
+.col-hdr-derived {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+/* ===== Export toast (transient hint) ===== */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 1100;
+  padding: 9px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inverse, #2b2b33);
+  color: #fff;
+  font-size: var(--fs-base);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  animation: toast-in 0.18s ease-out;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ===== Ketcher modal: keep the close (X) button reachable =====
+   Ketcher centers its dialogs inside an absolutely-positioned overlay
+   (.Modal-module_modalOverlay, inset:0, display:flex, align-items:center).
+   The Settings panel is tall enough to overflow the overlay, so the dialog
+   is vertically centered with its top (the <header> holding the X) clipped
+   above the visible area by an ancestor overflow:hidden -> the X is hidden.
+   Fix: top-align + make the overlay scrollable, cap the dialog height, and
+   let ONLY the form body scroll so the header (with the X) stays visible.
+   Selectors use Ketcher's stable data-testid attributes, not hashed classes,
+   so they survive ketcher-react version bumps. */
+body [data-testid$="-dialog"] {
+  align-items: flex-start !important;
+  overflow-y: auto !important;
+  padding: 16px 0 !important;
+}
+body dialog[data-testid="info-modal-window"] {
+  max-height: calc(100% - 24px) !important;
+  overflow: hidden !important;
+}
+body dialog[data-testid="info-modal-window"] > header {
+  flex: 0 0 auto !important;
+}
+body dialog[data-testid="info-modal-window"] > div {
+  flex: 1 1 auto !important;
+  overflow-y: auto !important;
+}
+body dialog[data-testid="info-modal-window"] > footer {
+  flex: 0 0 auto !important;
+}
+
+/* ===========================================================================
+   Mobile / responsive (phone) adaptation
+   ---------------------------------------------------------------------------
+   The heavy layout chrome uses React inline styles (un-overridable by CSS),
+   so the *layout switching* is driven in JS by useResponsiveStore (isMobile).
+   This block styles the phone-only shells (top bar, off-canvas drawers,
+   viewer toolboxes/panels as drawers, full-screen modals) and bumps tap
+   targets. Triggered at ≤768px. See also src/store/responsiveStore.ts.
+   =========================================================================== */
+
+/* ---- Phone top bar (replaces the desktop MenuBar on mobile) ---- */
+.mobile-topbar {
+  flex: 0 0 auto;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* --ctt-safe-top is fed from the native avoid area on HarmonyOS (where
+     env(safe-area-inset-top) resolves to 0); env() is only the fallback. */
+  padding: var(--ctt-safe-top, env(safe-area-inset-top, 0px)) 6px 0 6px;
+  background: var(--bg-secondary);
+  border-bottom: 0.5px solid var(--border-tertiary);
+  z-index: 1400;
+  /* Let the top bar scroll horizontally if its buttons don't all fit. */
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.mobile-topbar::-webkit-scrollbar {
+  display: none;
+}
+.mobile-topbar-title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-left: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mobile-topbar-btn {
+  min-width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mobile-topbar-btn:active {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+/* ---- Off-canvas drawers (Project Explorer / Console on mobile) ---- */
+.mobile-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 1500;
+}
+.mobile-drawer {
+  position: fixed;
+  z-index: 1600;
+  background: var(--bg-primary);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.3);
+}
+.mobile-drawer-left {
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 84vw;
+  max-width: 320px;
+  /* Keep the drawer head clear of the system status bar (HarmonyOS). */
+  padding-top: var(--ctt-safe-top, env(safe-area-inset-top, 0px));
+  animation: ctt-slide-left 0.2s ease;
+}
+.mobile-drawer-bottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 72vh;
+  max-height: 82vh;
+  /* Keep the drawer content clear of the system navigation bar (HarmonyOS). */
+  padding-bottom: var(--ctt-safe-bottom, env(safe-area-inset-bottom, 0px));
+  border-top-left-radius: 14px;
+  border-top-right-radius: 14px;
+  animation: ctt-slide-up 0.2s ease;
+}
+.mobile-drawer-head {
+  flex: 0 0 auto;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-bottom: 0.5px solid var(--border-tertiary);
+}
+.mobile-drawer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mobile-drawer-body > * {
+  flex: 1;
+  min-height: 0;
+}
+@keyframes ctt-slide-left {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+@keyframes ctt-slide-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+/* ---- Viewer toolboxes / panels become drawers on mobile ---- */
+.viewer-frame.is-mobile .viewer-body {
+  position: relative;
+}
+.viewer-frame.is-mobile .viewer-toolbox {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  min-width: 52px;
+  width: 56px;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.18);
+  /* Scrolling lives on .viewer-toolbox-inner (below): keeping THIS box
+     overflow:visible is what lets the group flyouts (.tool-group-popup,
+     absolutely positioned at left:100%) escape to the right instead of
+     being clipped to the 56px toolbox width on phones. */
+}
+.viewer-frame.is-mobile .viewer-toolbox-inner {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  /* Tall toolboxes (many tools on a small phone) must scroll vertically
+     instead of clipping/overflowing off-screen. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.viewer-frame.is-mobile .viewer-panel {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 84vw;
+  max-width: 320px;
+  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.18);
+}
+.viewer-frame.is-mobile .resize-handle {
+  display: none;
+}
+/* On mobile the toolbox is an ABSOLUTE overlay (see above), so it no longer
+   reserves flow space and would paint over the left 56px of the canvas/plot.
+   Reserve that width on the body so the content is pushed clear of it. The
+   absolute toolbox stays pinned at left:0 within the reserved padding lane.
+   Two rules (is-mobile + ws-phoneweb) cover Electron mobile and phone-web. */
+.viewer-frame.is-mobile.toolbox-open .viewer-body,
+.ws-phoneweb .viewer-frame.toolbox-open .viewer-body {
+  padding-left: 56px;
+}
+/* When toolbox is collapsed, ensure no stray padding remains. */
+.viewer-frame.is-mobile:not(.toolbox-open) .viewer-body,
+.ws-phoneweb .viewer-frame:not(.toolbox-open) .viewer-body {
+  padding-left: 0;
+}
+
+/* ===========================================================================
+   @media (max-width: 768px) — phone layout polish
+   =========================================================================== */
+@media (max-width: 768px) {
+  /* Full-screen modals (Preferences, Help, confirmations) */
+  .modal-overlay {
+    padding: 0;
+    align-items: stretch;
+    justify-content: stretch;
+  }
+  .modal-panel {
+    width: 100% !important;
+    max-height: 100% !important;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  /* Preferences: master-detail → stacked vertical */
+  .pref-panel {
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    border-radius: 0;
+  }
+  .pref-body {
+    flex-direction: column;
+  }
+  .pref-nav {
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 0.5px solid var(--border-tertiary);
+    padding: 6px;
+    gap: 6px;
+  }
+  .pref-nav-group {
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .pref-nav-group-label,
+  .pref-nav-empty {
+    display: none;
+  }
+  .pref-content {
+    padding: 14px;
+  }
+
+  /* Help center: sidebar → top horizontal strip */
+  .help-panel {
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    border-radius: 0;
+  }
+  .help-body {
+    flex-direction: column;
+    height: calc(100% - 48px);
+    min-height: 0;
+  }
+  .help-sidebar {
+    width: 100%;
+    max-height: 40vh;
+    border-right: none;
+    border-bottom: 0.5px solid var(--border-tertiary);
+  }
+
+  /* Toolbars scroll horizontally instead of wrapping awkwardly */
+  .viewer-toolbar,
+  .explorer-bottombar {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+
+  /* Bigger tap targets for touch */
+  .tool-btn,
+  .icon-btn,
+  .explorer-actionbtn,
+  .explorer-iconbtn,
+  .pane-btn,
+  .btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  /* 16px font on inputs prevents iOS auto-zoom on focus */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  .app-root {
+    font-size: var(--fs-md);
+  }
+}
+
+/* ── Phone-web compact profile (web build + mobile viewport ONLY) ────────
+   The `.ws-phoneweb` class is added by MainLayout/WorkspaceRoot strictly when
+   `isPhoneWeb` is true (web build AND narrow). It is NOT added in the
+   Electron desktop app, even when narrowed to phone width, so everything
+   below leaves the desktop build completely untouched. Goal: a tighter
+   vertical stack for phones. */
+
+/* ── Global horizontal overflow guard ───────────────────────────────────
+   Phone screens must NEVER scroll horizontally. Every container in the
+   chain from root down to individual panels is capped at viewport width
+   with overflow-x:hidden so no child (wide select, AG Grid, canvas,
+   long label, etc.) can push a parent wider than the screen.           */
+.ws-phoneweb,
+.ws-phoneweb .app-root,
+.ws-phoneweb .workspace-root,
+.ws-phoneweb .viewer-frame,
+.ws-phoneweb .viewer-body,
+.ws-phoneweb .viewer-main,
+.ws-phoneweb .viewer-toolbar,
+.ws-phoneweb .viewer-panel,
+.ws-phoneweb .viewer-panel-inner,
+.ws-phoneweb .viewer-bottombar,
+.ws-phoneweb .ws-phonecol {
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+.ws-phoneweb.app-root {
+  font-size: var(--fs-base);
+  /* On HarmonyOS phones the system navigation bar overlaps the bottom of the
+     viewport; reserve space via the native-fed --ctt-safe-bottom var. */
+  padding-bottom: var(--ctt-safe-bottom, env(safe-area-inset-bottom, 0px));
+}
+.ws-phoneweb .mobile-topbar {
+  min-height: 44px;
+  padding: env(safe-area-inset-top, 0px) 4px 0 4px;
+  gap: 2px;
+}
+.ws-phoneweb .mobile-topbar-btn {
+  width: 40px;
+  height: 40px;
+}
+.ws-phoneweb .mobile-topbar-title {
+  font-size: var(--fs-md);
+}
+.ws-phoneweb .viewer-toolbar {
+  padding: 2px 4px;
+  gap: 2px;
+  /* Horizontal scroll for narrow phones: keep controls on one row and let
+     the user swipe sideways instead of letting them wrap or get clipped. */
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.ws-phoneweb .viewer-toolbar::-webkit-scrollbar {
+  display: none;
+}
+/* Don't let flex shrink the controls — keep their natural width so the row
+   actually overflows and becomes scrollable. The `.fill` spacer keeps its
+   grow behaviour so trailing buttons still pin right when there's room. */
+.ws-phoneweb .viewer-toolbar > *:not(.fill) {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.ws-phoneweb .tool-btn,
+.ws-phoneweb .icon-btn {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px;
+}
+.ws-phoneweb .viewer-frame .viewer-collapse,
+.ws-phoneweb .viewer-frame .viewer-collapse-edge {
+  width: 18px;
+}
+.ws-phoneweb .mobile-drawer-body {
+  padding: 4px;
+}
+.ws-phoneweb .mobile-drawer-head {
+  height: 40px;
+  padding: 0 8px;
+}
+/* Right panel docks at the BOTTOM (portrait) instead of a right-edge drawer.
+   This block appears AFTER `.viewer-frame.is-mobile .viewer-panel`, so with
+   equal specificity (3 classes each) source order makes these win on
+   phone-web. The Electron desktop keeps its right drawer untouched.
+   Bounded height (NOT flex-grow) so it never swallows the main 3D view; its
+   two split rows scroll internally via .panel-section-body. */
+.ws-phoneweb .viewer-frame .viewer-panel {
+  position: static;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  width: 100%;
+  flex: 0 0 auto;
+  height: 35vh;
+  max-height: 360px;
+  max-width: none;
+  border-left: none;
+  border-top: 0.5px solid var(--border-tertiary);
+  box-shadow: none;
+}
+/* Bulletproof full-width: binds to the ws-panel-bottom modifier class
+   that only exists on phone-web (see ViewerFrame panelEl). */
+.ws-phoneweb .viewer-frame .viewer-panel.ws-panel-bottom {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+/* Collapse button → top-right corner of the bottom panel. */
+.ws-phoneweb .viewer-frame .viewer-panel .viewer-collapse.bottom {
+  left: auto;
+  right: 4px;
+  top: -1px;
+  bottom: auto;
+  width: 22px;
+}
+/* Collapsed → a thin centered tab at the bottom to re-expand the panel. */
+.ws-phoneweb .viewer-frame .viewer-collapse-edge.right.bottom {
+  position: static;
+  align-self: center;
+  width: 44px;
+  height: 18px;
+  border-left: none;
+  border-top: 0.5px solid var(--border-tertiary);
+  border-bottom: none;
+}
+/* Phone-web panel layout: the `.ws-phonecol` wrapper is always rendered in the
+   panel JSX, but these rules activate ONLY under a `.ws-phoneweb` ancestor
+   (phone web build <768px). On desktop / Electron the same structure is a
+   vertical flex stack (Outliner top, Properties bottom).
+
+   ALL FOUR VIEWERS — GraphViewer, Canvas, Sketcher and Moleculer (plus
+   DataViewer) — render an identical side-by-side two-column structure, so this
+   single set of rules fixes the phone-web panel for every one of them.
+
+   REQUIREMENT: on phone the Outliner / left column and the Properties / right
+   column must sit SIDE-BY-SIDE, each taking 50% of the dock width — NOT stacked
+   top/bottom. The DOM has three children (.ws-col-left / .mol-splitter /
+   .ws-col-right); in a horizontal flex row the splitter is hidden and the two
+   columns share the width 50/50, each filling the full dock height and
+   scrolling internally. This overrides the desktop `.mol-split { flex-direction:
+   column }` and the desktop `.ws-col-left.mol-row { flex: 0 0 33.333%;
+   max-height: calc(100% - 120px) }` which would otherwise cap the Outliner
+   below the dock (content cut off) and leave a blank strip underneath it. */
+.ws-phoneweb .ws-phonecol.mol-split {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  width: 100%;
+}
+.ws-phoneweb .ws-phonecol.mol-split > .ws-col-left.mol-row {
+  flex: 1 1 50%;
+  min-width: 0;
+  min-height: 0;
+  /* override desktop cap so the Outliner fills its half instead of being clipped */
+  max-height: none;
+  overflow: hidden;
+  /* breathing room so content doesn't sit flush against the centre divider */
+  padding-right: 8px;
+}
+.ws-phoneweb .ws-phonecol.mol-split > .ws-col-right.mol-row {
+  flex: 1 1 50%;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  overflow: hidden;
+  border-left: 0.5px solid var(--border-tertiary);
+  /* breathing room so content doesn't sit flush against the centre divider */
+  padding-left: 8px;
+}
+.ws-phoneweb .ws-phonecol.mol-split > .mol-splitter {
+  display: none;
+}
+/* Generic phone-web mol-row: keep min-height:0 so it can shrink and scroll
+   inside its column. */
+.ws-phoneweb .mol-split > .mol-row {
+  overflow: hidden;
+}
+/* Left column (Outliner) is a mol-row on phone-web too; give it 50% width so
+   it splits the dock evenly with the right column. */
+.ws-phoneweb .mol-split > .ws-col-left.mol-row {
+  flex: 1 1 50%;
+}
+.ws-phoneweb .mol-splitter {
+  display: none;
+}
+/* Outliner rows (GraphViewer / Canvas): the global 36px min-size on .icon-btn
+   (added for touch targets) lets several buttons in a narrow 50%-wide column
+   squeeze .layer-name (flex:1; min-width:0) to zero width, hiding the object
+   names. Shrink the in-row buttons and give the name a minimum width so it
+   always stays visible. Moleculer uses .outliner-row (not .layer-row) so it is
+   unaffected. */
+.ws-phoneweb .layer-row .icon-btn {
+  min-width: 0;
+  min-height: 0;
+  padding: 2px;
+}
+.ws-phoneweb .layer-name {
+  min-width: 56px;
+}
+
+/* DataViewer: its `.ws-phonecol` holds `.ws-col-left` (axis controls) and
+   `.ws-col-right` (chart options) directly — no `.mol-split` wrapper and no
+   splitter. Put them side-by-side 50/50 on phone-web too. The :not(.mol-split)
+   guard keeps this from colliding with the rule above (which covers the other
+   four viewers that DO wrap their columns in .mol-split). */
+.ws-phoneweb .ws-phonecol:not(.mol-split) {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  width: 100%;
+}
+.ws-phoneweb .ws-phonecol:not(.mol-split) > .ws-col-left,
+.ws-phoneweb .ws-phonecol:not(.mol-split) > .ws-col-right {
+  flex: 1 1 50%;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.ws-phoneweb .ws-phonecol:not(.mol-split) > .ws-col-left {
+  /* breathing room so content doesn't sit flush against the centre divider */
+  padding-right: 8px;
+}
+.ws-phoneweb .ws-phonecol:not(.mol-split) > .ws-col-right {
+  border-left: 0.5px solid var(--border-tertiary);
+  /* breathing room so content doesn't sit flush against the centre divider */
+  padding-left: 8px;
+}
+
+/* ── Phone-web: specific element overflow guards ───────────────────────── */
+/* Select dropdowns and inputs must never exceed their container. */
+.ws-phoneweb select,
+.ws-phoneweb input[type="text"],
+.ws-phoneweb input[type="number"] {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+/* Plot console form controls (chart type / binning / error bar): the global
+   `select` font is --fs-base (13px) but on phone the labels are --fs-xs (11px),
+   so the dropdown text looks oversized. Drop it to --fs-sm (12px) to match. */
+.ws-phoneweb .plot-console select {
+  font-size: var(--fs-sm);
+}
+/* The log X / Y axis checkboxes sit at the bottom of the chart column with no
+   trailing space — give each a little bottom margin so the block isn't cramped
+   against the Plot button. */
+.ws-phoneweb .plot-console-body .panel-check {
+  margin-bottom: 6px;
+}
+/* Export settings (Graph/Sketcher/Moleculer toolbars + Canvas properties
+   panel): the global select/input font is --fs-base (13px) but the labels on
+   the same row are --fs-xs (11px) / --fs-sm (12px), so the controls look
+   oversized on phone. Drop them to --fs-sm (12px) to match. */
+.ws-phoneweb .viewer-toolbar select,
+.ws-phoneweb .viewer-toolbar input,
+.ws-phoneweb .viewer-panel select,
+.ws-phoneweb .viewer-panel input {
+  font-size: var(--fs-sm);
+}
+/* AG Grid: constrain the grid wrapper so columns don't push it wider. */
+.ws-phoneweb .ag-root-wrapper,
+.ws-phoneweb .ag-root {
+  max-width: 100%;
+  overflow: hidden;
+}
+.ws-phoneweb .ag-header-container,
+.ws-phoneweb .ag-row {
+  min-width: 0;
+}
+/* Panel section headers (OUTLINER / PROPERTIES) — keep text compact. */
+.ws-phoneweb .panel-section-header {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Properties form labels + values: allow label to shrink, value takes rest. */
+.ws-phoneweb .panel-section-body > div[style*="flex"],
+.ws-phoneweb .panel-section-body > label,
+.ws-phoneweb .prop-row {
+  max-width: 100% !important;
+  min-width: 0;
+}
+/* Canvas / ECharts container: hard cap at parent width. */
+.ws-phoneweb .viewer-content,
+.ws-phoneweb canvas,
+.ws-phoneweb .echarts-container {
+  max-width: 100% !important;
+  overflow: hidden;
+}
+
+/* ── macOS window drag region ──────────────────────────────────────────────
+   On macOS the BrowserWindow uses titleBarStyle:'hiddenInset' + vibrancy, so
+   the native title bar is gone and the renderer's title bar must supply the
+   drag region (otherwise the window can't be moved by grabbing the top).
+   Everything interactive inside (buttons, the logo, the language <select>)
+   must opt out so clicks still register instead of starting a drag. */
+.app-titlebar {
+  -webkit-app-region: drag;
+}
+.app-titlebar button,
+.app-titlebar img,
+.app-titlebar select,
+.app-titlebar .lang-switcher {
+  -webkit-app-region: no-drag;
+}
+
+/* ── Start / welcome screen ───────────────────────────────────────────────
+   Cold-start overlay shown on the desktop build when the app launches without
+   a project. Offers a new template project, a new blank project, opening an
+   existing file, and a list of recently-opened projects. */
+.start-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-overlay, rgba(0, 0, 0, 0.45));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.start-card {
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 30px 32px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.start-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.start-brand-logo {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  /* Light, near-white tile so the green flask mark reads at full colour and
+     stays crisp against the dark start card; a faint mint tint + soft shadow
+     keep it tied to the logo's green family without going dark. */
+  background: linear-gradient(135deg, #ffffff, #eafaf4);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  color: #fff;
+}
+.start-brand-name {
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.3px;
+}
+.start-brand-sub {
+  margin-top: 2px;
+  font-size: var(--fs-base);
+  color: var(--text-secondary);
+}
+.start-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.start-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  text-align: left;
+  background: var(--bg-secondary, #1b1d24);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.05s ease;
+  color: var(--text-primary);
+}
+.start-action:hover:not(:disabled) {
+  background: var(--bg-tertiary, #23262f);
+  border-color: var(--accent, #5ea0ff);
+}
+.start-action:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.start-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.start-action-icon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+}
+.start-action-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.start-action-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.start-action-desc {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+.start-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.start-recent-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-tertiary, #8b8d98);
+}
+.start-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.start-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.start-recent-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 12px;
+  background: var(--bg-secondary, #1b1d24);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  color: var(--text-primary);
+}
+.start-recent-open:hover:not(:disabled) {
+  background: var(--bg-tertiary, #23262f);
+  border-color: var(--accent, #5ea0ff);
+}
+.start-recent-open:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.start-recent-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.start-recent-path {
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary, #8b8d98);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.start-recent-time {
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary, #8b8d98);
+}
+.start-recent-remove {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  color: var(--text-tertiary, #8b8d98);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.start-recent-remove:hover {
+  background: var(--btn-danger-bg, rgba(220, 60, 60, 0.18));
+  color: var(--btn-danger, #ff6b6b);
+  border-color: var(--btn-danger, #ff6b6b);
+}
+.start-recent-empty {
+  padding: 10px 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-tertiary, #8b8d98);
+  background: var(--bg-secondary, #1b1d24);
+  border: 0.5px dashed var(--border-secondary);
+  border-radius: var(--radius-md);
+}
+.start-error {
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+  color: var(--btn-danger, #ff6b6b);
+  background: var(--btn-danger-bg, rgba(220, 60, 60, 0.14));
+  border: 0.5px solid var(--btn-danger, #ff6b6b);
+  border-radius: var(--radius-md);
+}
+
+/* Recent item: a thumbnail + a text column (overrides the default column
+   layout of .start-recent-open). */
+.start-recent-open {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.start-recent-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.start-recent-thumb {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-tertiary, #23262f);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary, #8b8d98);
+  overflow: hidden;
+}
+.start-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ── New-project wizard (launched from the start screen) ──────────────── */
+.wizard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.4);
+}
+.wizard-panel {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 24px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+.wizard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wizard-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.wizard-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wizard-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.wizard-input {
+  padding: 9px 12px;
+  font-size: var(--fs-base);
+  color: var(--text-primary);
+  background: var(--bg-secondary, #1b1d24);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  outline: none;
+}
+.wizard-input:focus {
+  border-color: var(--accent, #5ea0ff);
+}
+.wizard-templates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.wizard-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: left;
+  background: var(--bg-secondary, #1b1d24);
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+  color: var(--text-primary);
+}
+.wizard-card:hover {
+  border-color: var(--text-tertiary, #8b8d98);
+}
+.wizard-card.active {
+  border-color: var(--accent, #5ea0ff);
+  background: var(--bg-tertiary, #23262f);
+  box-shadow: 0 0 0 1px var(--accent, #5ea0ff) inset;
+}
+.wizard-card-icon {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: rgba(94, 160, 255, 0.16);
+  color: #5ea0ff;
+}
+.wizard-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wizard-card-title {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.wizard-card-desc {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.wizard-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+/* ChemThisTry logo in the start-screen brand header (replaces the lucide
+   flask icon). */
+.start-brand-logo-img {
+  width: 30px;
+  height: 30px;
+  display: block;
+  object-fit: contain;
+}
+
+/* ── Auto-update notifier (floating toast) ───────────────────────────── */
+.update-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 9000;
+  width: 300px;
+  max-width: calc(100vw - 36px);
+  background: var(--bg-elev, #ffffff);
+  color: var(--text, #1e1e1e);
+  border: 1px solid var(--border, #d0d0d0);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  padding: 12px 14px;
+  font-size: var(--fs-base);
+}
+.update-toast-error {
+  border-color: #e0a3a3;
+}
+.update-toast-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.update-toast-head .spin {
+  animation: ctt-spin 1s linear infinite;
+}
+@keyframes ctt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.update-x {
+  margin-left: auto;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted, #888);
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 4px;
+}
+.update-x:hover {
+  background: var(--bg-hover, #eee);
+}
+.update-toast-body {
+  margin-bottom: 10px;
+}
+.update-toast-version {
+  font-weight: 600;
+}
+.update-toast-hint {
+  color: var(--text-muted, #888);
+  font-size: var(--fs-sm);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+.update-toast-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.update-progress {
+  height: 6px;
+  background: var(--bg-hover, #eee);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.update-progress-bar {
+  height: 100%;
+  background: var(--accent, #4a90d9);
+  transition: width 0.2s ease;
+}
+.update-progress-pct {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted, #888);
+}
+
+/* ── About tab update section ────────────────────────────────────────── */
+.pref-about-update {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #e0e0e0);
+}
+.pref-about-update-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.pref-about-update-status {
+  color: var(--text-muted, #888);
+  font-size: var(--fs-base);
+}
+.pref-about-update-version {
+  font-weight: 600;
+}
+
+/* ── Ketcher 2D editor: mobile/phone layout notes ────────────────────── */
+/* The left-side blank gutter was caused by ViewerFrame.toolbox-open adding
+   padding-left:56px on .viewer-body even when no toolbox was rendered.
+   Fix is in ViewerFrame.tsx (only add toolbox-open class when toolbox prop exists).
+   No grid/column overrides needed here — keep Ketcher's native 3-column layout
+   (left-toolbar | canvas | right-element-palette) intact on phone-web. */
+
+/* ── Flow (React Flow) editor ────────────────────────────────────────── */
+/* Connection handles on shape nodes: subtle dots that grow + highlight on
+   hover so users can discover where to drag a connector from. */
+/* Native React Flow handles are kept only for edge geometry. Connection
+   starts are driven by the custom 16 perimeter anchors, so make the native
+   handles invisible and non-interactive to avoid duplicate UI. */
+.rf-handle.react-flow__handle {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: none;
+  opacity: 0 !important;
+  pointer-events: none;
+}
+.rf-edit {
+  font-family: sans-serif;
+}
+
+/* ── WebMenuBar (renderer-side dropdown menu, web / HarmonyOS) ─────────────
+   A desktop-style horizontal menu bar (File / Edit / View / Window / Help /
+   Plugins) rendered in the browser / HarmonyOS build, where the Electron
+   native menu is unavailable. Mirrors the native menu's actions via
+   dispatchMenuAction(). Theme-aware through CSS variables. */
+.web-menubar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  /* Reserve the top safe-area inset so the menu bar is not hidden behind the
+     system status bar when the HarmonyOS window renders edge-to-edge
+     (setWindowLayoutFullScreen + ArkWeb expandSafeArea). env() falls back to
+     0px where no inset is exposed, so this is a no-op on desktop / web. */
+  padding: var(--ctt-safe-top, env(safe-area-inset-top, 0px)) 8px 0 8px;
+  gap: 2px;
+  border-bottom: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.web-menubar .wm-logo {
+  height: 22px;
+  margin-right: 8px;
+}
+.web-menubar .wm-title {
+  position: relative;
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.web-menubar .wm-title:hover {
+  background: var(--bg-tertiary);
+}
+.web-menubar .wm-title.wm-open {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.web-menubar .wm-spacer {
+  flex: 1 1 auto;
+}
+.web-menubar .wm-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.web-menubar .wm-winctrl {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.web-menubar .wm-winbtn {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  width: 36px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.web-menubar .wm-winbtn:hover {
+  background: var(--bg-tertiary);
+}
+.web-menubar .wm-winbtn-close:hover {
+  background: #e81123;
+  color: #fff;
+}
+.web-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  z-index: 5000;
+}
+.web-menu .wm-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.web-menu .wm-item:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.web-menu .wm-item.wm-disabled {
+  color: var(--text-tertiary);
+  cursor: default;
+  background: transparent;
+}
+.web-menu .wm-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-tertiary);
+}
+.web-menu .wm-caret {
+  font-size: 10px;
+  opacity: 0.7;
+}
+.web-menu .wm-flyout {
+  position: absolute;
+  top: -4px;
+  left: 100%;
+  min-width: 180px;
+  padding: 4px;
+  margin-left: 0;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}

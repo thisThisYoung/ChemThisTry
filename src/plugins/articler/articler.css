@@ -1,0 +1,761 @@
+/* ==========================================================================
+   Articler — page mode + shared article styles.
+   The page "paper" is always light (Word-like), so prose colours below are
+   intentionally fixed light-theme values rather than app theme vars.
+   ========================================================================== */
+
+/* ── Page sheet ──────────────────────────────────────────────────────────── */
+/* The paper itself stays white/Light (Word-like) in both app themes — that is
+   deliberate, see the note at the top of this file. */
+.ctt-article-page {
+  position: relative;
+}
+.ctt-article-page + .ctt-article-page {
+  /* visual gap already provided by the host flex gap */
+}
+
+/* ── Multi-column pages (#1176) ──────────────────────────────────────────
+   Word-style equal columns on the sheet. The gutter mirrors the DOCX export
+   (720 twips = 0.5 in = 12.7mm) so preview and export agree. Applied via a
+   `data-cols` attribute on the page div — React re-renders it whenever the
+   layout changes, so flipping columns never rebuilds the TipTap editor. */
+.ctt-article-page[data-cols] .ctt-article-prose {
+  column-gap: 12.7mm;
+}
+.ctt-article-page[data-cols='2'] .ctt-article-prose {
+  column-count: 2;
+}
+.ctt-article-page[data-cols='3'] .ctt-article-prose {
+  column-count: 3;
+}
+
+/* The backdrop AROUND the paper, i.e. the scroll container. It must NOT be
+   white: a white backdrop makes the white sheets dissolve into the window and
+   the shadow has nothing to fall on. Every other content viewport in the app
+   paints itself with `--canvas-surface` (Canvas's pasteboard, the GraphViewer's
+   plot area), so page mode matches them instead of inheriting the window's
+   `--bg-primary`. */
+.ctt-art-page-scroll {
+  background: var(--canvas-surface, #f5f5f5);
+}
+
+/* ── ProseMirror content (the editable "paper text") ─────────────────────── */
+.ctt-article-prose {
+  outline: none;
+  /* Export-parity order (#1174): the DOCX export pins Segoe UI / Microsoft
+     YaHei, so the preview stack tries those FIRST — machines that have the
+     Office faces (or Windows) render exactly what Word will; machines
+     without them fall back to the platform faces below. CJK glyph matching
+     skips Latin-only faces, so YaHei → PingFang degrades cleanly. */
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei',
+    'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 15px;
+  /* Word 行距语义 + Mac 实测校准 (#1244 round 4): a "N ×" setting means
+     N × the font's NATURAL single-line height (Word encodes it as w:line =
+     240·N, auto). The base is EMPIRICALLY calibrated to the user's own
+     Word-for-Mac (2026-10-11 screenshots, table-width-normalized): body
+     paragraph pitch 31.63px @ 11pt + 段后 7.3pt → single line ≈ 1.49em
+     (Mac CoreText metrics for the CJK face are larger than the Windows
+     winAscent+winDescent 1.32-1.33em). Preview font is 15px, so the base
+     multiplier is 21.9px / 15px = 1.46. Multipliers in paraStyle.ts scale
+     this same base. */
+  line-height: 1.46;
+  color: #1a1a1a;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  -webkit-font-smoothing: antialiased;
+}
+.ctt-article-prose:focus {
+  outline: none;
+}
+.ctt-article-prose ::selection {
+  background: rgba(40, 184, 148, 0.28);
+}
+.ctt-article-prose > * + * {
+  margin-top: 0.65em;
+}
+/* The seam spacer must be margin-neutral (#1184): pagination.ts derives the
+   spacer height from the blocks' OWN computed margins (see computePageLayout).
+   A leaking `* + *` margin-top on the spacer would land every seamed block
+   ~0.65em below its target — the "text crosses the bottom corner marks" bug. */
+.ctt-article-prose > .ctt-page-seam {
+  margin: 0;
+}
+
+/* Headings */
+.ctt-article-prose h1,
+.ctt-article-prose h2,
+.ctt-article-prose h3,
+.ctt-article-prose h4,
+.ctt-article-prose h5,
+.ctt-article-prose h6 {
+  font-weight: 700;
+  /* #1253: headings are SINGLE-spaced in the Word export (w:line=240 auto —
+     the font's natural line height ≈1.2em on the preview's face stack), so
+     the preview must NOT carry the body's calibrated 1.46 multiplier here.
+     1.22 was measured against the user's Word export (2026-10-13): the old
+     1.46 added ~0.28em per heading line box, accumulating ~28px of drift
+     down the H1→H6 chain. The BODY keeps 1.46 — only headings tighten. */
+  line-height: 1.22;
+  /* 段前/段后 use PADDING (see paraStyle.ts) so the gap sums with the
+     neighbouring block's padding exactly like Word's w:spacing — no margin
+     collapse. `margin: 0` kills the base `* + *` 0.65em top margin so it can't
+     add on top of this padding (#1244). */
+  padding: 1.1em 0 0.5em;
+  margin: 0;
+  color: #111;
+}
+.ctt-article-prose h1 { font-size: 28px; }
+.ctt-article-prose h2 { font-size: 23px; }
+.ctt-article-prose h3 { font-size: 19px; }
+.ctt-article-prose h4 { font-size: 16px; }
+.ctt-article-prose h5 { font-size: 14px; }
+.ctt-article-prose h6 { font-size: 13px; color: #111; padding-bottom: 0.65em; }
+/* Word gives Heading 6 slightly more clearance to the following body paragraph
+   than the generic 0.5em bottom padding. #1250 used 5pt; the 2026-10-13
+   side-by-side showed it OVERSHOOTS by ~3px (preview gap 21px vs Word 16px) —
+   3pt lands within 2px. */
+.ctt-article-prose h6 + p { padding-top: 3pt; }
+.ctt-article-prose > :first-child { margin-top: 0; }
+/* Headings keep their space-before via `padding-top` (set in the heading
+   rule above); `> :first-child { margin-top: 0 }` resets only margin, not
+   padding, so a document-opening heading already shows its 段前 without a
+   special rule (#1244). */
+
+/* Paragraphs / inline — spacingBefore/After use PADDING (paraStyle.ts) so the
+   preview gap is the exact sum of prev.after + this.before, matching Word's
+   w:spacing (no margin collapse, no competing `* + *` top margin). Default
+   after = 7.3pt = BODY_AFTER (146 twips) keeps the default gap owned by this
+   paragraph, like Word. Scoped to `.ctt-article-prose > p` so nested `<p>`
+   inside lists/blockquotes keep their own zero margin (#1244). */
+.ctt-article-prose > p {
+  margin: 0;
+  padding-bottom: 7.3pt;
+}
+.ctt-article-prose a {
+  color: #1a7f68;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.ctt-article-prose strong { font-weight: 700; }
+/* Word tri-state bold (#1244 round 3): heading STYLES are inherently bold, so
+   a <strong> inside a heading is the user's explicit "not bold" toggle —
+   direct formatting beats the style, exactly like Ctrl+B on styled-bold text
+   in Word (press once → unbold, press again → back to the style's bold).
+   Outside headings strong keeps its normal bold-on meaning. */
+.ctt-article-prose h1 strong, .ctt-article-prose h2 strong,
+.ctt-article-prose h3 strong, .ctt-article-prose h4 strong,
+.ctt-article-prose h5 strong, .ctt-article-prose h6 strong {
+  font-weight: 400;
+}
+.ctt-article-prose em { font-style: italic; }
+.ctt-article-prose s { text-decoration: line-through; }
+/* Underline / superscript / subscript — the three marks StarterKit lacks
+   (see nodes/marks.ts). `sup`/`sub` use relative positioning instead of
+   `vertical-align: super|sub` so they do not inflate the line box.
+   Metrics are aligned to Word's native vertAlign rendering (user ruling,
+   #1185 round 2): Word scales the glyphs to 65% of the face size and
+   raises sup by +35% / drops sub by −14.1% of the PARENT size. In CSS,
+   `top`/`bottom` ems resolve against the element's own (0.65em) face, so
+   the shifts are 0.35/0.65 ≈ 0.538em and 0.141/0.65 ≈ 0.217em. */
+.ctt-article-prose u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ctt-article-prose sup,
+.ctt-article-prose sub {
+  font-size: 0.65em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+.ctt-article-prose sup { top: -0.538em; }
+.ctt-article-prose sub { bottom: -0.217em; }
+/* `==highlight==` (nodes/marks.ts Highlight) — browsers give `mark` a pale
+   yellow by default; restate it so light and dark themes render the same. */
+.ctt-article-prose mark {
+  background: rgba(255, 199, 0, 0.42);
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+.ctt-article-prose code {
+  font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  background: #f2f3f5;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+/* Lists */
+.ctt-article-prose ul,
+.ctt-article-prose ol {
+  /* Word default bullet/number indent is 0.5 in ≈ 1.8 em (#1252). */
+  padding-left: 1.8em;
+  /* #1253: TOP-LEVEL lists carry no extra block margin — the gap to the
+     previous block is already owned by that block's spacing-after (sum
+     semantics, like Word). NESTED lists keep the old 0.65em separation from
+     their parent items. `li:last-child` re-adds the list's own spacing-after
+     (0.65em) so the following block sees the same gap a paragraph would
+     leave. Scoped to top-level children only (Word's numbering paragraphs
+     live in the doc body, not inside a wrapping <ul>). */
+  margin: 0;
+}
+.ctt-article-prose ul ul,
+.ctt-article-prose ul ol,
+.ctt-article-prose ul ul[data-type='taskList'],
+.ctt-article-prose ol ul,
+.ctt-article-prose ol ol,
+.ctt-article-prose ol ul[data-type='taskList'] {
+  margin: 0.65em 0;
+}
+.ctt-article-prose li:last-child > ul,
+.ctt-article-prose li:last-child > ol,
+.ctt-article-prose li:last-child > ul[data-type='taskList'] {
+  margin-bottom: 0;
+}
+.ctt-article-prose > ul > li:last-child,
+.ctt-article-prose > ol > li:last-child {
+  margin-bottom: 0.65em; /* the list's spacing-after, owned by its last item */
+}
+.ctt-article-prose li {
+  margin: 0.2em 0;
+}
+.ctt-article-prose li > p {
+  margin: 0;
+}
+
+/* Task list */
+.ctt-article-prose ul[data-type='taskList'] {
+  list-style: none;
+  /* Align the checkbox with the bullet-list marker position (#1252). */
+  padding-left: 1.8em;
+  /* #1253: same zero block-margin rule as ul/ol above. */
+  margin: 0;
+}
+.ctt-article-prose > ul[data-type='taskList'] > li:last-child {
+  margin-bottom: 0.65em;
+}
+.ctt-article-prose ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+.ctt-article-prose ul[data-type='taskList'] li > label {
+  flex: 0 0 auto;
+  /* ROOT CAUSE (page-view checkbox "above the text"): TipTap task items render
+     as `li > div > p`, and the default UA `<p>` margin (1em top/bottom) pushes
+     the TEXT down while the checkbox label stays at the `li` top. Separately,
+     a native checkbox inside an inline label is positioned by baseline, so it
+     sits at the top of the line box. Both must be fixed together:
+       1. Make the label exactly one prose line tall and center the checkbox
+          INSIDE it via inline-flex.
+       2. Kill the `<p>` margin inside task items so text starts at the same
+          cross-start as the label.
+     This locks the box to the FIRST text line for both single- and multi-line
+     items and is independent of font metrics / UA margins. */
+  display: inline-flex;
+  align-items: center;
+  height: 1.75em;
+  margin: 0;
+  user-select: none;
+}
+.ctt-article-prose ul[data-type='taskList'] li > div {
+  flex: 1 1 auto;
+}
+/* The default UA paragraph margin pushes the task item text down, creating a
+   false "checkbox above text" look. (Regular list items already reset with
+   `.ctt-article-prose li > p`, but TipTap task items are `li > div > p`.) */
+.ctt-article-prose ul[data-type='taskList'] li > div > p {
+  margin: 0;
+}
+.ctt-article-prose ul[data-type='taskList'] input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0; /* kill UA checkbox margin so the box is exactly 15px */
+  accent-color: #28b894;
+}
+
+/* Blockquote */
+.ctt-article-prose blockquote {
+  /* #1253: no block margin — the gap is owned by the previous block's
+     spacing-after and the quote's own 0.2em vertical padding (Word parity:
+     the export writes before/after = 45tw = 0.2em on first/last paragraphs,
+     nothing more). */
+  margin: 0;
+  padding: 0.2em 0 0.2em 1em;
+  border-left: 3px solid #d0d4d9;
+  color: #555;
+}
+
+/* Code block */
+.ctt-article-prose pre {
+  background: #f6f7f9;
+  border: 1px solid #e6e8eb;
+  border-radius: 6px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1;
+  /* No margin: gap above a code block is owned by the PREVIOUS block's
+     padding-bottom (sum semantics), matching Word's code before/after = 0
+     (#1244). */
+  margin: 0;
+}
+.ctt-article-prose pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* Tables (GFM) */
+.ctt-article-prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0;
+  /* #1253: no vertical padding — the gap above is owned by the previous
+     block's spacing-after (sum semantics), and the DOCX writer emits the
+     table directly after the previous paragraph's `after` too. The old 6pt
+     doubled that gap (preview 24px vs Word 10px, 2026-10-13 measurement). */
+  padding: 0;
+  table-layout: fixed;
+  overflow: hidden;
+}
+.ctt-article-prose th,
+.ctt-article-prose td {
+  border: 1px solid #d9dde1;
+  padding: 6px 9px;
+  vertical-align: top;
+  position: relative;
+}
+.ctt-article-prose th {
+  background: #f4f6f8;
+  font-weight: 700;
+  text-align: left;
+}
+.ctt-article-prose .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(40, 184, 148, 0.16);
+  pointer-events: none;
+}
+.ctt-article-prose .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: #28b894;
+  pointer-events: none;
+}
+.ctt-article-prose .resize-cursor {
+  cursor: col-resize;
+}
+
+/* Images */
+.ctt-article-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.ctt-article-prose img.ProseMirror-selectednode {
+  outline: 2px solid #28b894;
+}
+
+/* Horizontal rule — this product treats it as the MANUAL PAGE BREAK. */
+.ctt-article-prose hr {
+  border: none;
+  border-top: 2px dashed #28b894;
+  opacity: 0.7;
+  margin: 22px 0;
+}
+.ctt-article-prose hr.ProseMirror-selectednode {
+  opacity: 1;
+}
+
+/* Placeholder (empty block) */
+.ctt-article-prose p.is-editor-empty:first-child::before,
+.ctt-article-prose .is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: #b6bcc4;
+}
+
+/* ── Callout (Obsidian-style `> [!type] title`) ──────────────────────────── */
+.ctt-callout {
+  margin: 0.9em 0;
+  border-radius: 6px;
+  border-left: 4px solid #8a94a0;
+  background: #f5f6f8;
+  padding: 10px 14px;
+}
+.ctt-callout-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 2px;
+  color: #333;
+}
+.ctt-callout-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+.ctt-callout-title:empty {
+  display: none;
+}
+.ctt-callout-body > :first-child {
+  margin-top: 0;
+}
+.ctt-callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+.ctt-callout-note { border-left-color: #4a90d9; background: #eef4fb; }
+.ctt-callout-note .ctt-callout-header { color: #2b6cb0; }
+.ctt-callout-info { border-left-color: #3aa6c9; background: #ecf6f9; }
+.ctt-callout-info .ctt-callout-header { color: #227c98; }
+.ctt-callout-tip,
+.ctt-callout-success { border-left-color: #28b894; background: #ecf8f4; }
+.ctt-callout-tip .ctt-callout-header,
+.ctt-callout-success .ctt-callout-header { color: #1a7f68; }
+.ctt-callout-warning { border-left-color: #e0a53b; background: #fdf6e8; }
+.ctt-callout-warning .ctt-callout-header { color: #9a7418; }
+.ctt-callout-danger,
+.ctt-callout-error,
+.ctt-callout-bug { border-left-color: #d9534f; background: #fdeeed; }
+.ctt-callout-danger .ctt-callout-header,
+.ctt-callout-error .ctt-callout-header,
+.ctt-callout-bug .ctt-callout-header { color: #a8342f; }
+.ctt-callout-question { border-left-color: #9b59b6; background: #f6effa; }
+.ctt-callout-question .ctt-callout-header { color: #743d8c; }
+.ctt-callout-example,
+.ctt-callout-quote { border-left-color: #8a94a0; background: #f5f6f8; }
+
+/* ── Math (KaTeX nodes) ──────────────────────────────────────────────────── */
+.ctt-math-inline {
+  display: inline-block;
+  vertical-align: baseline;
+  padding: 0 1px;
+}
+.ctt-math-block {
+  display: block;
+  text-align: center;
+  /* #1253: 0.9em top margin doubled the gap (math sits right after the
+     previous block's spacing-after). Word export parity: before = 56tw
+     (2.8pt ≈ 0.25em) — the equation's own clearance above the inherited
+     gap; after = 0.9em = 202tw, mirrored by the export's w:after. The
+     KaTeX display wrapper's own 1em margin must be zeroed too (it would
+     otherwise add a hidden ~15px inside the block). */
+  margin: 0.25em 0 0.9em;
+  overflow-x: auto;
+}
+.ctt-math-block .katex-display {
+  margin: 0;
+}
+.ctt-article-prose .ctt-math-block.ProseMirror-selectednode,
+.ctt-article-prose .ctt-math-inline.ProseMirror-selectednode {
+  outline: 2px solid #28b894;
+  border-radius: 3px;
+}
+
+/* ── Wiki links ──────────────────────────────────────────────────────────── */
+.ctt-wikilink {
+  color: #1a7f68;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(26, 127, 104, 0.4);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.ctt-wikilink:hover {
+  background: rgba(40, 184, 148, 0.12);
+}
+.ctt-wikilink-missing {
+  color: #b06a2c;
+  border-bottom: 1px dotted rgba(176, 106, 44, 0.6);
+}
+.ctt-wikilink-flash {
+  animation: ctt-wikilink-flash 0.6s ease-out;
+}
+@keyframes ctt-wikilink-flash {
+  0% { background: rgba(224, 165, 59, 0.55); }
+  100% { background: transparent; }
+}
+
+/* ── Gapcursor / drop cursor polish ──────────────────────────────────────── */
+.ctt-article-prose .ProseMirror-gapcursor::after {
+  border-top-color: #28b894;
+}
+
+/* ==========================================================================
+   Workspace chrome (ViewerFrame integration) — Tasks #1137/#1138/#1139
+   Everything below dresses Articler in the SAME chrome every other module
+   uses, so it reads as a sibling of GraphViewer / DataViewer / Canvas rather
+   than a bespoke viewer.
+   ========================================================================== */
+
+/* ── Top menu bar: the whole tool set (moved out of the left toolbox) ────── */
+/* Articler is the widest toolbar in the app (~25 tools), so the row must be
+   able to scroll horizontally instead of clipping the trailing tools on a
+   narrow window. Scoped to this region on purpose: `.viewer-toolbar` is shared
+   by every viewer and has no overflow of its own. */
+.viewer-frame[data-region='articler'] .viewer-toolbar {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+/* Keep controls at their natural width so the row actually overflows and
+   becomes scrollable (a shrinking flex item would squash instead). */
+.viewer-frame[data-region='articler'] .viewer-toolbar > *:not(.fill) {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.ctt-art-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0.5px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ctt-art-tb-btn:hover {
+  background: var(--bg-hover, var(--bg-tertiary));
+  color: var(--text-primary);
+}
+.ctt-art-tb-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ctt-art-tb-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  color: var(--text-tertiary);
+}
+.ctt-art-tb-btn:disabled:hover {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+.ctt-art-tb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ctt-art-tb-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--border-tertiary);
+  align-self: center;
+}
+/* The left toolbox stacks vertically, so the group separator reused there runs
+   horizontally. Scoped to the articler frame: this file is bundled globally and
+   a bare `.ctt-art-tb-sep` override would also hit the top bar. */
+.viewer-frame[data-region='articler'] .viewer-toolbox-inner .ctt-art-tb-sep {
+  width: 18px;
+  height: 1px;
+  margin: 2px 0;
+}
+
+/* ── Left toolbox: the single merged Page/Source toggle ─────────────────── */
+/* (No caption under the button — the tooltip carries the label and the Tab
+   shortcut, and a 44px column has no room for text anyway.) */
+
+/* ── Outliner rows (pages + headings) ──────────────────────────────────── */
+.ctt-art-ol-group {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 2px 0 -2px;
+}
+.ctt-art-ol-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.ctt-art-ol-row:hover {
+  background: var(--bg-hover, var(--bg-tertiary));
+}
+.ctt-art-ol-row svg {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+}
+.ctt-art-ol-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctt-art-ol-h {
+  flex: 0 0 auto;
+  font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  width: 18px;
+}
+.ctt-art-ol-h.lv1 { color: var(--accent); }
+
+/* ── Page-setup popover: margin grid ───────────────────────────────────── */
+.ctt-art-margins {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+}
+.ctt-art-margin {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ctt-art-margin > span {
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
+}
+.ctt-art-margin input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+
+/* ── Status bar readout ────────────────────────────────────────────────── */
+.ctt-art-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* ── Extra-info popover: label / value rows ────────────────────────────── */
+.ctt-art-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.ctt-art-info > span {
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.ctt-art-info > b {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* ── Inline prompt dialog (replaces window.prompt) ─────────────────────── */
+.ctt-art-ask-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 18vh;
+  background: rgba(0, 0, 0, 0.28);
+}
+.ctt-art-ask {
+  width: 420px;
+  max-width: calc(100vw - 40px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 12px;
+  background: var(--bg-primary);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+}
+.ctt-art-ask-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ctt-art-ask-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.ctt-art-ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ── Source mode host: the status bar's zoom is a font-size on this node ── */
+.ctt-art-source-host {
+  background: var(--bg-primary);
+}
+
+/* ── Right-click clipboard context menu (Tasks #1146–#1149) ─────────────── */
+/* Drawn in app-chrome theme (var(--bg-primary) etc.), NOT the paper-light
+   palette — it is a floating control, like `.ctt-art-ask`. */
+.ctt-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+}
+.ctt-ctx-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 184px;
+  padding: 4px;
+  background: var(--bg-primary, #fff);
+  border: 0.5px solid var(--border-tertiary, #d9dde1);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  user-select: none;
+}
+.ctt-ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary, #1a1a1a);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ctt-ctx-item:hover {
+  background: var(--bg-hover, var(--bg-tertiary, #f0f2f4));
+  color: var(--text-primary, #1a1a1a);
+}
+.ctt-ctx-kbd {
+  flex: 0 0 auto;
+  font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--text-tertiary, #8a9099);
+  letter-spacing: 0.02em;
+}

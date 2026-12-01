@@ -1,0 +1,184 @@
+/* ============================================================
+   SketcherSettings — custom Ketcher settings panel
+   Self-contained light modal (matches Ketcher's native dialog).
+   ============================================================ */
+
+.ctt-settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.ctt-settings-modal {
+  background: #fff;
+  color: #1f2937;
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  border-radius: 10px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Header */
+.ctt-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e5e7eb;
+  cursor: move;
+  user-select: none;
+}
+/* Dragging: suppress text selection / accidental input focus mid-drag */
+.ctt-settings-modal.is-dragging { user-select: none; }
+.ctt-settings-modal.is-dragging .ctt-settings-body { pointer-events: none; }
+.ctt-settings-head > .ctt-settings-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ctt-settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Generic button look (shared by header + footer) */
+.ctt-settings-btn {
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  color: #374151;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.ctt-settings-btn:hover { background: #f1f5f9; }
+.ctt-settings-btn.primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+.ctt-settings-btn.primary:hover { background: #1d4ed8; }
+.ctt-settings-btn.icon {
+  padding: 6px 8px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Tabs */
+.ctt-settings-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 12px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f8fafc;
+  overflow-x: auto;
+}
+.ctt-settings-tab {
+  border: none;
+  background: transparent;
+  color: #475569;
+  padding: 10px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.ctt-settings-tab:hover { color: #0f172a; }
+.ctt-settings-tab.active {
+  color: #2563eb;
+  border-bottom-color: #2563eb;
+  font-weight: 600;
+}
+.ctt-settings-tab:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+}
+
+/* Body */
+.ctt-settings-body {
+  padding: 14px 18px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.ctt-settings-group-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  margin: 4px 0 10px;
+}
+
+.ctt-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px dashed #f1f5f9;
+}
+.ctt-settings-row:last-child { border-bottom: none; }
+.ctt-settings-row > label {
+  font-size: 13px;
+  color: #334155;
+  flex: 1;
+  min-width: 0;
+}
+.ctt-settings-row .ctt-settings-hint {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.ctt-settings-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.ctt-settings-control select,
+.ctt-settings-control input[type="text"],
+.ctt-settings-control input[type="number"] {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 13px;
+  background: #fff;
+  color: #1f2937;
+}
+.ctt-settings-control input[type="number"] { width: 84px; }
+.ctt-settings-control select { min-width: 120px; }
+.ctt-settings-control input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  accent-color: #2563eb;
+}
+
+/* Footer */
+.ctt-settings-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid #e5e7eb;
+  background: #f8fafc;
+}
+.ctt-settings-foot .ctt-settings-btn {
+  min-width: 88px;
+}

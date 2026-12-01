@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#0f172a"/>
+  <!-- Atom / molecule mark -->
+  <g fill="none" stroke="#38bdf8" stroke-width="22" stroke-linecap="round">
+    <ellipse cx="256" cy="256" rx="168" ry="70" transform="rotate(30 256 256)"/>
+    <ellipse cx="256" cy="256" rx="168" ry="70" transform="rotate(90 256 256)"/>
+    <ellipse cx="256" cy="256" rx="168" ry="70" transform="rotate(150 256 256)"/>
+  </g>
+  <circle cx="256" cy="256" r="34" fill="#34d399"/>
+  <circle cx="404" cy="138" r="20" fill="#f472b6"/>
+  <circle cx="108" cy="380" r="20" fill="#fbbf24"/>
+  <!-- Bonds -->
+  <g stroke="#cbd5e1" stroke-width="12" stroke-linecap="round">
+    <line x1="256" y1="256" x2="404" y2="138"/>
+    <line x1="256" y1="256" x2="108" y2="380"/>
+  </g>
+</svg>
