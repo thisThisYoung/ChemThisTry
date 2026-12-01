@@ -1,6 +1,6 @@
 # ChemThisTry
 
-跨平台一体化科研绘图工作站，集数据作图、化学结构绘制、3D 分子/晶体可视化与图版排版于一体，并提供可选 Python 侧车用于曲线拟合与 3D 构象优化。A cross-platform scientific graphics workstation unifying data plotting, chemical-structure drawing, 3D molecular / crystal visualization, and figure compositing — with an optional Python sidecar for curve fitting and 3D conformer optimization.
+跨平台一体化科研绘图工作站，集数据作图、化学结构绘制、3D 分子/晶体可视化、文档写作、流程图绘制与图版排版于一体，并提供可选 Python 侧车用于曲线拟合与 3D 构象优化。A cross-platform scientific graphics workstation unifying data plotting, chemical-structure drawing, 3D molecular / crystal visualization, document writing, diagram editing, and figure compositing — with an optional Python sidecar for curve fitting and 3D conformer optimization.
 
 [![Latest release](https://img.shields.io/github/v/release/thisThisYoung/ChemThisTry?label=release)](https://github.com/thisThisYoung/ChemThisTry/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -12,7 +12,7 @@
 
 ## 功能速览 Features
 
-ChemThisTry 由五个相互联动的模块组成，共享一个无限画布工作区；各模块之间实时联动——修改结构，画布上关联的图形会自动更新。ChemThisTry bundles five linked modules on an infinite-canvas workspace, with live updates between them — edit a structure and the linked figure updates automatically.
+ChemThisTry 由七个相互联动的模块组成，共享一个无限画布工作区；各模块之间实时联动——修改结构，画布上关联的图形会自动更新。ChemThisTry bundles seven linked modules on an infinite-canvas workspace, with live updates between them — edit a structure and the linked figure updates automatically.
 
 ### 📊 DataViewer — 电子表格与数据编辑 Spreadsheet & data editor
 电子表格式数据编辑器，支持自定义分隔符、公式列、描述统计与绘图控制台，是 GraphViewer 的数据来源。A spreadsheet-style data editor with custom delimiters, formula columns, descriptive statistics, and a plotting console — the data source for GraphViewer.
@@ -39,10 +39,18 @@ ChemThisTry 由五个相互联动的模块组成，共享一个无限画布工�
 - 导入 Import: 图片 images (`image/*`)
 - 导出 Export: `.svg` · `.pdf` · `.eps` · `.png` · `.tiff`
 
+### 📝 Articler — 文档写作 Document writing
+所见即所得的科研文档编辑器，支持源码（Markdown）双模式编辑：粗体 / 斜体 / 删除线 / 高亮 / 上下标等行内标记、LaTeX 数学公式、图片与图注、页面间 `[[链接]]`；支持分页打印排版。A WYSIWYG scientific document editor with a Markdown source mode — inline marks (bold / italic / strikethrough / highlight / super- & subscript), LaTeX math, images with captions, `[[wiki-links]]` between pages, and paginated print layout.
+- 导出 Export: `.docx` · `.pdf`
+
+### 🔀 Flow — 流程图 Diagram editing
+基于 React Flow 的节点 / 连线示意图编辑器：内置形状、连线与文本，支持正交连线与对齐参考。A node-and-connector diagram editor built on React Flow — built-in shapes, connectors, and text, with orthogonal routing and alignment guides.
+- 导出 Export: `.svg`
+
 ### 🌐 其他 More
 - 工程文件 Project file: `.ctt`（基于 SQLite 的工程包 / SQLite-based project bundle）
 - 多语言界面 Multilingual UI: 简体中文 · 繁體中文 · English · 日本語 · Français · Español · Dansk
-- 新建工程模板 Project templates: 空白 / 动力学示例 / 结构编辑器（Sketcher）/ 分子视图（Moleculer）/ 画布（Canvas）五种起始模板，一键以对应模块为首页新建工程。Five starter templates — Blank / Kinetics example / Sketcher / Moleculer / Canvas — spin up a project pre-opened to the matching module as its home page.
+- 新建工程模板 Project templates: 空白 / 动力学示例 / 结构编辑器（Sketcher）/ 分子视图（Moleculer）/ 画布（Canvas）/ 流程图（Flow）/ 文章（Articler）七种起始模板，一键以对应模块为首页新建工程。Seven starter templates — Blank / Kinetics example / Sketcher / Moleculer / Canvas / Flow / Articler — spin up a project pre-opened to the matching module as its home page.
 - 首选项 Preferences: 左侧分组导航 + 内容区的主从式设置面板，涵盖外观 / 主题、图表默认、导出默认、快捷键一览、AI 助手、插件；支持顶部搜索定位与分区 / 全局「恢复默认」。A master-detail settings panel (grouped left-side navigation + content area) covering appearance / theme, graph defaults, export defaults, a keyboard-shortcut reference, the AI assistant, and plugins — with a search box and per-section / global "Reset to defaults".
 - 帮助中心 Help center: 内置的分节文档（快速上手、各模块指南、疑难排查）与「关于」页（版本号、官网 / 源码链接、许可证、技术栈）。Built-in sectioned documentation (getting started, per-module guides, troubleshooting) plus an About page (version, website / source links, license, tech stack).
 

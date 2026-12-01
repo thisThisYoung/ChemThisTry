@@ -773,7 +773,7 @@ If the Sketcher shows "Loading Ketcher editor…" indefinitely:
     icon: 'info',
     content: `## About ChemThisTry
 
-ChemThisTry is a cross-platform scientific graphing and molecular-modelling application. It unifies data analysis, 2D/3D graphing, chemical-structure drawing, molecular 3D visualization, and publication-quality illustration in a single workspace.
+ChemThisTry is a cross-platform scientific graphing and molecular-modelling application. It unifies data analysis, 2D/3D graphing, chemical-structure drawing, molecular 3D visualization, document writing, diagram editing, and publication-quality illustration in a single workspace.
 
 ### Version
 
@@ -796,6 +796,8 @@ Released under the **Apache License 2.0**.
 - [RDKit](https://www.rdkit.org) — cheminformatics
 - [3Dmol.js](https://3dmol.csb.pitt.edu) — molecular 3D visualization
 - [Ketcher](https://github.com/epam/ketcher) — 2D structure editor
+- [Tiptap](https://tiptap.dev) — rich-text document editing
+- [React Flow](https://reactflow.dev) — diagram editing
 - [Fabric.js](https://fabricjs.com) — vector illustration
 - [CairoSVG](https://cairosvg.org) + Python (scipy / ASE) — vector export & computation
 
