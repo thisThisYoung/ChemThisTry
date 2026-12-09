@@ -14,6 +14,7 @@ import type { PlotConfig, FitOverlay, SeriesStyle, AxisBreak, PlotTheme, BarOpti
 import { SERIES_CHART_TYPES } from '../../types'
 import { Select as GvSelect, type SelectOption } from '../common/Select'
 import { fitCurveIpc } from '../../lib/chemFit'
+import { embedGraphPdfBase64, embedGraphPngDataUrl, embedGraphSvg } from '../../lib/dfigEmbed'
 import { buildFitPayload, heuristicGuesses, EMPTY_CTL, type ParamCtl } from '../../lib/fitPayload'
 import { buildLayerOrder } from '../../lib/layerOrder'
 import ViewerFrame, { ToolButton, ViewerStatusBar, ExtraInfoButton } from '../workspace/ViewerFrame'
@@ -1520,12 +1521,15 @@ export default function GraphViewer({ docId }: { docId: string }) {
         notify('The 3D plot is rendered with WebGL and has no SVG vector form; choose PNG or PDF'); return
       }
       const pr = Math.max(2, Math.round(dpi / 100))
-      const png = chart.getDataURL({ type: 'png', pixelRatio: pr, backgroundColor: bg })
+      const png = await embedGraphPngDataUrl(
+        chart.getDataURL({ type: 'png', pixelRatio: pr, backgroundColor: bg }),
+        pc,
+      )
       if (fmt === 'png') {
         const a = document.createElement('a')
         a.href = png; a.download = `${base}.png`; a.click()
       } else {
-        exportRasterToPdf(png, `${base}.pdf`)
+        void exportRasterToPdf(png, `${base}.pdf`, (b64) => embedGraphPdfBase64(b64, pc))
       }
       return
     }
@@ -1535,10 +1539,11 @@ export default function GraphViewer({ docId }: { docId: string }) {
     // loses axis-label / title text on some platforms, so raster export keeps
     // it clean. SVG / EPS stay vector (exportVector).
     if (fmt === 'png' || fmt === 'pdf') {
-      const png = await renderGraphToPngDataURL(pc, dpi, bg, cw, ch, shapes)
-      if (!png) { notify('Chart is empty'); return }
+      const pngRaw = await renderGraphToPngDataURL(pc, dpi, bg, cw, ch, shapes)
+      if (!pngRaw) { notify('Chart is empty'); return }
+      const png = await embedGraphPngDataUrl(pngRaw, pc)
       if (fmt === 'png') void saveBase64(png.split(',')[1], 'png', base)
-      else void exportRasterToPdf(png, base)
+      else void exportRasterToPdf(png, base, (b64) => embedGraphPdfBase64(b64, pc))
       return
     }
     const svgStr = await renderGraphToSVGString({ ...pc, caption: '' }, cw, ch, shapes)
@@ -1546,7 +1551,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
     const patchedSvg = transparentExport
       ? svgStr.replace(/<rect[^>]*fill="#FFFFFF"[^>]*\/>/i, '').replace(/<rect[^>]*fill="white"[^>]*\/>/i, '')
       : svgStr
-    exportVector(patchedSvg, base, fmt, { dpi })
+    exportVector(await embedGraphSvg(patchedSvg, pc), base, fmt, { dpi })
    } catch (e) {
      console.error('Graph export failed', e)
      notify('Export failed')

@@ -37,10 +37,18 @@ responses to stdout. Each request carries an "id" (echoed back) and a "cmd":
     FitResult = {model, name, equation, params:{name:val}, errors:{name:err},
                  r2, n, x:[dense], y:[fitted]}
 
+  embedDfig (embed exact figure data via pydfig / dFIG 2.0):
+    request : {"id": "<str>", "cmd": "embedDfig", "carrier": "svg|png|pdf",
+               "figure_type": "line", "caption": "", "axes": {}, "curves": [],
+               "points": [], "provenance": {},
+               "svg": "<svg>" (carrier=svg) | "data": "<base64>" (png/pdf)}
+    response: {"id": "<str>", "ok": true, "svg": "<svg>"}
+           or {"id": "<str>", "ok": true, "data": "<base64>"}
+
   ping (capability probe):
     request : {"id": "<str>", "cmd": "ping"}
     response: {"id": "<str>", "ok": true, "rdkit": bool, "cairosvg": bool,
-               "scipy": bool, "python": "<version>"}
+               "scipy": bool, "ase": bool, "pydfig": bool, "python": "<version>"}
 
   Any failure: {"id": "<str>", "ok": false, "error": "<message>"}
 
@@ -580,8 +588,45 @@ def export_struct(payload: dict) -> str:
     return text
 
 
+def embed_dfig(req: dict) -> dict:
+    """Embed a dFIG 2.0 payload into an SVG, PNG, or PDF. Returns svg or data."""
+    try:
+        from pydfig import build_payload, embed_in_svg, embed_pdf, inject_png_ddat
+    except ImportError:
+        raise RuntimeError(
+            "pydfig not found in the Python environment. Run scripts/setup_sidecar.sh "
+            "or `pip install` the repo's python/pydfig package."
+        )
+    payload = build_payload(
+        req.get("figure_type") or "line",
+        points=req.get("points") or [],
+        curves=req.get("curves") or [],
+        axes=req.get("axes") or {},
+        caption=req.get("caption") or "",
+        provenance=req.get("provenance") or {},
+    )
+    carrier = req.get("carrier") or "svg"
+    if carrier == "svg":
+        return {"svg": embed_in_svg(req.get("svg") or "", payload)}
+    raw = base64.b64decode(req.get("data") or "")
+    if carrier == "png":
+        out = inject_png_ddat(raw, payload)
+    elif carrier == "pdf":
+        out = embed_pdf(raw, payload)
+    else:
+        raise ValueError(f"Unknown dFIG carrier: {carrier!r}")
+    return {"data": base64.b64encode(out).decode("ascii")}
+
+
 def ping() -> dict:
-    caps = {"python": sys.version.split()[0], "rdkit": False, "cairosvg": False, "scipy": False, "ase": False}
+    caps = {
+        "python": sys.version.split()[0],
+        "rdkit": False,
+        "cairosvg": False,
+        "scipy": False,
+        "ase": False,
+        "pydfig": False,
+    }
     try:
         import rdkit  # noqa: F401
 
@@ -604,6 +649,12 @@ def ping() -> dict:
         import ase  # noqa: F401
 
         caps["ase"] = True
+    except Exception:
+        pass
+    try:
+        import pydfig  # noqa: F401
+
+        caps["pydfig"] = True
     except Exception:
         pass
     return caps
@@ -632,6 +683,9 @@ def handle(req: dict) -> dict:
     if cmd == "exportStruct":
         text = export_struct(req)
         return {"id": rid, "ok": True, "text": text, "error": None}
+    if cmd == "embedDfig":
+        embedded = embed_dfig(req)
+        return {"id": rid, "ok": True, "error": None, **embedded}
     if cmd == "ping":
         caps = ping()
         return {"id": rid, "ok": True, "error": None, **caps}

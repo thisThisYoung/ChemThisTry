@@ -1,11 +1,9 @@
 # ChemThisTry 智能体操作指南（Agent Operation Guide）
 
-> **文档适用版本：v0.1.5（2026-09）。** 文中能力随版本演进，旧版本可能缺少部分工具或字段。
+> **文档适用版本：v0.1.7（2026-12）。** 文中能力随版本演进，旧版本可能缺少部分工具或字段。
 > 面向 AI 智能体 / 自动化脚本的能力接口手册。
 > 本文档说明如何让一个语言模型（或外部程序）像用户一样操作 ChemThisTry：
 > 新建数据表、填充数据、绘图、曲线拟合、执行命令、读写 `.ctt` 工程文件。
->
-> **文档适用版本：v0.1.5（2026-09）。** 文中能力随版本演进，旧版本可能缺少部分工具或字段。
 
 ChemThisTry 提供**三条**互补的智能体接入通道，覆盖「应用运行时内」和「离线文件」两种场景：
 
@@ -35,7 +33,10 @@ ChemThisTry 提供**三条**互补的智能体接入通道，覆盖「应用运�
 | 打开文档 | `open_document` | — | `useWorkspaceStore.openDoc` |
 | 新建 2D 结构 (Sketch) | — | `add_sketch` | `setStructure`（molfile V2000） |
 | 新建 3D 结构 (Molecule) | — | `add_molecule` | `setMolecule`（3Dmol；cif/xyz/mol/pdb/sdf/mlcl） |
-| 新建流程图 (FlowViewer) | — | `add_flow` | React Flow 模型（`doc.flow` JSON） |
+| 新建流程图 (FlowViewer) | `add_flow` | `add_flow` | React Flow 模型（`doc.flow` JSON） |
+| 读取流程图 | `read_flow` | — | `doc.flow` |
+| 新建文章 (Articler) | `add_article` | — | `setArticleText` / `setArticleLayout` |
+| 读取文章 | `read_article` | — | `doc.mdText` + `articleLayout` |
 | 新建画布 (Canvas) | `add_canvas` | `add_canvas` | Fabric JSON（`doc.content` 字符串） |
 | 导出文档（CSV/SVG/PNG/PDF） | `export_document` | `export_sheet_csv` | sheet→`exportCSV`；graph/canvas/sketch→`renderGraphToSVGString` / `molToSvg` / fabric SVG；桌面走 `export:saveFile` IPC，web 走 Blob 下载 |
 | 列出/执行命令 | `list_commands` / `run_command` | — | `commandRegistry` / `runCommand` |
@@ -78,12 +79,12 @@ ChemThisTry 提供**三条**互补的智能体接入通道，覆盖「应用运�
 - **把当前页面作为上下文（Preferences > AI，默认关闭）**：开关 `includePageContext` 开启后，`send()` 在每轮用户消息里自动调用 `collectPageContext()`（`src/lib/pageContext.ts`）——经活动 pane 上的 `data-active-pane-content` 标记定位当前文档，用 `captureViewerThumb`（html2canvas，复用文档切换器缩略图基础设施）截当前视图图，并附一段该文档的数据摘要（表：列名/单位/标签 + 前 30 行；图：标题/图型/轴标题/系列 + 底层数据集摘要；草图/分子/画布/流程图：结构文本或对象数）。截图作为 `image_url` 片段、数据摘要作为文本，合并进该轮 user 消息（与用户手动 ＋ 选的文件图片叠加）。无活动文档时 `collectPageContext` 返回 null、不附加，零额外开销。
 - 用户可在 Agent 中**附加图片**（截图、谱图、结构式等）；图片在浏览器端降采样（最长边 ≤1568px、JPEG 0.8）后以 `image_url` 多模态片段随消息发出，**流式**与 **Agent** 两条路径都支持。用户附带图片的 `user` 消息在 `ChatMessage.images` 上携带 data URL，构造请求时由 `toApiContent()` 转成 OpenAI 多模态 `content` 数组。
 
-### 2.3 工具清单（23 个）
+### 2.3 工具清单（27 个）
 
 以下为暴露给模型的 `TOOL_SCHEMAS`。参数中标注 `*` 为必填。
 
 #### `list_documents`
-列出当前工程内所有文档（sheet/graph/sketch/molecule/canvas/flowviewer），返回每项的 `id / type / name`。**引用文档前先调它探明现状。** 其中 `flowviewer` 为流程图（FlowViewer）文档类型；旧版 `.ctt` 中以 `flow` 存储，载入时自动迁移为 `flowviewer`（见 §5.4）。
+列出当前工程内所有文档（sheet/graph/sketch/molecule/canvas/article/flowviewer），返回每项的 `id / type / name`。**引用文档前先调它探明现状。** `article` 与 `flowviewer` 与内置类型同属 `DocType`（`src/types` 与 `src/plugins/types.ts` 共用这一份）。`flowviewer` 为流程图；旧版 `.ctt` 中以 `flow` 存储，载入时自动迁移为 `flowviewer`（见 §5.4）。
 
 #### `get_sheet_data`
 读取数据表的列与单元格。
@@ -193,8 +194,31 @@ ChemThisTry 提供**三条**互补的智能体接入通道，覆盖「应用运�
 - `molecule*`
 返回：`moleculeId / moleculeName / text / format / view / bonds`。
 
+#### `add_article`
+新建一篇科研文档（Articler）并打开为活动标签页。
+- `markdown`：可选 Markdown 源文，写入 `doc.mdText`
+- `name`：文档名（省略则自动编号）
+- `layout`：可选页面几何 `{ pageSize: "A4"|"Letter", margins, pageBreakOnHr? }`
+返回：`articleId / articleName`。
+
+#### `read_article`
+按 id 或名称读取某篇文章，返回 Markdown 源文与页面布局。
+- `article*`
+返回：`articleId / articleName / markdown / layout`。
+
+#### `add_flow`
+新建一张流程图（类型 `flowviewer`）并打开为活动标签页。
+- `flow`：可选 React Flow 模型 `{ nodes, edges }`（对象或 JSON 字符串）；省略则建空图
+- `name`：流程图名（省略则自动编号）
+返回：`flowId / flowName`。
+
+#### `read_flow`
+按 id 或名称读取某流程图，返回 React Flow JSON 及节点 / 边数量。
+- `flow*`
+返回：`flowId / flowName / flow / nodeCount / edgeCount`。
+
 #### `rename_document`
-重命名任意类型文档（sheet / graph / sketch / molecule / canvas）。
+重命名任意类型文档（sheet / graph / sketch / molecule / canvas / article / flowviewer）。
 - `document*`：文档 id 或名称
 - `newName*`：新显示名（非法字符会被剔除；sheet 会同步重命名其 1:1 数据集，使绑定图的标题保持一致）
 返回：`documentId / type / oldName / newName`。
@@ -218,7 +242,7 @@ ChemThisTry 提供**三条**互补的智能体接入通道，覆盖「应用运�
 - `format`：输出格式，默认随文档类型而定 —— sheet→`csv`、graph/canvas/sketch→`png`、flow→`svg`。取值 `csv | svg | png | pdf`
 分派规则（按 `resolveAnyDoc` 解析出的 `doc.type`）：
 - **sheet**：强制 `csv`，调 `useDatasetStore.exportCSV` 生成 CSV（带引号转义），返回 CSV 文本 + `rowCount / columnCount` + 保存路径。
-- **graph**：用 `materializePlotConfig(doc)` 基线化配置并补 `datasetId`，再 `renderGraphToSVGString(cfg, cfg.plotWidth, cfg.plotHeight)` 渲染 2D 图 SVG。⚠️ headless 渲染**不含**实时 ShapeOverlay 标注层。
+- **graph**：用 `materializePlotConfig(doc)` 基线化配置并补 `datasetId`，再 `renderGraphToSVGString(cfg, cfg.plotWidth, cfg.plotHeight)` 渲染 2D 图 SVG。桌面侧车装有 `pydfig` 时，SVG / PNG / PDF 会再嵌入 dFIG 载荷（精确曲线数据）；侧车不可用时原样导出。⚠️ headless 渲染**不含**实时 ShapeOverlay 标注层。
 - **sketch**：`molToSvg(doc.structure, 600)` 经 `chem:molToSvg` IPC 出 SVG（需桌面侧车；web/移动缺失时回退提示）。
 - **canvas**：`renderCanvasToSvg(doc.content)` 用 fabric v6 `StaticCanvas#loadFromJSON` + `toSVG()` headless 渲染 SVG。
 - **molecule / 其它**：3D 分子无法 headless 光栅化，显式报错并引导用户在 Molecule 查看器内用应用内导出。
@@ -385,7 +409,7 @@ bubble, bar-cat
 
 SQLite（better-sqlite3 / node:sqlite），表：
 - `meta(key, value)` —— 工程名、主题、版本等；
-- `docs(id, ord, json)` —— 每个文档一行；其中 `type` 字段取值为 5 个内置类型 `sheet`/`graph`/`sketch`/`molecule`/`canvas`，外加插件注册的 `flowviewer`（流程图 FlowViewer）。载入时对历史值 `diagram`/`drawer`/`flow` 自动迁移为 `flowviewer`（`src/store/persistence.ts`）。各类型的核心字段：`sketch.structure`（MOLfile 串）、`molecule={text,format,view?,bonds?}`、`flow`（React Flow 模型 JSON 串）、`canvas.content`（Fabric JSON 串，空画布可省略）。
+- `docs(id, ord, json)` —— 每个文档一行；`type` 取自统一的 `DocType`：`sheet` / `graph` / `sketch` / `molecule` / `canvas` / `article` / `flowviewer`。载入时对历史值 `diagram`/`drawer`/`flow` 自动迁移为 `flowviewer`（`src/store/persistence.ts`）。各类型的核心字段：`sketch.structure`（MOLfile 串）、`molecule={text,format,view?,bonds?}`、`flow`（React Flow 模型 JSON 串）、`canvas.content`（Fabric JSON 串，空画布可省略）、`article` 的 `mdText`（Markdown 源文）与 `articleLayout`（页面几何）。
 - `datasets(id, ord, json)` —— 每个数据集一行（`sheet` 的 `doc.id === dataset.id`，1:1）；
 - `panes(ord, json)` —— 工作区分屏；载入时至少需要 1 个 pane。
 

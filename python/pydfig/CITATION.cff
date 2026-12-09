@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use dFIG / pydfig, please cite it as below."
+type: software
+title: "pydfig — dFIG: Self-Describing Scientific Figures (Figure-as-Data), schema 2.0 reference implementation"
+abstract: >-
+  pydfig is the reference Python implementation of the dFIG 2.0 self-describing
+  figure format. dFIG embeds the exact underlying data of a scientific figure
+  (data points, curves, axes, caption, provenance, SMILES, and PDB/CIF/VASP
+  structure files) inside the figure file itself — via the standard SVG
+  <metadata> element, per-element data-* attributes, or a PNG dDat private
+  chunk — making figures losslessly machine-readable for parsers and LLM agents
+  without OCR.
+authors:
+  - family-names: "Li"
+    given-names: "Fenglong"
+    affiliation: "National Center for Nanoscience and Technology, China"
+  - family-names: "Li"
+    given-names: "Siyang"
+version: "0.2.0"
+date-released: "2026-09-09"
+license: MIT
+repository-code: "https://pydfig.ai4c/schema"
+url: "https://pypi.org/project/pydfig/"
+keywords:
+  - self-describing figure
+  - Figure-as-Data
+  - machine-readable scientific figures
+  - AI4Science
+  - FAIR data
+  - scientific plotting

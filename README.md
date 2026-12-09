@@ -20,7 +20,7 @@ ChemThisTry 由七个相互联动的模块组成，共享一个无限画布工�
 - 导出 Export: `.csv`
 
 ### 📈 GraphViewer — 数据作图 Data plotting
-基于 ECharts 的出版级数据图（散点 / 折线 / 柱状等），数据来自 DataViewer 数据集，支持透明背景与出版分辨率导出；曲线拟合由 Python 侧车提供。Publication-quality plots (scatter, line, bar, and more) via ECharts, driven by DataViewer datasets, with transparent backgrounds and print-resolution output; curve fitting is available through the Python sidecar.
+基于 ECharts 的出版级数据图（散点 / 折线 / 柱状等），数据来自 DataViewer 数据集，支持透明背景与出版分辨率导出；曲线拟合由 Python 侧车提供。导出的 SVG / PNG / PDF 在侧车装有 `pydfig` 时会嵌入 dFIG 数据（精确数据点，可用 `pydfig` 无损解码）。Publication-quality plots (scatter, line, bar, and more) via ECharts, driven by DataViewer datasets, with transparent backgrounds and print-resolution output; curve fitting is available through the Python sidecar. SVG / PNG / PDF exports embed a dFIG payload when the sidecar has `pydfig`, so the exact series can be decoded losslessly.
 - 导出 Export: `.png` · `.svg` · `.pdf` · `.eps`
 
 ### ⚗️ Sketcher — 化学结构 2D chemical structures
@@ -103,11 +103,11 @@ macOS / Windows / Linux 的预编译安装包发布在 Releases 页面。Pre-bui
 
 ## Python 侧车 Python sidecar
 
-部分功能——3D 构象优化（Sketcher → Moleculer）、基于 ASE 的结构导出（PDB/CIF/XYZ/VASP）、EPS / 矢量 PDF 导出与非线性曲线拟合——需要带 RDKit / ASE / SciPy / cairosvg 的 Python 侧车；可用时状态栏显示 `Python: connected`，其余功能无需侧车即可使用。Some features — 3D conformer optimization (Sketcher → Moleculer), ASE-based structure export (PDB/CIF/XYZ/VASP), EPS / vector-PDF export, and nonlinear curve fitting — use a Python sidecar with RDKit / ASE / SciPy / cairosvg; the status bar shows `Python: connected` when available, and everything else works without it.
+部分功能——3D 构象优化（Sketcher → Moleculer）、基于 ASE 的结构导出（PDB/CIF/XYZ/VASP）、EPS / 矢量 PDF 导出、非线性曲线拟合，以及作图导出里的 dFIG 数据嵌入——需要带 RDKit / ASE / SciPy / cairosvg / pydfig 的 Python 侧车；可用时状态栏显示 `Python: connected`，其余功能无需侧车即可使用。未安装 `pydfig` 时图仍正常导出，只是文件里没有可解码的 dFIG 数据。Some features — 3D conformer optimization (Sketcher → Moleculer), ASE-based structure export (PDB/CIF/XYZ/VASP), EPS / vector-PDF export, nonlinear curve fitting, and dFIG data embedded in graph exports — use a Python sidecar with RDKit / ASE / SciPy / cairosvg / pydfig; the status bar shows `Python: connected` when available, and everything else works without it. Without `pydfig`, graphs still export; the file just has no decodable dFIG payload.
 
 ### 方式一（推荐）：一键脚本 Option 1 (recommended): setup script
 
-macOS / Linux 下运行仓库自带脚本，自动在 `~/.chemthistry/python/envs/rdkit_sidecar` 创建虚拟环境并装好全部依赖（可重复执行）：On macOS / Linux, run the bundled script — it creates a venv at `~/.chemthistry/python/envs/rdkit_sidecar` and installs all dependencies (idempotent):
+macOS / Linux 下运行仓库自带脚本，自动在 `~/.chemthistry/python/envs/rdkit_sidecar` 创建虚拟环境并装好全部依赖，包括仓库内的 `python/pydfig`（可重复执行）：On macOS / Linux, run the bundled script — it creates a venv at `~/.chemthistry/python/envs/rdkit_sidecar` and installs all dependencies, including the in-repo `python/pydfig` package (idempotent):
 
 ```bash
 bash scripts/setup_sidecar.sh          # 可用 CHEMTHIS_VENV / PYTHON_BIN 覆盖路径 (overridable via CHEMTHIS_VENV / PYTHON_BIN)
@@ -119,9 +119,10 @@ bash scripts/setup_sidecar.sh          # 可用 CHEMTHIS_VENV / PYTHON_BIN 覆�
 
 ```bash
 pip install rdkit-pypi ase scipy cairosvg
+pip install ./python/pydfig
 ```
 
-在 Debian/Ubuntu 上也可用 `sudo apt install python3-rdkit python3-scipy`（另加 `pip install cairosvg`）。On Debian/Ubuntu you can instead use `sudo apt install python3-rdkit python3-scipy` (plus `pip install cairosvg`).
+在 Debian/Ubuntu 上也可用 `sudo apt install python3-rdkit python3-scipy`（另加 `pip install cairosvg` 与 `pip install ./python/pydfig`）。On Debian/Ubuntu you can instead use `sudo apt install python3-rdkit python3-scipy` (plus `pip install cairosvg` and `pip install ./python/pydfig`).
 
 ### Windows
 
@@ -129,6 +130,7 @@ pip install rdkit-pypi ase scipy cairosvg
 
 ```powershell
 pip install rdkit-pypi ase scipy cairosvg
+pip install .\python\pydfig
 ```
 
 > 自定义解释器：把环境变量 `CHEMTHIS_PYTHON` 设为 Python 可执行文件的完整路径后重启应用，它的优先级高于上述所有自动检测。Custom interpreter: set the `CHEMTHIS_PYTHON` environment variable to the full path of a Python executable and relaunch — it takes priority over all of the above.
@@ -146,13 +148,14 @@ npm install
 npm run dev          # 开发模式（首次运行自动下载 Pyodide 资源 / fetches Pyodide assets on first run）
 npm run build        # 构建产物 Build
 npm run typecheck    # 类型检查 Type check
+npm test             # 跑 scripts/test_*.mjs 与 scripts/verify_*.mjs
 ```
 
 ### 依赖补丁 Dependency patches
 
-`patches/` 目录存放 4 个 pnpm patch 格式的依赖补丁（`ketcher-core@3.15.0` / `ketcher-react@3.15.0` / `tiptap-markdown@0.8.10` / `codemirror-live-markdown`），用于修正上游依赖的渲染问题。**npm / pnpm 安装时不会自动应用这些补丁**——若要复现与官方发布一致的 Sketcher 行为，安装后手动应用：
+`patches/` 目录存放 4 个依赖补丁（`ketcher-core@3.15.0` / `ketcher-react@3.15.0` / `tiptap-markdown@0.8.10` / `codemirror-live-markdown`），用于修正上游依赖的渲染问题。`npm install` 会通过 `postinstall` 运行 `scripts/apply-patches.mjs` 自动打上（已打过的会跳过）。需要时也可手动重放：
 
-The `patches/` directory contains 4 pnpm-format patches for upstream dependencies (`ketcher-core@3.15.0`, `ketcher-react@3.15.0`, `tiptap-markdown@0.8.10`, `codemirror-live-markdown`) fixing upstream rendering issues. **They are NOT applied automatically by npm/pnpm install** — to reproduce the official build's Sketcher behavior, apply them manually after installing:
+The `patches/` directory contains 4 patches for upstream dependencies (`ketcher-core@3.15.0`, `ketcher-react@3.15.0`, `tiptap-markdown@0.8.10`, `codemirror-live-markdown`) fixing upstream rendering issues. `npm install` applies them via `postinstall` (`scripts/apply-patches.mjs`); patches that are already present are skipped. To reapply by hand:
 
 ```bash
 git -C node_modules/ketcher-core             apply -p1 < patches/'ketcher-core@3.15.0.patch'

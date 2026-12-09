@@ -1,0 +1,790 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dfig.ai4c/schema/dfig-2.0.schema.json",
+  "title": "dFIG 2.0 — data-embedded figure payload",
+  "description": "Self-describing figure payload. The JSON payload travels inside the figure file (SVG <metadata>, PNG private ancillary chunk, or .dfigz container) and carries the exact observations plus the experimental context a rasterised plot discards. Registry in this build: 64 figure types, 29 structure formats, 11 context fields.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "figure_type"
+  ],
+  "properties": {
+    "format": {
+      "const": "dFIG",
+      "description": "Format identifier, always the string 'dFIG'."
+    },
+    "version": {
+      "type": "string",
+      "enum": [
+        "1.0",
+        "2.0"
+      ],
+      "description": "Payload schema version. '2.0' adds caption / smiles / structure / eval_points."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 UTC timestamp of figure generation."
+    },
+    "figure_type": {
+      "type": "string",
+      "description": "Free-form identifier of the plot kind. This build of pydfig registers 64 types in 10 categories (see dfig.registry.FIGURE_TYPES); unregistered values are legal by design so that domain-specific plots are not blocked."
+    },
+    "caption": {
+      "type": "string",
+      "description": "Human-readable figure caption (one or two sentences describing what the figure shows)."
+    },
+    "smiles": {
+      "type": "string",
+      "description": "SMILES string of the depicted molecule, for molecular figures. LLM/parsers can read it directly without OCR."
+    },
+    "structure": {
+      "type": "object",
+      "description": "Hidden structure source file (PDB/CIF/VASP POSCAR/XYZ). Renderers ignore it; parsers can reconstruct the exact 3D/molecular structure.",
+      "required": [
+        "format",
+        "content"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "Structure file format. Registered: 29 formats (26 with built-in composition recovery). Verbatim-only formats are accepted and round-tripped but need an external parser."
+        },
+        "content": {
+          "type": "string",
+          "description": "Full text of the structure file."
+        },
+        "name": {
+          "type": "string",
+          "description": "Optional structure name, e.g. 'NiO(100) slab'."
+        }
+      },
+      "additionalProperties": true
+    },
+    "axes": {
+      "type": "object",
+      "description": "Axis metadata keyed by 'x'/'y', each with label/unit/range.",
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/axis"
+        },
+        "y": {
+          "$ref": "#/$defs/axis"
+        }
+      },
+      "additionalProperties": true
+    },
+    "points": {
+      "type": "array",
+      "description": "Exact data points. For scatter/line figures: numeric x,y plus optional categorical fields (material, label, strain, hkl, phase...). For molecule/slab figures: element + x,y,z coordinates.",
+      "items": {
+        "$ref": "#/$defs/point"
+      }
+    },
+    "curves": {
+      "type": "array",
+      "description": "Continuous curves as parallel x/y arrays (e.g. spectra, band structures).",
+      "items": {
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "y": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "label": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "eval_points": {
+      "type": "array",
+      "description": "Ground-truth points used by the OCR-vs-dFIG ablation benchmark (data-coordinate space).",
+      "items": {
+        "$ref": "#/$defs/point"
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "description": "Free-form provenance: domain, technique, method (DFT functional/code), project, note."
+    },
+    "extra": {
+      "type": "object",
+      "description": "Extension point for domain-specific fields."
+    },
+    "composition": {
+      "type": "object",
+      "description": "Element multiset {element: count}. Lets a consumer obtain the composition without re-parsing the structure block.",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "conditions": {
+      "type": "object",
+      "description": "Experimental conditions: temperature, pressure, potential, atmosphere, solvent, dose, irradiation, and so on.",
+      "additionalProperties": true
+    },
+    "processing": {
+      "description": "Data-processing chain applied before plotting: baseline correction, smoothing, normalisation, background subtraction, peak fitting. Either a single object or an ordered array of steps.",
+      "oneOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "uncertainty": {
+      "description": "Per-point or per-series uncertainty, mirroring the `_errors` convention of NeXus and JCAMP-DX.",
+      "oneOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "units": {
+      "type": "object",
+      "description": "Unit dictionary {quantity: unit} for axes and traces.",
+      "additionalProperties": true
+    },
+    "instrument": {
+      "type": "object",
+      "description": "Instrument model, detector, and acquisition settings.",
+      "additionalProperties": true
+    },
+    "sample": {
+      "type": "object",
+      "description": "Sample identity, batch, synthesis route, pretreatment.",
+      "additionalProperties": true
+    },
+    "references": {
+      "type": "array",
+      "description": "Related DOIs or citations the figure depends on.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "doi": {
+            "type": "string"
+          },
+          "citation": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    "annotations": {
+      "type": "array",
+      "description": "In-figure callouts with anchor coordinates.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "license": {
+      "type": "string",
+      "description": "Reuse license for the data payload."
+    },
+    "doi": {
+      "type": "string",
+      "description": "DOI of the deposited dataset behind this figure."
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "axis": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": true
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "element": {
+          "type": "string"
+        },
+        "material": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "x-dfig-registry": {
+    "figure_types": {
+      "adsorption_isotherm": {
+        "category": "catalysis",
+        "data": "points",
+        "description": "Adsorption isotherm (pressure versus uptake)"
+      },
+      "arrhenius": {
+        "category": "catalysis",
+        "data": "points",
+        "description": "Arrhenius plot, ln(rate) versus 1/T"
+      },
+      "band_structure": {
+        "category": "electronic_structure",
+        "data": "curves",
+        "description": "Band structure along a k-path"
+      },
+      "bar": {
+        "category": "general",
+        "data": "points",
+        "description": "Bar / column chart"
+      },
+      "bet": {
+        "category": "characterization",
+        "data": "points",
+        "description": "BET / Langmuir surface-area isotherm"
+      },
+      "box": {
+        "category": "stats",
+        "data": "stats",
+        "description": "Box-and-whisker summary"
+      },
+      "charge_density": {
+        "category": "electronic_structure",
+        "data": "matrix",
+        "description": "Charge-density or ELF isosurface slice"
+      },
+      "chromatogram": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "HPLC / GC chromatogram"
+      },
+      "chronocoulometry": {
+        "category": "electrochemistry",
+        "data": "curves",
+        "description": "Chronocoulometric charge integration"
+      },
+      "contact_angle": {
+        "category": "characterization",
+        "data": "points",
+        "description": "Contact-angle measurement series"
+      },
+      "contour": {
+        "category": "thermodynamics",
+        "data": "matrix",
+        "description": "Contour map of a scalar field (e.g. potential energy surface)"
+      },
+      "coordination": {
+        "category": "structure",
+        "data": "structure",
+        "description": "Coordination polyhedron / bond network"
+      },
+      "crystal": {
+        "category": "structure",
+        "data": "structure",
+        "description": "Unit-cell crystal structure (CIF)"
+      },
+      "cyclic_voltammetry": {
+        "category": "electrochemistry",
+        "data": "curves",
+        "description": "Cyclic voltammogram (potential versus current)"
+      },
+      "dilatometry": {
+        "category": "thermal",
+        "data": "curves",
+        "description": "Dilatometric dimensional change versus temperature"
+      },
+      "dos": {
+        "category": "electronic_structure",
+        "data": "curves",
+        "description": "Density of states (total or projected)"
+      },
+      "dsc": {
+        "category": "thermal",
+        "data": "curves",
+        "description": "Differential scanning calorimetry trace"
+      },
+      "eels": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "Electron energy-loss spectrum"
+      },
+      "eis_bode": {
+        "category": "electrochemistry",
+        "data": "curves",
+        "description": "Bode impedance plot (|Z| / phase versus frequency)"
+      },
+      "ellipsometry": {
+        "category": "spectroscopy",
+        "data": "curves",
+        "description": "Ellipsometric Ψ / Δ versus wavelength"
+      },
+      "epr": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "Electron paramagnetic resonance spectrum"
+      },
+      "errorbar": {
+        "category": "general",
+        "data": "points",
+        "description": "Observations with per-point uncertainty"
+      },
+      "esi_ms": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "ESI mass spectrum (m/z)"
+      },
+      "fatbands": {
+        "category": "electronic_structure",
+        "data": "curves",
+        "description": "Fat-band structure with orbital projection"
+      },
+      "free_energy": {
+        "category": "thermodynamics",
+        "data": "curves",
+        "description": "Free-energy profile along a reaction coordinate"
+      },
+      "ftir": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "FT-IR / mid-IR transmission spectrum"
+      },
+      "gc_ms": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "GC–MS chromatogram / mass spectrum"
+      },
+      "heatmap": {
+        "category": "general",
+        "data": "matrix",
+        "description": "2-D intensity map with labelled axes"
+      },
+      "histogram": {
+        "category": "general",
+        "data": "points",
+        "description": "Distribution histogram"
+      },
+      "iv_curve": {
+        "category": "electrochemistry",
+        "data": "curves",
+        "description": "Current–voltage characteristic"
+      },
+      "langmuir_fit": {
+        "category": "catalysis",
+        "data": "curves",
+        "description": "Langmuir / Freundlich fit with residual data"
+      },
+      "line": {
+        "category": "general",
+        "data": "curves",
+        "description": "One or more line series"
+      },
+      "molecular_orbitals": {
+        "category": "electronic_structure",
+        "data": "curves",
+        "description": "Molecular orbital energy levels"
+      },
+      "molecule": {
+        "category": "structure",
+        "data": "structure",
+        "description": "Molecular structure (SMILES + drawing)"
+      },
+      "multi_panel": {
+        "category": "general",
+        "data": "matrix",
+        "description": "Multi-panel composite figure"
+      },
+      "nanoindentation": {
+        "category": "characterization",
+        "data": "points",
+        "description": "Load–displacement nanoindentation curve"
+      },
+      "nmr": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "NMR spectrum (1H / 13C / 31P / 19F, ppm)"
+      },
+      "nyquist": {
+        "category": "electrochemistry",
+        "data": "curves",
+        "description": "Nyquist impedance plot (−Z'' versus Z')"
+      },
+      "particle_size": {
+        "category": "characterization",
+        "data": "points",
+        "description": "Particle-size distribution (DLS / laser diffraction)"
+      },
+      "pdos": {
+        "category": "electronic_structure",
+        "data": "curves",
+        "description": "Projected (orbital/atom-resolved) DOS"
+      },
+      "phase_diagram": {
+        "category": "structure",
+        "data": "matrix",
+        "description": "Binary or ternary phase diagram"
+      },
+      "phonon": {
+        "category": "electronic_structure",
+        "data": "curves",
+        "description": "Phonon dispersion / phonon DOS"
+      },
+      "polarization": {
+        "category": "electrochemistry",
+        "data": "curves",
+        "description": "Polarisation curve / fuel-cell polarisation"
+      },
+      "porosity": {
+        "category": "characterization",
+        "data": "points",
+        "description": "Pore-size distribution (BJH / DFT)"
+      },
+      "pourbaix": {
+        "category": "structure",
+        "data": "matrix",
+        "description": "Pourbaix diagram (potential–pH)"
+      },
+      "raman": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "Raman spectrum (Raman shift / cm⁻¹)"
+      },
+      "rdf": {
+        "category": "characterization",
+        "data": "curves",
+        "description": "Radial / pair distribution function g(r)"
+      },
+      "reaction_network": {
+        "category": "catalysis",
+        "data": "matrix",
+        "description": "Reaction network / energy profile graph"
+      },
+      "scatter": {
+        "category": "general",
+        "data": "points",
+        "description": "Scatter plot of discrete observations"
+      },
+      "selectivity": {
+        "category": "catalysis",
+        "data": "curves",
+        "description": "Product selectivity versus conversion or time"
+      },
+      "sem_image": {
+        "category": "characterization",
+        "data": "image",
+        "description": "SEM micrograph with scale bar"
+      },
+      "slab": {
+        "category": "structure",
+        "data": "structure",
+        "description": "Surface slab (POSCAR projection)"
+      },
+      "solid_state_nmr": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "Solid-state MAS NMR spectrum"
+      },
+      "stability_test": {
+        "category": "catalysis",
+        "data": "curves",
+        "description": "Time-on-stream stability trace"
+      },
+      "tafel": {
+        "category": "electrochemistry",
+        "data": "curves",
+        "description": "Tafel plot (overpotential versus log current)"
+      },
+      "tem_image": {
+        "category": "characterization",
+        "data": "image",
+        "description": "TEM micrograph with scale bar"
+      },
+      "ternary": {
+        "category": "structure",
+        "data": "points",
+        "description": "Ternary composition plot"
+      },
+      "tga": {
+        "category": "thermal",
+        "data": "curves",
+        "description": "Thermogravimetric analysis trace (mass versus temperature)"
+      },
+      "uvvis": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "UV–Vis absorbance / transmittance spectrum"
+      },
+      "violin": {
+        "category": "stats",
+        "data": "stats",
+        "description": "Violin / kernel density summary"
+      },
+      "volcano": {
+        "category": "catalysis",
+        "data": "points",
+        "description": "Volcano plot of descriptor versus activity"
+      },
+      "xas": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "X-ray absorption spectrum (XANES / EXAFS region)"
+      },
+      "xps": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "X-ray photoelectron spectrum (binding energy)"
+      },
+      "xrd": {
+        "category": "spectroscopy",
+        "data": "spectrum",
+        "description": "Powder X-ray diffraction pattern (2θ / counts)"
+      }
+    },
+    "structure_formats": {
+      "abinit": {
+        "family": "dft",
+        "parser": "parse_abinit",
+        "composition_recovery": true,
+        "description": "ABINIT varfile (composition from znucl; counts are a lower bound for multi-species inputs)"
+      },
+      "ase_json": {
+        "family": "dft",
+        "parser": "parse_ase_json",
+        "composition_recovery": true,
+        "description": "ASE JSON single-configuration dump"
+      },
+      "castep": {
+        "family": "dft",
+        "parser": "parse_generic_input",
+        "composition_recovery": true,
+        "description": "CASTEP CELL / FOLD_CELL block"
+      },
+      "chemfile": {
+        "family": "molecule",
+        "parser": "parse_chemfile",
+        "composition_recovery": true,
+        "description": "ChemAxon / Marvin chemfile"
+      },
+      "cif": {
+        "family": "crystallography",
+        "parser": "parse_cif",
+        "composition_recovery": true,
+        "description": "Crystallographic Information File"
+      },
+      "cml": {
+        "family": "molecule",
+        "parser": "parse_cml",
+        "composition_recovery": true,
+        "description": "Chemical Markup Language (XML)"
+      },
+      "deepmd": {
+        "family": "molecular_dynamics",
+        "parser": "parse_ase_json",
+        "composition_recovery": true,
+        "description": "DeePMD-kit / ASE JSON structure dump"
+      },
+      "extxyz": {
+        "family": "trajectory",
+        "parser": "parse_xyz",
+        "composition_recovery": true,
+        "description": "Extended XYZ with per-frame metadata comment"
+      },
+      "gro": {
+        "family": "molecular_dynamics",
+        "parser": "parse_gro",
+        "composition_recovery": true,
+        "description": "GROMACS coordinate file"
+      },
+      "gromacs_top": {
+        "family": "molecular_dynamics",
+        "parser": "parse_gromacs_top",
+        "composition_recovery": true,
+        "description": "GROMACS topology ([ atoms ] block)"
+      },
+      "lammps_data": {
+        "family": "molecular_dynamics",
+        "parser": "parse_lammps_data",
+        "composition_recovery": true,
+        "description": "LAMMPS data file"
+      },
+      "lammpstrj": {
+        "family": "molecular_dynamics",
+        "parser": null,
+        "composition_recovery": false,
+        "description": "LAMMPS trajectory dump (verbatim only)"
+      },
+      "mmcif": {
+        "family": "crystallography",
+        "parser": "parse_mmcif",
+        "composition_recovery": true,
+        "description": "macromolecular CIF (PDBx)"
+      },
+      "mol": {
+        "family": "molecule",
+        "parser": "parse_sdf",
+        "composition_recovery": true,
+        "description": "MDL molfile (alias of sdf)"
+      },
+      "mol2": {
+        "family": "molecule",
+        "parser": "parse_mol2",
+        "composition_recovery": true,
+        "description": "Tripos MOL2 (SYBYL)"
+      },
+      "orca_input": {
+        "family": "quantum_chemistry",
+        "parser": "parse_generic_input",
+        "composition_recovery": true,
+        "description": "ORCA input (geometry block)"
+      },
+      "outcar": {
+        "family": "vasp",
+        "parser": "parse_outcar",
+        "composition_recovery": true,
+        "description": "VASP OUTCAR (geometry, ions per cell)"
+      },
+      "pdb": {
+        "family": "protein",
+        "parser": "parse_pdb",
+        "composition_recovery": true,
+        "description": "Protein Data Bank coordinate records"
+      },
+      "pdbqt": {
+        "family": "docking",
+        "parser": "parse_pdbqt",
+        "composition_recovery": true,
+        "description": "AutoDock PDBQT (adds partial charges)"
+      },
+      "poscar": {
+        "family": "vasp",
+        "parser": "parse_poscar",
+        "composition_recovery": true,
+        "description": "VASP POSCAR (alias of vasp)"
+      },
+      "psi4_input": {
+        "family": "quantum_chemistry",
+        "parser": "parse_generic_input",
+        "composition_recovery": true,
+        "description": "Psi4 geometry block"
+      },
+      "pwmat": {
+        "family": "dft",
+        "parser": null,
+        "composition_recovery": false,
+        "description": "PWmat atom.config (verbatim only)"
+      },
+      "qe_input": {
+        "family": "quantum_chemistry",
+        "parser": "parse_qe_input",
+        "composition_recovery": true,
+        "description": "Quantum ESPRESSO pw.x input (CELL_PARAMETERS + ATOMIC_POSITIONS)"
+      },
+      "sdf": {
+        "family": "molecule",
+        "parser": "parse_sdf",
+        "composition_recovery": true,
+        "description": "MDL molfile (V2000) — PubChem / CTfile"
+      },
+      "siesta": {
+        "family": "dft",
+        "parser": "parse_siesta",
+        "composition_recovery": true,
+        "description": "Siesta fdf (ChemicalSpeciesLabel + AtomicCoordinatesAndAtomicSpecies)"
+      },
+      "vasp": {
+        "family": "vasp",
+        "parser": "parse_poscar",
+        "composition_recovery": true,
+        "description": "VASP POSCAR/CONTCAR geometry"
+      },
+      "vasp_xml": {
+        "family": "vasp",
+        "parser": null,
+        "composition_recovery": false,
+        "description": "vasp.out XML tree (huge; verbatim only)"
+      },
+      "xtb_xyz": {
+        "family": "quantum_chemistry",
+        "parser": "parse_xyz",
+        "composition_recovery": true,
+        "description": "xtb / tblite coordinate input"
+      },
+      "xyz": {
+        "family": "trajectory",
+        "parser": "parse_xyz",
+        "composition_recovery": true,
+        "description": "XYZ / extended-XYZ coordinates"
+      }
+    },
+    "context_fields": {
+      "annotations": "array",
+      "composition": "object",
+      "conditions": "object",
+      "doi": "string",
+      "instrument": "object",
+      "license": "string",
+      "processing": "object or array",
+      "references": "array",
+      "sample": "object",
+      "uncertainty": "object or array",
+      "units": "object"
+    }
+  },
+  "x-dfig-registry-digest": "dFIG 2.0 registry: 64 figure types; 29 structure formats (26 with composition recovery)"
+}

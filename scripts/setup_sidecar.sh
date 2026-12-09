@@ -6,6 +6,7 @@
 #   1. Real 3D embedding + MMFF/UFF geometry optimization (rdkit)
 #   2. High-fidelity SVG → EPS / vector-PDF export (cairosvg)
 #   3. Nonlinear curve fitting / least-squares (scipy + numpy)
+#   4. Self-describing figure export (pydfig: dFIG metadata in SVG / PNG / PDF)
 #
 # The Electron main process auto-discovers the interpreter in this order
 # (see electron/chemSidecar.ts → pythonExecutable()):
@@ -37,13 +38,14 @@ fi
 echo "==> Upgrading pip…"
 "$VENV_DIR/bin/python3" -m pip install --upgrade pip >/dev/null
 
-echo "==> Installing rdkit + cairosvg + scipy (this can take a minute)…"
-"$VENV_DIR/bin/python3" -m pip install rdkit cairosvg scipy
+echo "==> Installing rdkit + cairosvg + scipy + pydfig (this can take a minute)…"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+"$VENV_DIR/bin/python3" -m pip install rdkit cairosvg scipy "$ROOT/python/pydfig"
 
 echo "==> Verifying capabilities:"
 "$VENV_DIR/bin/python3" - <<'PY'
 import importlib
-for mod in ("rdkit", "cairosvg", "scipy", "numpy"):
+for mod in ("rdkit", "cairosvg", "scipy", "numpy", "pydfig"):
     try:
         importlib.import_module(mod)
         print(f"   [ok]   {mod}")

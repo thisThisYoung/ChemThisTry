@@ -25,8 +25,9 @@ import { renderGraphToSVGString } from '../../lib/graphRender'
 import { svgToPngDataUrl, svgToPdfBytesClient } from '../../lib/vectorExport'
 import { sanitizeDocName } from '../sanitize'
 import { molToSvg } from '../../lib/rdkitUtils'
+import { embedGraphPdfBase64, embedGraphPngDataUrl, embedGraphSvg } from '../dfigEmbed'
 import { isTouchWeb } from '../../lib/webExport'
-import type { GraphBinding, MoleculeView, PlotConfig } from '../../types'
+import type { ArticleLayout, GraphBinding, MoleculeView, PlotConfig } from '../../types'
 
 // ---------------------------------------------------------------------------
 // OpenAI function-calling tool schema type
@@ -250,7 +251,7 @@ export const TOOL_SCHEMAS: AiToolSchema[] = [
     function: {
       name: 'list_documents',
       description:
-        'List every document currently in the open project (sheets, graphs, sketches, 3D molecules, canvases). Returns id, type and name for each. Call this first to discover what exists before referencing a document.',
+        'List every document currently in the open project (sheets, graphs, sketches, 3D molecules, canvases, articles, flows). Returns id, type and name for each. Call this first to discover what exists before referencing a document.',
       parameters: { type: 'object', properties: {} },
     },
   },
@@ -638,9 +639,76 @@ export const TOOL_SCHEMAS: AiToolSchema[] = [
   {
     type: 'function',
     function: {
+      name: 'add_article',
+      description:
+        'Create a new Article (Markdown scientific document) in the open project and open it as an active tab. Optionally seed the Markdown source and page layout. Returns the new article id and name.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Optional article name (auto-numbered if omitted).' },
+          markdown: { type: 'string', description: 'Optional Markdown source. Omit for an empty article.' },
+          layout: {
+            type: 'object',
+            description: 'Optional page layout: { pageSize: "A4"|"Letter", margins: {top,right,bottom,left} in mm, pageBreakOnHr?: boolean }.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_article',
+      description:
+        'Read an Article document by id or name. Returns its Markdown source (mdText) and page layout.',
+      parameters: {
+        type: 'object',
+        properties: {
+          article: { type: 'string', description: 'Article name or id.' },
+        },
+        required: ['article'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_flow',
+      description:
+        'Create a new Flow (flowviewer) diagram in the open project and open it as an active tab. Optionally seed a React Flow model { nodes, edges } as an object or JSON string. Returns the new flow id and name.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Optional flow name (auto-numbered if omitted).' },
+          flow: {
+            type: ['object', 'string'],
+            description: 'Optional React Flow model { nodes, edges } (object or JSON string). Omit for an empty diagram.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_flow',
+      description:
+        'Read a Flow (flowviewer) document by id or name. Returns the React Flow JSON string and the node and edge counts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          flow: { type: 'string', description: 'Flow name or id.' },
+        },
+        required: ['flow'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'rename_document',
       description:
-        'Rename an existing document (any type: sheet, graph, sketch, molecule, canvas). Reference it by id or name and supply the new display name. For a sheet its underlying dataset is renamed too so graphs stay in sync. Illegal name characters are stripped.',
+        'Rename an existing document (any type: sheet, graph, sketch, molecule, canvas, article, flowviewer). Reference it by id or name and supply the new display name. For a sheet its underlying dataset is renamed too so graphs stay in sync. Illegal name characters are stripped.',
       parameters: {
         type: 'object',
         properties: {
@@ -1062,6 +1130,79 @@ export async function runTool(name: string, args: Args): Promise<ToolResult> {
         }
       }
 
+      case 'add_article': {
+        const doc = useProjectStore.getState().addDoc(
+          'article',
+          typeof args.name === 'string' && args.name.trim() ? args.name.trim() : undefined,
+        )
+        if (typeof args.markdown === 'string') {
+          useProjectStore.getState().setArticleText(doc.id, args.markdown)
+        }
+        if (args.layout != null && typeof args.layout === 'object') {
+          const layout = args.layout as ArticleLayout
+          useProjectStore.getState().setArticleLayout(doc.id, {
+            pageSize: layout.pageSize === 'Letter' ? 'Letter' : 'A4',
+            margins: {
+              top: Number(layout.margins?.top ?? 25),
+              right: Number(layout.margins?.right ?? 20),
+              bottom: Number(layout.margins?.bottom ?? 25),
+              left: Number(layout.margins?.left ?? 20),
+            },
+            pageBreakOnHr: layout.pageBreakOnHr !== false,
+            headerTpl: layout.headerTpl,
+            footerTpl: layout.footerTpl,
+            columns: layout.columns,
+          })
+        }
+        useWorkspaceStore.getState().openDoc(useProjectStore.getState().docs[doc.id])
+        return { ok: true, articleId: doc.id, articleName: doc.name }
+      }
+
+      case 'read_article': {
+        const ref = String(args.article ?? '')
+        const hit = resolveDoc('article', ref)
+        if (!hit) return { ok: false, error: `Article not found: ${ref}` }
+        const doc = useProjectStore.getState().docs[hit.id]
+        return {
+          ok: true,
+          articleId: doc.id,
+          articleName: doc.name,
+          markdown: doc.mdText ?? '',
+          layout: doc.articleLayout ?? null,
+        }
+      }
+
+      case 'add_flow': {
+        const doc = useProjectStore.getState().addDoc(
+          'flowviewer',
+          typeof args.name === 'string' && args.name.trim() ? args.name.trim() : undefined,
+        )
+        const model = args.flow == null
+          ? '{"nodes":[],"edges":[]}'
+          : typeof args.flow === 'string'
+            ? args.flow
+            : JSON.stringify(args.flow)
+        useProjectStore.getState().setFlow(doc.id, model)
+        useWorkspaceStore.getState().openDoc(useProjectStore.getState().docs[doc.id])
+        return { ok: true, flowId: doc.id, flowName: doc.name }
+      }
+
+      case 'read_flow': {
+        const ref = String(args.flow ?? '')
+        const hit = resolveDoc('flowviewer', ref)
+        if (!hit) return { ok: false, error: `Flow not found: ${ref}` }
+        const doc = useProjectStore.getState().docs[hit.id]
+        const flow = doc.flow ?? ''
+        let nodeCount = 0
+        let edgeCount = 0
+        try {
+          const parsed = JSON.parse(flow) as { nodes?: unknown[]; edges?: unknown[] }
+          nodeCount = Array.isArray(parsed.nodes) ? parsed.nodes.length : 0
+          edgeCount = Array.isArray(parsed.edges) ? parsed.edges.length : 0
+        } catch { /* non-JSON flow -> 0 */ }
+        return { ok: true, flowId: doc.id, flowName: doc.name, flow, nodeCount, edgeCount }
+      }
+
       case 'rename_document': {
         const ref = String(args.document ?? '')
         const hit = resolveAnyDoc(ref)
@@ -1140,11 +1281,14 @@ export async function runTool(name: string, args: Args): Promise<ToolResult> {
 
         // ── Graph / Sketch / Canvas → SVG / PNG / PDF ───────────────
         let svg: string | null = null
+        let graphCfg: PlotConfig | null = null
         if (doc.type === 'graph') {
           const pc = materializePlotConfig(doc)
           const cfg: PlotConfig = { ...pc, datasetId: doc.binding?.datasetId ?? pc.datasetId }
           if (!cfg.datasetId) return { ok: false, error: 'Graph has no bound dataset' }
+          graphCfg = cfg
           svg = await renderGraphToSVGString(cfg, cfg.plotWidth, cfg.plotHeight)
+          if (svg && format === 'svg') svg = await embedGraphSvg(svg, cfg)
         } else if (doc.type === 'sketch') {
           const structure = doc.structure ?? ''
           if (!structure.trim()) return { ok: false, error: 'Sketch has no structure to export' }
@@ -1172,7 +1316,14 @@ export async function runTool(name: string, args: Args): Promise<ToolResult> {
         if (format !== 'svg' && format !== 'png' && format !== 'pdf') {
           return { ok: false, error: `Format "${format}" is not supported for ${doc.type}. Use svg, png or pdf.` }
         }
-        const { base64, dataUrl } = await svgToFormat(svg, format as 'svg' | 'png' | 'pdf')
+        let { base64, dataUrl } = await svgToFormat(svg, format as 'svg' | 'png' | 'pdf')
+        if (graphCfg && format === 'png') {
+          dataUrl = await embedGraphPngDataUrl(dataUrl, graphCfg)
+          base64 = dataUrl.split(',')[1] ?? base64
+        } else if (graphCfg && format === 'pdf') {
+          base64 = await embedGraphPdfBase64(base64, graphCfg)
+          dataUrl = `data:application/pdf;base64,${base64}`
+        }
         const savedPath = await saveExportedFile(base64, format, baseName)
         return { ok: true, documentId: doc.id, type: doc.type, format, savedPath, dataUrl }
       }
@@ -1207,6 +1358,10 @@ export function describeToolCall(name: string, args: Args): string {
     case 'read_sketch': return `Reading sketch "${args.sketch}"`
     case 'add_molecule': return `Creating molecule ${args.name ? `"${args.name}"` : ''}`.trim()
     case 'read_molecule': return `Reading molecule "${args.molecule}"`
+    case 'add_article': return `Creating article ${args.name ? `"${args.name}"` : ''}`.trim()
+    case 'read_article': return `Reading article "${args.article}"`
+    case 'add_flow': return `Creating flow ${args.name ? `"${args.name}"` : ''}`.trim()
+    case 'read_flow': return `Reading flow "${args.flow}"`
     case 'rename_document': return `Renaming "${args.document}" to "${args.newName}"`
     case 'delete_document': return `Deleting "${args.document}"`
     case 'update_cells': return `Writing ${Array.isArray(args.values) ? (args.values as unknown[]).length : 0} cells into "${args.column}" of "${args.sheet}"`

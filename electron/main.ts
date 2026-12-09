@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, nativeTheme, dialog, Menu, protocol, net, 
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
-import { optimize3d, convertVector, pingSidecar, fitCurve, exportStruct, molToSvg } from './chemSidecar'
+import { optimize3d, convertVector, pingSidecar, fitCurve, exportStruct, molToSvg, embedDfig } from './chemSidecar'
 import { writeProject, readProject, type ProjectData } from './projectDb'
 import { insertPngIntoSlide } from './pptInsert'
 import { setupAutoUpdater, registerUpdateIpc } from './update'
@@ -851,6 +851,22 @@ app.whenReady().then(() => {
       try {
         const svg = await molToSvg(payload.molfile, payload.size ?? 400)
         return { ok: true, svg }
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message ?? String(err) }
+      }
+    }
+  )
+
+  // Embed exact graph data into an exported SVG / PNG / PDF via pydfig.
+  ipcMain.handle(
+    'chem:embedDfig',
+    async (
+      _e,
+      payload: { carrier: 'svg' | 'png' | 'pdf'; svg?: string; data?: string; [key: string]: unknown }
+    ): Promise<{ ok: true; svg?: string; data?: string } | { ok: false; error: string }> => {
+      try {
+        const embedded = await embedDfig(payload as { carrier: 'svg' | 'png' | 'pdf'; svg?: string; data?: string })
+        return { ok: true, ...embedded }
       } catch (err) {
         return { ok: false, error: (err as Error)?.message ?? String(err) }
       }

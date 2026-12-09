@@ -1,4 +1,6 @@
-export type DocType = 'sheet' | 'graph' | 'sketch' | 'molecule' | 'canvas' | 'article'
+/** Built-in document types. `flowviewer` is the Flow plugin's runtime type
+ *  (legacy `.ctt` values `diagram` / `drawer` / `flow` migrate to it on load). */
+export type DocType = 'sheet' | 'graph' | 'sketch' | 'molecule' | 'canvas' | 'article' | 'flowviewer'
 
 /**
  * Any document type: built-in types + new string types registered by plugins.
@@ -832,6 +834,7 @@ export const DOC_META: Record<DocType, { label: string; icon: string }> = {
   molecule: { label: 'Molecule', icon: 'box' },
   canvas: { label: 'Canvas', icon: 'layers' },
   article: { label: 'Article', icon: 'article' },
+  flowviewer: { label: 'Flow', icon: 'workflow' },
 }
 
 // ── Auto-updater status (shared between main process and renderer) ──────────

@@ -534,7 +534,11 @@ export function listExportFormats(): VectorFormatInfo[] {
  * Embed a raster image (PNG data URL) into a single-page PDF and save it.
  * Used for WebGL sources (Moleculer / 3D plots) that have no SVG form.
  */
-export async function exportRasterToPdf(pngDataUrl: string, baseName: string): Promise<void> {
+export async function exportRasterToPdf(
+  pngDataUrl: string,
+  baseName: string,
+  embed?: (pdfBase64: string) => Promise<string>,
+): Promise<void> {
   try {
     // Capacitor fast path — skip jsPDF entirely, open the image directly.
     if (isCapacitor()) {
@@ -553,7 +557,15 @@ export async function exportRasterToPdf(pngDataUrl: string, baseName: string): P
     const h = img.naturalHeight || 600
     const pdf = new jsPDF({ unit: 'pt', format: [w, h], orientation: w >= h ? 'landscape' : 'portrait' })
     pdf.addImage(pngDataUrl, 'PNG', 0, 0, w, h)
-    await saveBase64(bytesToBase64(new Uint8Array(pdf.output('arraybuffer') as ArrayBuffer)), 'pdf', baseName)
+    let pdfB64 = bytesToBase64(new Uint8Array(pdf.output('arraybuffer') as ArrayBuffer))
+    if (embed) {
+      try {
+        pdfB64 = await embed(pdfB64)
+      } catch {
+        /* sidecar / pydfig missing — save the plain PDF */
+      }
+    }
+    await saveBase64(pdfB64, 'pdf', baseName)
   } catch (err) {
     const msg = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err)
     // eslint-disable-next-line no-console

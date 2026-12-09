@@ -15,17 +15,11 @@
  *     section (contributions are pushed by the renderer process).
  */
 import type { ComponentType } from 'react'
+import type { AnyDocType, DocType } from '../types'
 
-/** Built-in document / viewer types. */
-export type DocType = 'sheet' | 'graph' | 'sketch' | 'molecule' | 'canvas'
-
-/**
- * Any document type: built-in types + new string types a plugin may register.
- * Uses `(string & {})` instead of a bare `string` so it can still be compared
- * against literals and avoids accidentally assigning any string where a strict
- * literal is expected.
- */
-export type AnyDocType = DocType | (string & {})
+/** Canonical document types. Defined once in `src/types` (`article` and
+ *  `flowviewer` included) and re-exported here for plugin authors. */
+export type { AnyDocType, DocType }
 
 /* ------------------------------------------------------------------ */
 /*  Commands                                                            */

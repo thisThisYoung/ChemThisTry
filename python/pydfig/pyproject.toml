@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pydfig"
+version = "0.2.0"
+description = "Self-describing scientific figures (Figure-as-Data): embed exact data, SMILES and structure files in SVG/PNG, decode losslessly to JSON (for AI) and HTML (for humans)."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.8"
+authors = [
+  {name = "Fenglong Li"},
+  {name = "Siyang Li"},
+]
+keywords = ["scientific figures", "FAIR data", "machine-readable", "AI4Science", "SVG", "metadata", "Figure-as-Data"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.8",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Chemistry",
+  "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Homepage = "https://pydfig.ai4c/schema"
+Schema = "https://dfig.ai4c/schema/dfig-2.0.schema.json"
+
+[project.scripts]
+dfig = "pydfig.cli:main"
+
+[tool.setuptools]
+packages = ["pydfig"]
+
+[tool.setuptools.package-data]
+pydfig = ["schema/*.json"]

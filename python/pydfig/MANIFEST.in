@@ -1,0 +1,6 @@
+include LICENSE
+include README.md
+include CITATION.cff
+include pydfig/schema/dfig-2.0.schema.json
+recursive-include tests *.py
+recursive-include examples *.svg *.png

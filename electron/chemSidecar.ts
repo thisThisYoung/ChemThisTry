@@ -29,6 +29,7 @@ export interface SidecarCaps {
   rdkit?: boolean
   cairosvg?: boolean
   scipy?: boolean
+  pydfig?: boolean
   error?: string
 }
 
@@ -46,6 +47,7 @@ interface SidecarMessage {
   rdkit?: boolean
   cairosvg?: boolean
   scipy?: boolean
+  pydfig?: boolean
 }
 
 let proc: ChildProcessWithoutNullStreams | null = null
@@ -408,7 +410,23 @@ export async function exportStruct(payload: {
   return msg.text
 }
 
-/** Probe the sidecar for available capabilities (rdkit / cairosvg / scipy / python). */
+/**
+ * Embed a dFIG payload into SVG text or PNG/PDF base64 via pydfig.
+ * `body` is the figure payload (figure_type, curves, axes, caption, provenance).
+ */
+export async function embedDfig(
+  body: Record<string, unknown> & { carrier: 'svg' | 'png' | 'pdf'; svg?: string; data?: string }
+): Promise<{ svg?: string; data?: string }> {
+  const msg = await request({ cmd: 'embedDfig', ...body }, 30000)
+  if (body.carrier === 'svg') {
+    if (!msg.svg) throw new Error('dFIG embed returned no SVG')
+    return { svg: msg.svg }
+  }
+  if (!msg.data) throw new Error('dFIG embed returned no data')
+  return { data: msg.data }
+}
+
+/** Probe the sidecar for available capabilities (rdkit / cairosvg / scipy / pydfig / python). */
 export async function pingSidecar(): Promise<SidecarCaps> {
   try {
     const msg = await request({ cmd: 'ping' }, 8000)
@@ -418,6 +436,7 @@ export async function pingSidecar(): Promise<SidecarCaps> {
       rdkit: !!msg.rdkit,
       cairosvg: !!msg.cairosvg,
       scipy: !!msg.scipy,
+      pydfig: !!msg.pydfig,
     }
   } catch (err) {
     return { ok: false, error: (err as Error)?.message ?? String(err) }
