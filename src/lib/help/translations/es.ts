@@ -112,6 +112,38 @@ Un flujo de trabajo típico, de los datos sin procesar a la figura de publicaci�
 | Cmd/Ctrl+Shift+V | Pegar estilo (solo documentos de gráfico, si hay un estilo copiado) |
 | Cmd/Ctrl+A | Seleccionar todos los documentos visibles |`,
   },
+  'project-files': {
+    title: 'Archivos de proyecto',
+    content: `### Formato de proyecto .ctt
+
+Los proyectos se guardan como archivos **.ctt**, bases de datos SQLite que contienen todos tus documentos, conjuntos de datos, configuraciones de gráficos, estructuras moleculares y objetos del lienzo. Esto significa:
+
+- todos los datos caben en un único archivo portátil;
+- guardar y abrir es rápido incluso en proyectos grandes;
+- el formato es autosuficiente: sin dependencias externas.
+
+### Autoguardado
+
+La aplicación guarda automáticamente cuando hay cambios. Cuando todo está persistido, la barra de estado muestra «● Guardado». También puedes guardar manualmente con **Archivo > Guardar**.
+
+### Compatibilidad de versiones
+
+El formato .ctt incluye una versión de esquema. Las versiones futuras de ChemThisTry migrarán automáticamente los archivos de proyecto antiguos. La compatibilidad hacia atrás no está garantizada: conserva siempre copias de seguridad.
+
+### Tamaño de archivo
+
+Los proyectos típicos van de unos cientos de KB a varios MB. Conjuntos de datos muy grandes (100 000 filas o más) o exportaciones de lienzo de alta resolución pueden aumentar el tamaño. El motor SQLite maneja grandes volúmenes de datos con eficiencia.
+
+### Compartir proyectos
+
+Los archivos .ctt son autosuficientes: envía el archivo a un colega y podrá abrirlo con cualquier instalación de ChemThisTry. Las imágenes incrustadas en el lienzo se almacenan en línea (inline); los enlaces a imágenes externas no están admitidos.
+
+### Comportamiento del explorador de proyectos
+
+- Tras crear o importar un documento, el explorador de proyectos lo selecciona automáticamente (despliega su carpeta padre y hace scroll hasta él).
+- Los nombres de documentos y carpetas se depuran al renombrar: caracteres como / \\ : * ? " < > | y los caracteres de control se eliminan para que los nombres sean válidos en todas las plataformas.`,
+  },
+
   'sheets': {
     title: 'Hojas y datos',
     content: `## Trabajar con datos

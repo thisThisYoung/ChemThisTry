@@ -112,6 +112,38 @@ Un flux de travail type, des données brutes à la figure de publication :
 | Cmd/Ctrl+Shift+V | Coller le style (documents graphiques uniquement, si un style est disponible) |
 | Cmd/Ctrl+A | Sélectionner tous les documents visibles |`,
   },
+  'project-files': {
+    title: 'Fichiers de projet',
+    content: `### Format de projet .ctt
+
+Les projets sont enregistrés sous forme de fichiers **.ctt** — des bases de données SQLite contenant tous vos documents, jeux de données, configurations de graphiques, structures moléculaires et objets du canevas. Cela signifie :
+
+- toutes les données tiennent dans un seul fichier portable ;
+- l'enregistrement et l'ouverture restent rapides même pour de gros projets ;
+- le format est autonome — aucune dépendance externe.
+
+### Enregistrement automatique
+
+L'application enregistre automatiquement à chaque modification. Lorsque tout est persisté, la barre d'état affiche « ● Enregistré ». Vous pouvez aussi enregistrer manuellement via **Fichier > Enregistrer**.
+
+### Compatibilité des versions
+
+Le format .ctt inclut un numéro de schéma. Les versions futures de ChemThisTry migreront automatiquement les anciens fichiers de projet. La compatibilité descendante n'est pas garantie — conservez toujours des sauvegardes.
+
+### Taille des fichiers
+
+Un projet typique pèse de quelques centaines de Ko à quelques Mo. De très grands jeux de données (100 000 lignes et plus) ou des exports haute résolution du canevas peuvent augmenter la taille. Le moteur SQLite gère efficacement les grands ensembles de données.
+
+### Partage de projets
+
+Les fichiers .ctt sont autonomes : envoyez le fichier à un collègue, il pourra l'ouvrir avec n'importe quelle installation de ChemThisTry. Les images intégrées au canevas sont stockées en ligne (inline) ; les liens d'images externes ne sont pas pris en charge.
+
+### Comportement de l'explorateur de projet
+
+- Après la création ou l'importation d'un document, l'explorateur de projet sélectionne automatiquement le nouveau document (dossier parent déplié et défilement jusqu'à lui).
+- Les noms de documents et de dossiers sont nettoyés au renommage — les caractères comme / \\ : * ? " < > | et les caractères de contrôle sont retirés afin que les noms restent valides sur toutes les plateformes.`,
+  },
+
   'sheets': {
     title: 'Feuilles et données',
     content: `## Travailler avec les données

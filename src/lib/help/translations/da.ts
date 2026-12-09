@@ -111,6 +111,38 @@ Et typisk forløb fra rå data til publikationsfigur:
 | Cmd/Ctrl+Shift+V | Indsæt typografi (kun grafdokumenter, når en typografi er holdt) |
 | Cmd/Ctrl+A | Vælg alle synlige dokumenter |`,
   },
+  'project-files': {
+    title: 'Projektfiler',
+    content: `### .ctt-projektformat
+
+Projekter gemmes som **.ctt**-filer — SQLite-databaser, der indeholder alle dine dokumenter, datasæt, grafkonfigurationer, molekylstrukturer og canvas-objekter. Det betyder:
+
+- alle data ligger i én bærbar fil
+- gemning / åbning er hurtig, selv for store projekter
+- formatet er selvstændigt — ingen eksterne afhængigheder
+
+### Autogemning
+
+Appen gemmer automatisk, når der foretages ændringer. Når alt er gemt, viser statuslinjen "● Gemt". Du kan også gemme manuelt med **Filer > Gem**.
+
+### Versionskompatibilitet
+
+.ctt-formatet indeholder en skemaversion. Fremtidige versioner af ChemThisTry vil automatisk migrere ældre projektfiler. Bagudkompatibilitet er ikke garanteret — gem altid sikkerhedskopier.
+
+### Filstørrelse
+
+Typiske projekter spænder fra et par hundrede KB til flere MB. Meget store datasæt (100.000+ rækker) eller eksport i høj opløsning fra canvas kan gøre filen større. SQLite-motoren håndterer store datasæt effektivt.
+
+### Deling af projekter
+
+.ctt-filer er selvstændige. Send .ctt-filen til en kollega — den kan åbnes med enhver ChemThisTry-installation. Billeder, der er indlejret i canvas, gemmes inline. Eksterne billedlinks understøttes ikke.
+
+### Projektexplorerens adfærd
+
+- Når du opretter eller importerer et dokument, vælger projektexploreren det automatisk (udvider den overordnede mappe og scroller det ind i billedet).
+- Dokument- og mappenavne renses ved omdøbning — tegn som / \\ : * ? " < > | og kontroltegn fjernes, så navnene forbliver gyldige på tværs af platforme.`,
+  },
+
   'sheets': {
     title: 'Ark og data',
     content: `## Arbejd med data
