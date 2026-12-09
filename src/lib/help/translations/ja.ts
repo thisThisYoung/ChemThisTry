@@ -40,76 +40,119 @@ ChemThisTry はクロスプラットフォームの科学グラフィックス�
   },
   'keyboard-shortcuts': {
     title: 'キーボードショートカット',
-    content: `### 全体
-| ショートカット | 操作 |
+    content: `### グローバル
+| ショートカット | 機能 |
 |---|---|
 | Cmd/Ctrl+S | プロジェクトを保存 |
 | Cmd/Ctrl+Shift+S | 名前を付けて保存… |
 | Cmd/Ctrl+O | プロジェクトを開く |
 | Cmd/Ctrl+W | タブを閉じる |
 | Cmd/Ctrl+Z | 元に戻す |
-| Cmd/Ctrl+Shift+Z | やり直し |
+| Cmd/Ctrl+Shift+Z | やり直す |
 | Cmd/Ctrl+Shift+P | コマンドパレット |
-| Cmd/Ctrl+\\ | ペインを分割 |
+| Cmd/Ctrl+\ | ペインを分割 |
 | Cmd/Ctrl+, | 環境設定 |
+| Shift+Tab | ドキュメント切替器（サムネイル一覧）を開いてペイン間を循環 |
 | F1 | ドキュメントを開く |
 
+### シート（DataViewer）
+| ショートカット | 機能 |
+|---|---|
+| 方向キー | フォーカスセルを移動。表体から上下に入ると Title / Unit / Label のヘッダーバンドへ移動 |
+| 文字入力 | 選択セルでそのまま編集開始（タイプして編集） |
+| Enter / F2 | 現在のセルを編集。編集を確定 |
+| Tab | 次のセルへ移動 |
+| ダブルクリック | セルを編集 |
+| Cmd/Ctrl+C / X | 選択範囲をコピー / カット |
+| Cmd/Ctrl+V | 貼り付け |
+| Cmd/Ctrl+F | 検索 |
+| Cmd/Ctrl+H | 置換 |
+| Enter / Shift+Enter（検索パネル） | 次へ / 前へ |
+| Escape | メニューと検索パネルを閉じる。編集を終了 |
+| Delete / Backspace | 範囲選択した行を削除（Excel 方式、確認あり） |
+
+### グラフ（GraphViewer）
+| ショートカット | 機能 |
+|---|---|
+| Cmd/Ctrl+E | グラフを PNG として書き出し |
+| Shift+A | カーソル位置で「図形を追加」メニューを開く |
+| Delete / Backspace | 選択中の図形 / 注釈を削除 |
+| Escape | 選択を解除 |
+| テキスト図形選択時：Cmd/Ctrl+B / I / U | 太字 / 斜体 / 下線 |
+| Cmd/Ctrl+= / Shift+= | 下付き / 上付き |
+| Cmd/Ctrl+L / E / R | テキストを左 / 中央 / 右揃え |
+
+### スケッチャー（Sketcher）
+| ショートカット | 機能 |
+|---|---|
+| Shift+A | カーソル位置でラジアルツールホイールを開く |
+| Space | 最後に操作した分子フラグメントを選択（再押で解除） |
+| Escape | 選択を解除して矩形選択ツールへ戻る（ツールのフライアウトが開いているときは先に閉じる） |
+| 原子ラベル編集：Cmd/Ctrl+= / Shift+= | 下付き / 上付き |
+| Cmd/Ctrl+Z / Y（Ketcher） | 元に戻す / やり直す |
+
+その他のツールキーは内蔵の化学エディター（Ketcher）が提供します。
+
 ### キャンバス（Canvas）
-| ショートカット | 操作 |
+| ショートカット | 機能 |
 |---|---|
-| V | 選択ツール |
-| A | 直接選択（頂点の編集） |
-| P | ペンツール |
-| C | カット |
-| S | カーブペンツール |
-| L | 直線 |
-| W | 円弧 |
-| B | 図形（長方形 / 楕円） |
-| T | テキスト |
-| Esc | 選択ツールに切り替え |
-| Delete / Backspace | 選択を削除 |
-| Shift+D | 複製 |
-| Cmd/Ctrl+C / V / X | コピー / 貼り付け / 切り取り |
-| Cmd/Ctrl+G | グループ化 |
-| Cmd/Ctrl+Shift+G | グループ解除 |
+| V / A / H | 選択 / 直接選択 / パンツール |
+| P / C / S / I | ペン / カット / 曲率ペン / スポイト |
+| Enter（ペン / 曲率ペン） | パスを確定 |
+| Shift+A | カーソル位置で追加メニューを開く。テキストスタイルの追加メニューが開いているときは R E A P S L C T でそのプリミティブをカーソル位置に配置 |
+| Shift+D | 選択を複製 |
+| Delete / Backspace | 選択オブジェクトを削除 |
+| 方向キー | 選択オブジェクトを微移動 |
+| Cmd/Ctrl+D | 複製 |
+| Cmd/Ctrl+G / Shift+G | グループ化 / 解除 |
 | Cmd/Ctrl+A | すべて選択 |
-| Cmd/Ctrl+0 | ズームを 100% に戻す |
+| Cmd/Ctrl+E | PNG として書き出し（テキスト未選択時） |
+| Cmd/Ctrl+0 | ズームを 100% にリセット |
 | Cmd/Ctrl+= / - | ズームイン / アウト |
-| Cmd/Ctrl+E | PNG として書き出し |
-| Cmd/Ctrl+]（Shift+]） | 前面へ移動（最前面へ） |
-| Cmd/Ctrl+[（Shift+[） | 背面へ移動（最背面へ） |
-| Cmd/Ctrl+Shift+矢印 | 端に整列（← 左、→ 右、↑ 上、↓ 下） |
-| Cmd/Ctrl+Shift+C | 水平中央揃え |
-| Cmd/Ctrl+Shift+M | 垂直中央揃え |
-| Cmd/Ctrl+Shift+H | 水平に分布 |
-| Cmd/Ctrl+Shift+J | 垂直に分布 |
+| Cmd/Ctrl+]（Shift+]） | 前面へ（最前面へ） |
+| Cmd/Ctrl+[（Shift+[） | 背面へ（最背面へ） |
+| Cmd/Ctrl+Shift+方向キー | 端に揃える（← 左、→ 右、↑ 上、↓ 下） |
+| Cmd/Ctrl+Shift+L / R / T / B | 左 / 右 / 上 / 下揃え |
+| Cmd/Ctrl+Shift+M / C | 水平中央 / 垂直中央揃え |
+| Cmd/Ctrl+Shift+H / V | 水平 / 垂直フリップ |
+| Cmd/Ctrl+Shift+J | 垂直方向に分布 |
+| Cmd/Ctrl+Alt+H / V | 水平 / 垂直方向に分布 |
+| テキスト選択時：Cmd/Ctrl+B / I / U | 太字 / 斜体 / 下線 |
+| Cmd/Ctrl+= / Shift+= | 下付き / 上付き |
+| Cmd/Ctrl+L / E / R | テキストを左 / 中央 / 右揃え |
 
-### 分子ビューア（Moleculer、3D 表示）
-| ショートカット | 操作 |
+### 記事（Articler）
+| ショートカット | 機能 |
 |---|---|
-| 中央ドラッグ | 回転 |
-| Shift+中央 / 右ドラッグ | 平行移動 |
-| Alt+中央 | 表示をリセット |
-| ホイール | ズーム |
-| S | 選択 |
-| D | 距離 |
-| A | 角度 |
-| W | 二面角 |
-| Cmd/Ctrl+B | 結合ダイアログを開く |
-| Cmd/Ctrl+E | PNG として書き出し |
-| Esc | 選択したフラグメントの選択解除 |
+| Cmd/Ctrl+Shift+1…6 | 見出しレベル 1〜6 |
+| Cmd/Ctrl+Shift+7 / 8 / 9 | 箇条書き / 番号付き / タスクリスト |
+| Cmd/Ctrl+B / I / U / D | 太字 / 斜体 / 下線 / 取り消し線 |
+| Cmd/Ctrl+\` | インラインコード |
+| Cmd/Ctrl+Shift+H | ハイライト（==） |
+| Cmd/Ctrl+= / Shift+= | 下付き / 上付き |
+| Cmd/Ctrl+> | 引用ブロック |
+| Cmd/Ctrl+Shift+\` | コードブロック |
+| Cmd/Ctrl+T | 表のスケルトンを挿入 |
+| Cmd/Ctrl+Enter | 手動改ページ（---） |
+| Cmd/Ctrl+K | リンクを挿入 |
+| Alt+= | 数式ブロックを挿入 |
+| Cmd/Ctrl+Shift+C / V | Markdown としてコピー / 貼り付け |
+| Cmd/Ctrl+Z / Y | 元に戻す / やり直す |
 
-### プロジェクトエクスプローラー（コンテキストメニュー）
-| ショートカット | 操作 |
+### フロー（Flow）
+| ショートカット | 機能 |
 |---|---|
-| F2 | 選択中（または右クリックした）ドキュメント / フォルダの名前を変更 |
-| Cmd/Ctrl+W | 右クリックした（開いている）ドキュメントのタブを閉じる |
-| X | 右クリックしたドキュメント / フォルダを削除 |
-| Cmd/Ctrl+C | 右クリックしたドキュメント / フォルダをコピー |
-| Cmd/Ctrl+V | 右クリックしたコンテナに貼り付け |
-| Cmd/Ctrl+Shift+C | スタイルをコピー（グラフドキュメントのみ） |
-| Cmd/Ctrl+Shift+V | スタイルを貼り付け（グラフドキュメントのみ、スタイルを保持している時） |
-| Cmd/Ctrl+A | 表示中のすべてのドキュメントを選択 |`,
+| Cmd/Ctrl+Shift+L / R / T / B | 左 / 右 / 上 / 下揃え |
+| Cmd/Ctrl+Shift+M / C | 水平中央 / 垂直中央揃え |
+| Cmd/Ctrl+Shift+H / V | 水平 / 垂直フリップ |
+| Cmd/Ctrl+Shift+J | 垂直方向に分布 |
+| Cmd/Ctrl+Alt+H / V | 水平 / 垂直方向に分布 |
+| Cmd/Ctrl+Z / Shift+Z / Y | 元に戻す / やり直す / やり直す |
+| Cmd/Ctrl+D | 選択ノードを複製 |
+| Cmd/Ctrl+C / V | コピー / 貼り付け |
+| Cmd/Ctrl+F | 前面に貼り付け |
+| Cmd/Ctrl+B | 背面に貼り付け |
+| Escape | 接続をキャンセル。メニューを閉じる |`,
   },
   'project-files': {
     title: 'プロジェクトファイル',

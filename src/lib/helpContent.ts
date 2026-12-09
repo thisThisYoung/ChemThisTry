@@ -74,35 +74,104 @@ A typical workflow from raw data to publication figure:
 | Shift+Tab | Open the document switcher (thumbnail overview) and cycle through panes |
 | F1 | Open Documentation |
 
+### Sheet (DataViewer)
+| Shortcut | Action |
+|---|---|
+| Arrow keys | Move the focused cell; from the body, ArrowUp/Down also climbs into the Title / Unit / Label header bands |
+| Type a character | Start editing the selected cell (type-to-edit) |
+| Enter / F2 | Start editing the focused cell; commit the edit |
+| Tab | Move to the next cell |
+| Double-click | Edit the cell |
+| Cmd/Ctrl+C / X | Copy / cut the selection |
+| Cmd/Ctrl+V | Paste |
+| Cmd/Ctrl+F | Find |
+| Cmd/Ctrl+H | Replace |
+| Enter / Shift+Enter (find panel) | Next / previous match |
+| Escape | Close menus and the find panel; leave edit mode |
+| Delete / Backspace | Delete the box-selected rows (Excel-style, with confirm) |
+
+### Graph (GraphViewer)
+| Shortcut | Action |
+|---|---|
+| Cmd/Ctrl+E | Export the graph as PNG |
+| Shift+A | Open the Add-shape menu at the cursor |
+| Delete / Backspace | Delete the selected shape or annotation |
+| Escape | Clear the selection |
+| Text shape selected: Cmd/Ctrl+B / I / U | Bold / italic / underline |
+| Cmd/Ctrl+= / Shift+= | Subscript / superscript |
+| Cmd/Ctrl+L / E / R | Align the text left / centre / right |
+
+### Sketcher
+| Shortcut | Action |
+|---|---|
+| Shift+A | Open the radial tool wheel at the cursor |
+| Space | Select the last-operated molecule fragment (press again to clear) |
+| Escape | Deselect and switch back to the rectangle-select tool (a second press dismisses an open tool flyout first) |
+| Atom label editing: Cmd/Ctrl+= / Shift+= | Subscript / superscript |
+| Cmd/Ctrl+Z / Y (Ketcher) | Undo / redo |
+
+Other tool keys are provided by the built-in chemistry editor (Ketcher).
+
 ### Canvas
 | Shortcut | Action |
 |---|---|
-| V | Select tool |
-| A | Direct select (edit vertices) |
-| P | Pen tool |
-| C | Cut |
-| S | Curvature pen |
-| L | Line |
-| W | Arc |
-| B | Shape (rectangle / ellipse) |
-| T | Text |
-| Esc | Switch to Select tool |
-| Delete / Backspace | Delete selected |
-| Shift+D | Duplicate |
-| Cmd/Ctrl+C / V / X | Copy / Paste / Cut |
-| Cmd/Ctrl+G | Group |
-| Cmd/Ctrl+Shift+G | Ungroup |
+| V / A / H | Select / direct-select / pan tool |
+| P / C / S / I | Pen / cut / curvature pen / eyedropper |
+| Enter (pen / curvature) | Finish the path |
+| Shift+A | Open the Add menu at the cursor; while the text-style Add menu is open, R E A P S L C T drop that primitive at the cursor |
+| Shift+D | Duplicate the selection |
+| Delete / Backspace | Delete the selected objects |
+| Arrow keys | Nudge the selected object |
+| Cmd/Ctrl+D | Duplicate |
+| Cmd/Ctrl+G / Shift+G | Group / ungroup |
 | Cmd/Ctrl+A | Select all |
+| Cmd/Ctrl+E | Export as PNG (when no text object is selected) |
 | Cmd/Ctrl+0 | Reset zoom to 100% |
 | Cmd/Ctrl+= / - | Zoom in / out |
-| Cmd/Ctrl+E | Export as PNG |
 | Cmd/Ctrl+] (Shift+] ) | Bring forward (to front) |
 | Cmd/Ctrl+[ (Shift+[ ) | Send backward (to back) |
 | Cmd/Ctrl+Shift+Arrow | Align to edge (← left, → right, ↑ top, ↓ bottom) |
-| Cmd/Ctrl+Shift+C | Align horizontal center |
-| Cmd/Ctrl+Shift+M | Align vertical center |
-| Cmd/Ctrl+Shift+H | Distribute horizontally |
+| Cmd/Ctrl+Shift+L / R / T / B | Align left / right / top / bottom |
+| Cmd/Ctrl+Shift+M / C | Align horizontal / vertical centre |
+| Cmd/Ctrl+Shift+H / V | Flip horizontal / vertical |
 | Cmd/Ctrl+Shift+J | Distribute vertically |
+| Cmd/Ctrl+Alt+H / V | Distribute horizontal / vertical |
+| Text selected: Cmd/Ctrl+B / I / U | Bold / italic / underline |
+| Cmd/Ctrl+= / Shift+= | Subscript / superscript |
+| Cmd/Ctrl+L / E / R | Align the text left / centre / right |
+
+### Article
+| Shortcut | Action |
+|---|---|
+| Cmd/Ctrl+Shift+1…6 | Heading level 1–6 |
+| Cmd/Ctrl+Shift+7 / 8 / 9 | Bullet / numbered / task list |
+| Cmd/Ctrl+B / I / U / D | Bold / italic / underline / strikethrough |
+| Cmd/Ctrl+\` | Inline code |
+| Cmd/Ctrl+Shift+H | Highlight (==) |
+| Cmd/Ctrl+= / Shift+= | Subscript / superscript |
+| Cmd/Ctrl+> | Blockquote |
+| Cmd/Ctrl+Shift+\` | Code block |
+| Cmd/Ctrl+T | Insert a table skeleton |
+| Cmd/Ctrl+Enter | Manual page break (---) |
+| Cmd/Ctrl+K | Insert a link |
+| Alt+= | Insert a math block |
+| Cmd/Ctrl+Shift+C / V | Copy / paste as Markdown |
+| Cmd/Ctrl+Z / Y | Undo / redo |
+
+### Flow
+| Shortcut | Action |
+|---|---|
+| Cmd/Ctrl+Shift+L / R / T / B | Align left / right / top / bottom |
+| Cmd/Ctrl+Shift+M / C | Align horizontal / vertical centre |
+| Cmd/Ctrl+Shift+H / V | Flip horizontal / vertical |
+| Cmd/Ctrl+Shift+J | Distribute vertically |
+| Cmd/Ctrl+Alt+H / V | Distribute horizontal / vertical |
+| Cmd/Ctrl+Z / Shift+Z / Y | Undo / redo / redo |
+| Cmd/Ctrl+D | Duplicate the selection |
+| Cmd/Ctrl+C / V | Copy / paste |
+| Cmd/Ctrl+F | Paste in front |
+| Cmd/Ctrl+B | Paste in back |
+| Escape | Cancel connecting; close menus |
 
 ### Moleculer (3D View)
 | Shortcut | Action |

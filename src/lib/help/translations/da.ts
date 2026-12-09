@@ -40,76 +40,119 @@ Et typisk forløb fra rå data til publikationsfigur:
   },
   'keyboard-shortcuts': {
     title: 'Tastaturgenveje',
-    content: `### Generelt
+    content: `### Global
 | Genvej | Handling |
 |---|---|
 | Cmd/Ctrl+S | Gem projekt |
 | Cmd/Ctrl+Shift+S | Gem som… |
 | Cmd/Ctrl+O | Åbn projekt |
-| Cmd/Ctrl+W | Luk faneblad |
+| Cmd/Ctrl+W | Luk fane |
 | Cmd/Ctrl+Z | Fortryd |
-| Cmd/Ctrl+Shift+Z | Gentag |
-| Cmd/Ctrl+Shift+P | Kommandopalet |
-| Cmd/Ctrl+\\ | Del panel |
+| Cmd/Ctrl+Shift+Z | Annullér fortryd |
+| Cmd/Ctrl+Shift+P | Kommandopalette |
+| Cmd/Ctrl+\ | Opdel rude |
 | Cmd/Ctrl+, | Indstillinger |
+| Shift+Tab | Åbn dokumentskifteren (miniatureoversigt) og skift mellem ruder |
 | F1 | Åbn dokumentation |
+
+### Ark (DataViewer)
+| Genvej | Handling |
+|---|---|
+| Piletaster | Flyt den fokuserede celle; fra tabelkroppen går ↑/↓ også op i Titel / Enhed / Mærke-båndene |
+| Skriv et tegn | Begynd at redigere den valgte celle (skriv-for-at-redigere) |
+| Enter / F2 | Rediger den fokuserede celle; gem ændringen |
+| Tab | Gå til næste celle |
+| Dobbeltklik | Rediger cellen |
+| Cmd/Ctrl+C / X | Kopiér / klip markeringen |
+| Cmd/Ctrl+V | Sæt ind |
+| Cmd/Ctrl+F | Søg |
+| Cmd/Ctrl+H | Erstat |
+| Enter / Shift+Enter (søgepanel) | Næste / forrige forekomst |
+| Escape | Luk menuer og søgepanelet; afslut redigering |
+| Delete / Backspace | Slet de markerede rækker (Excel-stil, med bekræftelse) |
+
+### Graf (GraphViewer)
+| Genvej | Handling |
+|---|---|
+| Cmd/Ctrl+E | Eksportér grafen som PNG |
+| Shift+A | Åbn «Tilføj form»-menuen ved markøren |
+| Delete / Backspace | Slet den valgte form eller annotation |
+| Escape | Ryd markeringen |
+| Tekstform valgt: Cmd/Ctrl+B / I / U | Fed / kursiv / understreg |
+| Cmd/Ctrl+= / Shift+= | Sænket / hævet skrift |
+| Cmd/Ctrl+L / E / R | Venstre / midt / højrejustér teksten |
+
+### Sketcher
+| Genvej | Handling |
+|---|---|
+| Shift+A | Åbn den radiale toolhjul ved markøren |
+| Mellemrum | Vælg den sidst redigerede molekylefragment (tryk igen for at rydde) |
+| Escape | Fravælg og skift tilbage til rektangelmarkering (et åbent værktøjsmenu lukkes først) |
+| Redigering af atommærke: Cmd/Ctrl+= / Shift+= | Sænket / hævet skrift |
+| Cmd/Ctrl+Z / Y (Ketcher) | Fortryd / annullér fortryd |
+
+Øvrige værktøjstaster leveres af den indbyggede kemi-editor (Ketcher).
 
 ### Canvas
 | Genvej | Handling |
 |---|---|
-| V | Markeringsværktøj |
-| A | Direkte markering (redigér knudepunkter) |
-| P | Penneværktøj |
-| C | Skær |
-| S | Krumningspen |
-| L | Linje |
-| W | Bue |
-| B | Form (rektangel / ellipse) |
-| T | Tekst |
-| Esc | Skift til Markeringsværktøj |
-| Delete / Backspace | Slet markering |
-| Shift+D | Dupliker |
-| Cmd/Ctrl+C / V / X | Kopier / Indsæt / Klip |
-| Cmd/Ctrl+G | Gruppér |
-| Cmd/Ctrl+Shift+G | Opløs gruppe |
-| Cmd/Ctrl+A | Vælg alle |
+| V / A / H | Vælg / direkte valg / panorér værktøj |
+| P / C / S / I | Pen / klip / kurvepen / pipet |
+| Enter (pen / kurvepen) | Afslut stien |
+| Shift+A | Åbn Tilføj-menuen ved markøren; i tekststil-Tilføj-menuen placerer R E A P S L C T primitiven ved markøren |
+| Shift+D | Duplikér markeringen |
+| Delete / Backspace | Slet de valgte objekter |
+| Piletaster | Flyt det valgte objekt en anelse |
+| Cmd/Ctrl+D | Duplikér |
+| Cmd/Ctrl+G / Shift+G | Gruppér / opdel gruppe |
+| Cmd/Ctrl+A | Vælg alt |
+| Cmd/Ctrl+E | Eksportér som PNG (uden tekstvalg) |
 | Cmd/Ctrl+0 | Nulstil zoom til 100 % |
 | Cmd/Ctrl+= / - | Zoom ind / ud |
-| Cmd/Ctrl+E | Eksportér som PNG |
-| Cmd/Ctrl+] (Shift+] ) | Flyt frem (øverst) |
-| Cmd/Ctrl+[ (Shift+[ ) | Flyt tilbage (nederst) |
-| Cmd/Ctrl+Shift+Pil | Justér til kant (← venstre, → højre, ↑ top, ↓ bund) |
-| Cmd/Ctrl+Shift+C | Centrér vandret |
-| Cmd/Ctrl+Shift+M | Centrér lodret |
-| Cmd/Ctrl+Shift+H | Fordél vandret |
-| Cmd/Ctrl+Shift+J | Fordél lodret |
+| Cmd/Ctrl+] (Shift+] ) | Fremad (forrest) |
+| Cmd/Ctrl+[ (Shift+[ ) | Bagud (bagest) |
+| Cmd/Ctrl+Shift+piletaster | Justér til kant (← venstre, → højre, ↑ top, ↓ bund) |
+| Cmd/Ctrl+Shift+L / R / T / B | Venstre / højre / top / bundjustér |
+| Cmd/Ctrl+Shift+M / C | Vandret / lodret centrér |
+| Cmd/Ctrl+Shift+H / V | Spejlvend vandret / lodret |
+| Cmd/Ctrl+Shift+J | Fordel lodret |
+| Cmd/Ctrl+Alt+H / V | Fordel vandret / lodret |
+| Tekst valgt: Cmd/Ctrl+B / I / U | Fed / kursiv / understreg |
+| Cmd/Ctrl+= / Shift+= | Sænket / hævet skrift |
+| Cmd/Ctrl+L / E / R | Venstre / midt / højrejustér teksten |
 
-### Moleculer (3D-visning)
+### Artikel
 | Genvej | Handling |
 |---|---|
-| Træk med midterste knap | Roter |
-| Shift+midterste / højre | Panorer |
-| Alt+midterste | Nulstil visning |
-| Hjul | Zoom |
-| S | Vælg |
-| D | Afstand |
-| A | Vinkel |
-| W | Dihedral |
-| Cmd/Ctrl+B | Åbn dialogen for binding |
-| Cmd/Ctrl+E | Eksportér som PNG |
-| Esc | Frigør et markeret fragment |
+| Cmd/Ctrl+Shift+1…6 | Overskriftsniveau 1–6 |
+| Cmd/Ctrl+Shift+7 / 8 / 9 | Punktopstilling / nummereret / opgaveliste |
+| Cmd/Ctrl+B / I / U / D | Fed / kursiv / understreg / gennemstreg |
+| Cmd/Ctrl+\` | Inline-kode |
+| Cmd/Ctrl+Shift+H | Fremhæv (==) |
+| Cmd/Ctrl+= / Shift+= | Sænket / hævet skrift |
+| Cmd/Ctrl+> | Blokcitat |
+| Cmd/Ctrl+Shift+\` | Kodeblok |
+| Cmd/Ctrl+T | Indsæt tabelskeleton |
+| Cmd/Ctrl+Enter | Manuelt sideskift (---) |
+| Cmd/Ctrl+K | Indsæt link |
+| Alt+= | Indsæt matematikblok |
+| Cmd/Ctrl+Shift+C / V | Kopiér / indsæt som Markdown |
+| Cmd/Ctrl+Z / Y | Fortryd / annullér fortryd |
 
-### Projektudforsker (kontekstmenu)
+### Flow
 | Genvej | Handling |
 |---|---|
-| F2 | Omdøb det valgte (eller højreklikkede) dokument / mappe |
-| Cmd/Ctrl+W | Luk fanen for det højreklikkede (åbne) dokument |
-| X | Slet det højreklikkede dokument / mappe |
-| Cmd/Ctrl+C | Kopiér det højreklikkede dokument / mappe |
-| Cmd/Ctrl+V | Indsæt i den højreklikkede container |
-| Cmd/Ctrl+Shift+C | Kopiér typografi (kun grafdokumenter) |
-| Cmd/Ctrl+Shift+V | Indsæt typografi (kun grafdokumenter, når en typografi er holdt) |
-| Cmd/Ctrl+A | Vælg alle synlige dokumenter |`,
+| Cmd/Ctrl+Shift+L / R / T / B | Venstre / højre / top / bundjustér |
+| Cmd/Ctrl+Shift+M / C | Vandret / lodret centrér |
+| Cmd/Ctrl+Shift+H / V | Spejlvend vandret / lodret |
+| Cmd/Ctrl+Shift+J | Fordel lodret |
+| Cmd/Ctrl+Alt+H / V | Fordel vandret / lodret |
+| Cmd/Ctrl+Z / Shift+Z / Y | Fortryd / annullér fortryd / annullér fortryd |
+| Cmd/Ctrl+D | Duplikér markeringen |
+| Cmd/Ctrl+C / V | Kopiér / sæt ind |
+| Cmd/Ctrl+F | Sæt ind forrest |
+| Cmd/Ctrl+B | Sæt ind bagest |
+| Escape | Annullér forbindelse; luk menuer |`,
   },
   'project-files': {
     title: 'Projektfiler',

@@ -41,75 +41,118 @@ ChemThisTry 是一款跨平台的科研繪圖與分子建模軟體，集資料�
   'keyboard-shortcuts': {
     title: '鍵盤快捷鍵',
     content: `### 全域
-| 快捷鍵 | 操作 |
+| 快捷鍵 | 功能 |
 |---|---|
 | Cmd/Ctrl+S | 儲存專案 |
 | Cmd/Ctrl+Shift+S | 另存為… |
 | Cmd/Ctrl+O | 開啟專案 |
-| Cmd/Ctrl+W | 關閉標籤頁 |
+| Cmd/Ctrl+W | 關閉分頁 |
 | Cmd/Ctrl+Z | 復原 |
 | Cmd/Ctrl+Shift+Z | 重做 |
-| Cmd/Ctrl+Shift+P | 命令面板 |
-| Cmd/Ctrl+\\ | 拆分窗格 |
-| Cmd/Ctrl+, | 偏好設定 |
-| F1 | 開啟說明文件 |
+| Cmd/Ctrl+Shift+P | 指令面板 |
+| Cmd/Ctrl+\ | 分割窗格 |
+| Cmd/Ctrl+, | 首选项 |
+| Shift+Tab | 開啟文件切換器（縮圖總覽）並在窗格間循環 |
+| F1 | 開啟使用說明 |
+
+### 表格（DataViewer）
+| 快捷鍵 | 功能 |
+|---|---|
+| 方向键 | 移動焦點儲存格；從表體向上/下還會進入 Title / Unit / Label 表頭帶 |
+| 输入字符 | 在選中儲存格直接開始編輯（輸入即編輯） |
+| Enter / F2 | 編輯目前儲存格；確認修改 |
+| Tab | 移動到下一儲存格 |
+| 双击 | 編輯儲存格 |
+| Cmd/Ctrl+C / X | 複製 / 剪下選區 |
+| Cmd/Ctrl+V | 貼上 |
+| Cmd/Ctrl+F | 尋找 |
+| Cmd/Ctrl+H | 替换 |
+| Enter / Shift+Enter（尋找面板） | 下一個 / 上一個符合 |
+| Escape | 关闭菜单与尋找面板；退出编辑 |
+| Delete / Backspace | 刪除框選的列（Excel 式，含確認） |
+
+### 圖表（GraphViewer）
+| 快捷鍵 | 功能 |
+|---|---|
+| Cmd/Ctrl+E | 將圖表匯出為 PNG |
+| Shift+A | 在游標處開啟「新增圖形」選單 |
+| Delete / Backspace | 刪除選中的圖形或標註 |
+| Escape | 清除選取 |
+| 選中文字圖形：Cmd/Ctrl+B / I / U | 粗體 / 斜體 / 底線 |
+| Cmd/Ctrl+= / Shift+= | 下标 / 上标 |
+| Cmd/Ctrl+L / E / R | 文字左 / 中 / 右對齊 |
+
+### 結構式（Sketcher）
+| 快捷鍵 | 功能 |
+|---|---|
+| Shift+A | 在游標處開啟放射狀工具輪 |
+| Space | 選取最後操作的分子片段（再按一次取消） |
+| Escape | 取消選取並切回框選工具（若工具組彈出層已開啟則先關閉它） |
+| 編輯原子標籤：Cmd/Ctrl+= / Shift+= | 下标 / 上标 |
+| Cmd/Ctrl+Z / Y（Ketcher） | 復原 / 重做 |
+
+其餘工具鍵由內建化學編輯器（Ketcher）提供。
 
 ### 畫布（Canvas）
-| 快捷鍵 | 操作 |
+| 快捷鍵 | 功能 |
 |---|---|
-| V | 選擇工具 |
-| A | 直接選擇（編輯頂點） |
-| P | 鋼筆工具 |
-| C | 切割 |
-| S | 曲率鋼筆 |
-| L | 直線 |
-| W | 弧線 |
-| B | 形狀（矩形 / 橢圓） |
-| T | 文字 |
-| Esc | 切換到選擇工具 |
+| V / A / H | 選取 / 直接選取 / 平移工具 |
+| P / C / S / I | 鋼筆 / 裁切 / 曲率筆 / 取色器 |
+| Enter（钢笔 / 曲率笔） | 結束路徑 |
+| Shift+A | 在游標處開啟新增選單；文字樣式的新增選單開啟時，按 R E A P S L C T 在游標處放置對應圖形 |
+| Shift+D | 複製選取物件 |
 | Delete / Backspace | 刪除選取物件 |
-| Shift+D | 複製 |
-| Cmd/Ctrl+C / V / X | 複製 / 貼上 / 剪下 |
-| Cmd/Ctrl+G | 群組 |
-| Cmd/Ctrl+Shift+G | 取消群組 |
+| 方向键 | 微移選取物件 |
+| Cmd/Ctrl+D | 複製一份 |
+| Cmd/Ctrl+G / Shift+G | 群組 / 解除群組 |
 | Cmd/Ctrl+A | 全選 |
-| Cmd/Ctrl+0 | 重設縮放為 100% |
+| Cmd/Ctrl+E | 匯出為 PNG（未選取文字物件時） |
+| Cmd/Ctrl+0 | 縮放復位到 100% |
 | Cmd/Ctrl+= / - | 放大 / 縮小 |
-| Cmd/Ctrl+E | 匯出為 PNG |
-| Cmd/Ctrl+]（Shift+]） | 上移一層（移至頂層） |
-| Cmd/Ctrl+[（Shift+[） | 下移一層（移至底層） |
-| Cmd/Ctrl+Shift+方向鍵 | 對齊到邊緣（← 左，→ 右，↑ 上，↓ 下） |
-| Cmd/Ctrl+Shift+C | 水平置中對齊 |
-| Cmd/Ctrl+Shift+M | 垂直置中對齊 |
-| Cmd/Ctrl+Shift+H | 水平分布 |
-| Cmd/Ctrl+Shift+J | 垂直分布 |
+| Cmd/Ctrl+]（Shift+]） | 上移一層（置頂） |
+| Cmd/Ctrl+[（Shift+[） | 下移一層（置底） |
+| Cmd/Ctrl+Shift+方向键 | 對齊到邊緣（← 左、→ 右、↑ 上、↓ 下） |
+| Cmd/Ctrl+Shift+L / R / T / B | 左 / 右 / 上 / 下對齊 |
+| Cmd/Ctrl+Shift+M / C | 水平置中 / 垂直置中 |
+| Cmd/Ctrl+Shift+H / V | 水平 / 垂直翻轉 |
+| Cmd/Ctrl+Shift+J | 垂直分佈 |
+| Cmd/Ctrl+Alt+H / V | 水平 / 垂直分佈 |
+| 选中文本：Cmd/Ctrl+B / I / U | 粗體 / 斜體 / 底線 |
+| Cmd/Ctrl+= / Shift+= | 下标 / 上标 |
+| Cmd/Ctrl+L / E / R | 文字左 / 中 / 右對齊 |
 
-### 分子檢視器（Moleculer，3D 視圖）
-| 快捷鍵 | 操作 |
+### 文章（Articler）
+| 快捷鍵 | 功能 |
 |---|---|
-| 中鍵拖曳 | 旋轉 |
-| Shift+中鍵 / 右鍵拖曳 | 平移 |
-| Alt+中鍵 | 重設視圖 |
-| 滾輪 | 縮放 |
-| S | 選擇 |
-| D | 距離 |
-| A | 角度 |
-| W | 二面角 |
-| Cmd/Ctrl+B | 開啟成鍵對話框 |
-| Cmd/Ctrl+E | 匯出為 PNG |
-| Esc | 取消已選取的片段 |
+| Cmd/Ctrl+Shift+1…6 | 一至六級標題 |
+| Cmd/Ctrl+Shift+7 / 8 / 9 | 無序 / 有序 / 任務清單 |
+| Cmd/Ctrl+B / I / U / D | 粗體 / 斜體 / 底線 / 删除线 |
+| Cmd/Ctrl+\` | 行內程式碼 |
+| Cmd/Ctrl+Shift+H | 高亮（==） |
+| Cmd/Ctrl+= / Shift+= | 下标 / 上标 |
+| Cmd/Ctrl+> | 引用區塊 |
+| Cmd/Ctrl+Shift+\` | 程式碼區塊 |
+| Cmd/Ctrl+T | 插入表格骨架 |
+| Cmd/Ctrl+Enter | 手動分頁（---） |
+| Cmd/Ctrl+K | 插入連結 |
+| Alt+= | 插入數學公式區塊 |
+| Cmd/Ctrl+Shift+C / V | 以 Markdown 复制 / 貼上 |
+| Cmd/Ctrl+Z / Y | 復原 / 重做 |
 
-### 專案總管（右鍵選單）
-| 快捷鍵 | 操作 |
+### 流程圖（Flow）
+| 快捷鍵 | 功能 |
 |---|---|
-| F2 | 重新命名所選（或右鍵點擊）的文檔 / 資料夾 |
-| Cmd/Ctrl+W | 關閉所右鍵點擊（已開啟）文檔的標籤頁 |
-| X | 刪除所右鍵點擊的文檔 / 資料夾 |
-| Cmd/Ctrl+C | 複製所右鍵點擊的文檔 / 資料夾 |
-| Cmd/Ctrl+V | 貼上到所右鍵點擊的容器中 |
-| Cmd/Ctrl+Shift+C | 複製樣式（僅圖表文檔） |
-| Cmd/Ctrl+Shift+V | 貼上樣式（僅圖表文檔，且已複製樣式時） |
-| Cmd/Ctrl+A | 選取所有可見文檔 |`,
+| Cmd/Ctrl+Shift+L / R / T / B | 左 / 右 / 上 / 下對齊 |
+| Cmd/Ctrl+Shift+M / C | 水平置中 / 垂直置中 |
+| Cmd/Ctrl+Shift+H / V | 水平 / 垂直翻轉 |
+| Cmd/Ctrl+Shift+J | 垂直分佈 |
+| Cmd/Ctrl+Alt+H / V | 水平 / 垂直分佈 |
+| Cmd/Ctrl+Z / Shift+Z / Y | 復原 / 重做 / 重做 |
+| Cmd/Ctrl+D | 複製選取節點 |
+| Cmd/Ctrl+C / V | 复制 / 貼上 |
+| Cmd/Ctrl+F | 貼上到前层 |
+| Cmd/Ctrl+B | 貼上到后层 |
+| Escape | 取消連接；關閉選單 |`,
   },
   'project-files': {
     title: '專案檔案',

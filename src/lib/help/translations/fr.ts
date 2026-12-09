@@ -41,76 +41,119 @@ Un flux de travail type, des données brutes à la figure de publication :
   },
   'keyboard-shortcuts': {
     title: 'Raccourcis clavier',
-    content: `### Général
+    content: `### Global
 | Raccourci | Action |
 |---|---|
 | Cmd/Ctrl+S | Enregistrer le projet |
 | Cmd/Ctrl+Shift+S | Enregistrer sous… |
-| Cmd/Ctrl+O | Ouvrir le projet |
+| Cmd/Ctrl+O | Ouvrir un projet |
 | Cmd/Ctrl+W | Fermer l'onglet |
 | Cmd/Ctrl+Z | Annuler |
 | Cmd/Ctrl+Shift+Z | Rétablir |
 | Cmd/Ctrl+Shift+P | Palette de commandes |
-| Cmd/Ctrl+\\ | Scinder le volet |
+| Cmd/Ctrl+\ | Diviser le volet |
 | Cmd/Ctrl+, | Préférences |
+| Shift+Tab | Ouvrir le sélecteur de documents (aperçu miniatures) et circuler entre les volets |
 | F1 | Ouvrir la documentation |
 
-### Canvas
+### Feuille (DataViewer)
 | Raccourci | Action |
 |---|---|
-| V | Outil Sélection |
-| A | Sélection directe (édition des sommets) |
-| P | Outil Plume |
-| C | Couper |
-| S | Plume de courbure |
-| L | Ligne |
-| W | Arc |
-| B | Forme (rectangle / ellipse) |
-| T | Texte |
-| Esc | Basculer vers l'outil Sélection |
-| Delete / Backspace | Supprimer la sélection |
-| Shift+D | Dupliquer |
-| Cmd/Ctrl+C / V / X | Copier / Coller / Couper |
-| Cmd/Ctrl+G | Grouper |
-| Cmd/Ctrl+Shift+G | Dégrouper |
+| Flèches | Déplacer la cellule focalisée ; depuis le corps, ↑/↓ remonte aussi dans les bandes d'en-tête Title / Unit / Label |
+| Saisir un caractère | Commencer à éditer la cellule sélectionnée (saisie directe) |
+| Entrée / F2 | Éditer la cellule courante ; valider la saisie |
+| Tab | Passer à la cellule suivante |
+| Double-clic | Éditer la cellule |
+| Cmd/Ctrl+C / X | Copier / couper la sélection |
+| Cmd/Ctrl+V | Coller |
+| Cmd/Ctrl+F | Rechercher |
+| Cmd/Ctrl+H | Remplacer |
+| Entrée / Maj+Entrée (panneau de recherche) | Occurrence suivante / précédente |
+| Échap | Fermer les menus et le panneau de recherche ; quitter l'édition |
+| Suppr / Retour arrière | Supprimer les lignes de la sélection rectangulaire (à la Excel, avec confirmation) |
+
+### Graphique (GraphViewer)
+| Raccourci | Action |
+|---|---|
+| Cmd/Ctrl+E | Exporter le graphique en PNG |
+| Maj+A | Ouvrir le menu « Ajouter une forme » au curseur |
+| Suppr / Retour arrière | Supprimer la forme ou l'annotation sélectionnée |
+| Échap | Effacer la sélection |
+| Forme de texte sélectionnée : Cmd/Ctrl+B / I / U | Gras / italique / souligné |
+| Cmd/Ctrl+= / Maj+= | Indice / exposant |
+| Cmd/Ctrl+L / E / R | Aligner le texte à gauche / au centre / à droite |
+
+### Sketcher
+| Raccourci | Action |
+|---|---|
+| Maj+A | Ouvrir la molette d'outils radiale au curseur |
+| Espace | Sélectionner la dernière molécule manipulée (represser pour effacer) |
+| Échap | Désélectionner et revenir à l'outil de sélection rectangulaire (un second appui ferme d'abord le menu d'outils ouvert) |
+| Édition d'étiquette d'atome : Cmd/Ctrl+= / Maj+= | Indice / exposant |
+| Cmd/Ctrl+Z / Y (Ketcher) | Annuler / rétablir |
+
+Les autres touches d'outils sont fournies par l'éditeur chimique intégré (Ketcher).
+
+### Canevas (Canvas)
+| Raccourci | Action |
+|---|---|
+| V / A / H | Outil sélection / sélection directe / panoramique |
+| P / C / S / I | Crayon / découpe / crayon de courbure / pipette |
+| Entrée (crayon / courbure) | Terminer le tracé |
+| Maj+A | Ouvrir le menu Ajout au curseur ; menu Ajout en mode texte ouvert, R E A P S L C T déposent la primitive au curseur |
+| Maj+D | Dupliquer la sélection |
+| Suppr / Retour arrière | Supprimer les objets sélectionnés |
+| Flèches | Déplacer finement l'objet sélectionné |
+| Cmd/Ctrl+D | Dupliquer |
+| Cmd/Ctrl+G / Maj+G | Grouper / dé grouper |
 | Cmd/Ctrl+A | Tout sélectionner |
+| Cmd/Ctrl+E | Exporter en PNG (si aucun texte sélectionné) |
 | Cmd/Ctrl+0 | Réinitialiser le zoom à 100 % |
 | Cmd/Ctrl+= / - | Zoom avant / arrière |
-| Cmd/Ctrl+E | Exporter en PNG |
-| Cmd/Ctrl+] (Shift+] ) | Monter d'un niveau (au premier plan) |
-| Cmd/Ctrl+[ (Shift+[ ) | Descendre d'un niveau (en arrière-plan) |
-| Cmd/Ctrl+Shift+Flèche | Aligner sur le bord (← gauche, → droite, ↑ haut, ↓ bas) |
-| Cmd/Ctrl+Shift+C | Aligner au centre horizontal |
-| Cmd/Ctrl+Shift+M | Aligner au centre vertical |
-| Cmd/Ctrl+Shift+H | Distribuer horizontalement |
-| Cmd/Ctrl+Shift+J | Distribuer verticalement |
+| Cmd/Ctrl+] (Maj+] ) | Avancer (premier plan) |
+| Cmd/Ctrl+[ (Maj+[ ) | Reculer (arrière-plan) |
+| Cmd/Ctrl+Maj+Flèches | Aligner sur le bord (← gauche, → droite, ↑ haut, ↓ bas) |
+| Cmd/Ctrl+Maj+L / R / T / B | Aligner à gauche / droite / en haut / en bas |
+| Cmd/Ctrl+Maj+M / C | Centrer horizontalement / verticalement |
+| Cmd/Ctrl+Maj+H / V | Retourner horizontalement / verticalement |
+| Cmd/Ctrl+Maj+J | Distribuer verticalement |
+| Cmd/Ctrl+Alt+H / V | Distribuer horizontalement / verticalement |
+| Texte sélectionné : Cmd/Ctrl+B / I / U | Gras / italique / souligné |
+| Cmd/Ctrl+= / Maj+= | Indice / exposant |
+| Cmd/Ctrl+L / E / R | Aligner le texte à gauche / au centre / à droite |
 
-### Moleculer (vue 3D)
+### Article
 | Raccourci | Action |
 |---|---|
-| Glisser le bouton du milieu | Rotation |
-| Shift+bouton du milieu / droit | Translation |
-| Alt+bouton du milieu | Réinitialiser la vue |
-| Molette | Zoom |
-| S | Sélection |
-| D | Distance |
-| A | Angle |
-| W | Dièdre |
-| Cmd/Ctrl+B | Ouvrir la boîte de dialogue de liaison |
-| Cmd/Ctrl+E | Exporter en PNG |
-| Esc | Désarmer un fragment sélectionné |
+| Cmd/Ctrl+Maj+1…6 | Titre de niveau 1 à 6 |
+| Cmd/Ctrl+Maj+7 / 8 / 9 | Liste à puces / numérotée / de tâches |
+| Cmd/Ctrl+B / I / U / D | Gras / italique / souligné / barré |
+| Cmd/Ctrl+\` | Code en ligne |
+| Cmd/Ctrl+Maj+H | Surlignage (==) |
+| Cmd/Ctrl+= / Maj+= | Indice / exposant |
+| Cmd/Ctrl+> | Citation |
+| Cmd/Ctrl+Maj+\` | Bloc de code |
+| Cmd/Ctrl+T | Insérer un squelette de tableau |
+| Cmd/Ctrl+Entrée | Saut de page manuel (---) |
+| Cmd/Ctrl+K | Insérer un lien |
+| Alt+= | Insérer un bloc mathématique |
+| Cmd/Ctrl+Maj+C / V | Copier / coller en Markdown |
+| Cmd/Ctrl+Z / Y | Annuler / rétablir |
 
-### Explorateur de projet (menu contextuel)
+### Flow
 | Raccourci | Action |
 |---|---|
-| F2 | Renommer le document / dossier sélectionné (ou cliqué droit) |
-| Cmd/Ctrl+W | Fermer l'onglet du document cliqué droit (ouvert) |
-| X | Supprimer le document / dossier cliqué droit |
-| Cmd/Ctrl+C | Copier le document / dossier cliqué droit |
-| Cmd/Ctrl+V | Coller dans le conteneur cliqué droit |
-| Cmd/Ctrl+Shift+C | Copier le style (documents graphiques uniquement) |
-| Cmd/Ctrl+Shift+V | Coller le style (documents graphiques uniquement, si un style est disponible) |
-| Cmd/Ctrl+A | Sélectionner tous les documents visibles |`,
+| Cmd/Ctrl+Maj+L / R / T / B | Aligner à gauche / droite / en haut / en bas |
+| Cmd/Ctrl+Maj+M / C | Centrer horizontalement / verticalement |
+| Cmd/Ctrl+Maj+H / V | Retourner horizontalement / verticalement |
+| Cmd/Ctrl+Maj+J | Distribuer verticalement |
+| Cmd/Ctrl+Alt+H / V | Distribuer horizontalement / verticalement |
+| Cmd/Ctrl+Z / Maj+Z / Y | Annuler / rétablir / rétablir |
+| Cmd/Ctrl+D | Dupliquer la sélection |
+| Cmd/Ctrl+C / V | Copier / coller |
+| Cmd/Ctrl+F | Coller au premier plan |
+| Cmd/Ctrl+B | Coller à l'arrière-plan |
+| Échap | Annuler la connexion ; fermer les menus |`,
   },
   'project-files': {
     title: 'Fichiers de projet',
