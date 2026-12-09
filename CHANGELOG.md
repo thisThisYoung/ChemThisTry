@@ -5,6 +5,24 @@
 
 ***
 
+## [0.2.0] - 2026-12-09
+
+这一版把「源码构建与正式包一致」和「图文件自己带着数据」立成默认行为。从源码安装即可复现发布版的结构式渲染；导出的图可以被程序无损读回，不必再从图上猜数。
+
+### 新增 (Added)
+
+* **作图导出嵌入 dFIG**：GraphViewer 导出的 SVG / PNG / PDF，在 Python 侧车装有 `pydfig` 时写入精确曲线数据（dFIG 2.0）。一份图同时是给人看的图和给程序读的数据。侧车未安装该包时导出与从前相同，画面不变。仓库内置 `python/pydfig`，`scripts/setup_sidecar.sh` 会一并安装。
+
+* **Agent 读写文章与流程图**：新增 `add_article` / `read_article` / `add_flow` / `read_flow`。文章和流程图与数据表、结构式一样，可以由应用内智能体按名称创建和读取。
+
+### 变更 (Changed)
+
+* **文档类型收成一份**：`article` 与 `flowviewer` 并入 `src/types` 的 `DocType`，插件 API 改为引用这一份，不再各写一套。
+
+* **安装时自动打依赖补丁**：`npm install` 通过 `scripts/apply-patches.mjs` 应用 `patches/` 中的 Ketcher、tiptap-markdown、codemirror 补丁；已经打上的会跳过。源码构建的 Sketcher 与正式包对齐，不必再手敲 `git apply`。
+
+* **`npm test` 收拢已有脚本**：一条命令运行 `scripts/test_*.mjs` 与 `scripts/verify_*.mjs`。绘图、公式和文章导出的现有检查有了统一入口。
+
 ## [0.1.7] - 2026-12-01
 
 ### 新增 (Added)

@@ -54,14 +54,13 @@ ChemThisTry 由七个相互联动的模块组成，共享一个无限画布工�
 - 首选项 Preferences: 左侧分组导航 + 内容区的主从式设置面板，涵盖外观 / 主题、图表默认、导出默认、快捷键一览、AI 助手、插件；支持顶部搜索定位与分区 / 全局「恢复默认」。A master-detail settings panel (grouped left-side navigation + content area) covering appearance / theme, graph defaults, export defaults, a keyboard-shortcut reference, the AI assistant, and plugins — with a search box and per-section / global "Reset to defaults".
 - 帮助中心 Help center: 内置的分节文档（快速上手、各模块指南、疑难排查）与「关于」页（版本号、官网 / 源码链接、许可证、技术栈）。Built-in sectioned documentation (getting started, per-module guides, troubleshooting) plus an About page (version, website / source links, license, tech stack).
 
-### ✨ v0.1.7 新增 What's new in v0.1.7
+### ✨ v0.2.0 新增 What's new in v0.2.0
 
-- **绘图控制台误差棒全面升级:** 新增 X 轴误差棒（水平、逐点含端帽）；柱宽设置过宽时误差棒精确对齐每根柱子的实际中心；柱状图数值标签可锚定在误差棒端帽上方，不再被遮挡。Upgraded error bars: new X (horizontal) error bars with caps, precise centering on over-wide bars, and value labels anchored above the caps.
-- **散点标记扩充至 12 种:** 新增圆角矩形、图钉、箭头与四种空心标记。Scatter markers expanded to 12 shapes (round rect, pin, arrow, and four hollow variants).
-- **统一取色器:** 全应用 19 处颜色控件统一为新取色弹层（色板 + 色相条 + RGB / Hex 输入 + 草稿式确定）。A unified color picker across 19 color controls (palette + hue bar + RGB / Hex input, draft-then-confirm editing).
-- **DataViewer 选区增强:** Shift+方向键扩展选区、整行 / 整列拖选与点击选择。Enhanced selection: Shift+Arrow extension, whole-row / whole-column drag and click selection.
-- **拖入数据文件直接导入:** 数据文件拖入窗口即弹出导入对话框，支持批量。Drag data files onto the window to open the import dialog (batch supported).
-- **Sketcher 拖拽与导出修复:** 拖动 modifier 语义对齐画布（Ctrl=复制、Shift=轴向锁定），原子别名标签对齐修正，→ Canvas 导出所见即所得。Sketcher drag modifiers aligned with the canvas, alias label alignment fixed, and WYSIWYG → Canvas export.
+这一版让源码构建与正式包对齐，并让导出的图自己带上可解码的数据。This release makes a source build match the official package, and makes an exported figure carry data a program can read back exactly.
+
+- **作图导出嵌入 dFIG:** SVG / PNG / PDF 在侧车装有 `pydfig` 时写入精确曲线数据，图仍可正常打开。没有该包时导出与从前相同。Graph exports embed exact series data as dFIG when the sidecar has `pydfig`. Without it, export is unchanged.
+- **Agent 可读写文章与流程图:** 新增文章和流程图的创建、读取工具；这两类文档与其余文档共用同一份类型定义。The agent can create and read articles and flowcharts, and those types now share one document-type list with the rest of the app.
+- **安装即打补丁、一条命令跑检查:** `npm install` 自动应用 `patches/`；`npm test` 跑已有的 `test_*.mjs` / `verify_*.mjs`。Install applies the dependency patches automatically, and `npm test` runs the existing script checks.
 
 完整变更见 [CHANGELOG.md](CHANGELOG.md)。For the full history, see the [changelog](CHANGELOG.md).
 
@@ -73,11 +72,11 @@ macOS / Windows / Linux 的预编译安装包发布在 Releases 页面。Pre-bui
 
 | 平台 Platform | 文件 File |
 |---------------|-----------|
-| macOS（Apple Silicon） | `ChemThisTry-0.1.7-arm64.dmg` |
-| macOS（Intel） | `ChemThisTry-0.1.7.dmg` |
-| Windows | `ChemThisTry Setup 0.1.7.exe` |
-| Linux（便携版 portable） | `ChemThisTry-0.1.7.AppImage` |
-| Linux（Debian/Ubuntu） | `chemthistry_0.1.7_amd64.deb` |
+| macOS（Apple Silicon） | `ChemThisTry-0.2.0-arm64.dmg` |
+| macOS（Intel） | `ChemThisTry-0.2.0.dmg` |
+| Windows | `ChemThisTry Setup 0.2.0.exe` |
+| Linux（便携版 portable） | `ChemThisTry-0.2.0.AppImage` |
+| Linux（Debian/Ubuntu） | `chemthistry_0.2.0_amd64.deb` |
 
 下载对应平台的文件按常规安装即可，无需账号或构建步骤。Apple Silicon（M 系列）Mac 用 `-arm64` 版本；Intel Mac 用无芯片后缀的版本。Download the file for your platform and install as usual — no account or build step required. On Apple Silicon Macs use the `-arm64` build; Intel Macs use the file with no arch suffix.
 
@@ -98,8 +97,8 @@ macOS / Windows / Linux 的预编译安装包发布在 Releases 页面。Pre-bui
 2. 点仍要运行。Click Run anyway.
 
 ### Linux
-- **AppImage:** 赋予执行权限后运行。chmod +x then run: `chmod +x ChemThisTry-0.1.7.AppImage`
-- **.deb:** 用 `sudo dpkg -i chemthistry_0.1.7_amd64.deb` 安装，缺依赖时 `sudo apt-get install -f` 补齐。Install with `sudo dpkg -i chemthistry_0.1.7_amd64.deb` (resolve deps via `sudo apt-get install -f` if needed).
+- **AppImage:** 赋予执行权限后运行。chmod +x then run: `chmod +x ChemThisTry-0.2.0.AppImage`
+- **.deb:** 用 `sudo dpkg -i chemthistry_0.2.0_amd64.deb` 安装，缺依赖时 `sudo apt-get install -f` 补齐。Install with `sudo dpkg -i chemthistry_0.2.0_amd64.deb` (resolve deps via `sudo apt-get install -f` if needed).
 
 ## Python 侧车 Python sidecar
 
@@ -181,7 +180,7 @@ npm run dist:linux    # Linux .AppImage + .deb
 ## 项目状态 Status
 
 - 源码已在本仓库以 Apache-2.0 公开，欢迎 Issue / PR。The full source is now published in this repository under Apache-2.0 — issues and PRs are welcome.
-- 当前版本 v0.1.7（2026-12）。Current release: v0.1.7 (Dec 2026).
+- 当前版本 v0.2.0（2026-12）。Current release: v0.2.0 (Dec 2026).
 - 当前构建未签名，签名 / 公证在计划中。Builds are currently unsigned; signing / notarization is planned.
 - 桌面端（macOS / Windows / Linux）为唯一维护目标，可从源码构建。The desktop app (macOS / Windows / Linux) is the sole maintained target and can be built from source.
 

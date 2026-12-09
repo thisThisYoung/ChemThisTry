@@ -1,6 +1,6 @@
 {
   "name": "chemthistry",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "ChemThisTry - All-in-One Scientific Visualization Workstation",
   "main": "out/main/index.js",
   "author": "ChemThisTry Team",
