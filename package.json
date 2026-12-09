@@ -20,6 +20,7 @@
     "preview": "electron-vite preview",
     "dev:web": "NODE_OPTIONS=\"--max-old-space-size=8192\" vite --config vite.web.config.ts",
     "build:web": "NODE_OPTIONS=\"--max-old-space-size=8192\" vite build --config vite.web.config.ts",
+    "build:web:harmony": "CTT_HARMONY_BUILD=1 NODE_OPTIONS=\"--max-old-space-size=8192\" vite build --config vite.web.config.ts",
     "gen:icon": "python3 scripts/gen-layered-icon.py",
     "cap:copy": "cap copy",
     "cap:sync": "cap sync",

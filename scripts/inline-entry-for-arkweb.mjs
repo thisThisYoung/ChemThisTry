@@ -22,8 +22,8 @@ const htmlPath = resolve(dir, 'index.html')
 const jsPath = resolve(dir, 'assets/index.js')
 const cssPath = resolve(dir, 'assets/index.css')
 
-if (!existsSync(htmlPath) || !existsSync(jsPath) || !existsSync(cssPath)) {
-  console.error('inline-entry-for-arkweb: missing one of index.html / assets/index.js / assets/index.css under', dir)
+if (!existsSync(htmlPath) || !existsSync(jsPath)) {
+  console.error('inline-entry-for-arkweb: missing index.html or assets/index.js under', dir)
   process.exit(1)
 }
 
@@ -31,17 +31,17 @@ let html = readFileSync(htmlPath, 'utf8')
 // Escape any literal closing tags so the inlined source cannot terminate the
 // surrounding <script>/<style> early.
 const js = readFileSync(jsPath, 'utf8').replace(/<\/script/gi, '<\\/script')
-const css = readFileSync(cssPath, 'utf8').replace(/<\/style/gi, '<\\/style')
+// CSS is OPTIONAL: the single-IIFE monolith build (vite.web.config.ts,
+// format:'iife' + inlineDynamicImports) has Vite inject ALL styles into the JS
+// bundle at runtime (no assets/index.css is emitted), while the ESM split
+// build emits one. Handle both.
+const css = existsSync(cssPath) ? readFileSync(cssPath, 'utf8').replace(/<\/style/gi, '<\\/style') : ''
 
-const scriptRe = /<script[^>]*\ssrc=["']\.\/assets\/index\.js["'][^>]*>\s*<\/script>/
+const scriptRe = /<script([^>]*\ssrc=["']\.\/assets\/index\.js["'][^>]*)>\s*<\/script>/
 const linkRe = /<link[^>]*\shref=["']\.\/assets\/index\.css["'][^>]*>/
 
 if (!scriptRe.test(html)) {
   console.error('inline-entry-for-arkweb: entry <script src="./assets/index.js"> not found in', htmlPath)
-  process.exit(1)
-}
-if (!linkRe.test(html)) {
-  console.error('inline-entry-for-arkweb: <link href="./assets/index.css"> not found in', htmlPath)
   process.exit(1)
 }
 
@@ -50,8 +50,21 @@ if (!linkRe.test(html)) {
 // JS/CSS), and a string replacement would treat `$&` as "the whole match" and
 // re-inject the external <script> tag back into the source — re-breaking the
 // page. A function return value is inserted verbatim.
-html = html.replace(scriptRe, () => `<script type="module">${js}</script>`)
-html = html.replace(linkRe, () => `<style>${css}</style>`)
+//
+// ALWAYS inline the entry as a CLASSIC <script>. Vite tags the IIFE-monolith
+// entry `<script type="module" crossorigin>` even though the bundle is an
+// IIFE (format:'iife'), and executing an IIFE bundle as a module changes
+// semantics (strict mode + top-level `this` becoming undefined) — legacy libs
+// in the bundle rely on the global `this`. The v0.1.6 verified-working
+// monolith shipped as a classic script; keep it that way.
+html = html.replace(scriptRe, () => `<script>${js}</script>`)
+if (css) {
+  if (!linkRe.test(html)) {
+    console.error('inline-entry-for-arkweb: <link href="./assets/index.css"> not found in', htmlPath)
+    process.exit(1)
+  }
+  html = html.replace(linkRe, () => `<style>${css}</style>`)
+}
 
 writeFileSync(htmlPath, html, 'utf8')
 console.log(

@@ -48,6 +48,12 @@ export function initPwa(): void {
   // Capacitor (iOS/Android) wraps the bundle in a native WebView where service
   // workers are unsupported/unreliable and add nothing — skip registration there.
   if ((window as unknown as { Capacitor?: unknown }).Capacitor) return
+  // HarmonyOS ArkWeb served from the native loopback asset server
+  // (http://127.0.0.1): SW registration WOULD succeed here, but sw.js is
+  // cache-first with a fixed cache name, so a cached old bundle would shadow
+  // every app update delivered through the store. The loopback server is
+  // always fresh (Cache-Control: no-cache), so skip SW entirely on ArkWeb.
+  if (typeof navigator !== 'undefined' && /ArkWeb/i.test(navigator.userAgent)) return
   // Register after load so it never competes with first paint / Pyodide fetch.
   const register = () => {
     const base = (import.meta.env.BASE_URL as string | undefined) ?? './'

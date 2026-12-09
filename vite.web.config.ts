@@ -19,6 +19,10 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// HarmonyOS/ArkWeb builds use the single-IIFE monolith; regular web deploys
+// keep real code splitting. Set with `npm run build:web:harmony`.
+const HARMONY = !!process.env.CTT_HARMONY_BUILD
+
 export default defineConfig({
   // Root is the renderer source directory, same as the electron-vite renderer.
   root: 'src',
@@ -74,32 +78,38 @@ export default defineConfig({
       transformMixedEsModules: true,
     },
     rollupOptions: {
-      // Emit ES modules with REAL code splitting. The app is already written
-      // for this: every heavy viewer (Ketcher / 3Dmol / ECharts / …) is reached
-      // through `lazy()` + dynamic `import()` in src/components/workspace/
-      // viewerChunks.ts, so Rollup produces one small entry chunk plus separate
-      // on-demand viewer chunks. The cold start then only parses/compiles the
-      // core (a few MB) instead of the whole ~40 MB single IIFE — this is what
-      // makes the HarmonyOS/ArkWeb cold start fast.
+      // ESM with REAL code splitting for BOTH the web deploy and HarmonyOS.
+      // Every heavy viewer (Ketcher / 3Dmol / ECharts / …) is reached through
+      // lazy() + dynamic import() in src/components/workspace/viewerChunks.ts,
+      // so Rollup emits one small entry chunk plus separate on-demand viewer
+      // chunks — the cold start only parses/compiles the core (a few MB).
       //
-      // Previously this was `format: 'iife'` + `inlineDynamicImports: true`,
-      // folding everything into ONE classic <script> (the old ~41 MB monolith).
-      // Dropping `inlineDynamicImports` gives real code splitting, but ArkWeb
-      // STILL cannot fetch ES-module sub-resources from $rawfile (opaque
-      // null-origin + `crossorigin` => CORS block => blank WebView), so an
-      // onInterceptRequest shim in Index.ets proved unreliable for MODULE
-      // sub-resources. The pragmatic fix (harmonyos/sync-web.sh ->
-      // scripts/inline-entry-for-arkweb.mjs) inlines ONLY the entry
-      // index.js + index.css into index.html, so the cold start makes ZERO
-      // external module requests. The heavy viewer chunks stay as on-demand
-      // dynamic imports (served lazily; they still need a fetch/intercept path
-      // under ArkWeb and are validated separately). Do NOT re-enable
-      // inlineDynamicImports — that would also inline the 24 MB Ketcher chunk.
+      // HarmonyOS/ArkWeb can now use this too: the app is served by a LOOPBACK
+      // HTTP SERVER (harmonyos/.../localassetserver/LocalAssetServer.ets →
+      // http://127.0.0.1:47613) instead of $rawfile, so dynamic import() /
+      // CSS preload / wasm run with standard HTTP semantics. History:
+      //   • $rawfile + onInterceptRequest: module sub-resources CORS-blocked
+      //     on device (v0.1.7 verdict) → dead end for dynamic imports.
+      //   • single-IIFE monolith (v0.1.6-style): worked, but ArkWeb compiled
+      //     ~39 MB before the first frame — unacceptable cold start.
+      //   • loopback server: the proper fix (2026-12-05).
+      //
+      // CTT_HARMONY_BUILD=1 (`npm run build:web:harmony`) still exists as an
+      // EMERGENCY FALLBACK: it folds everything into one classic script that
+      // runs from $rawfile alone. Only use it if the loopback server fails on
+      // device (then also revert harmonyos/sync-web.sh to the inlining mode).
       output: {
-        format: 'es',
-        entryFileNames: 'assets/index.js',
-        chunkFileNames: 'assets/[name].js',
-        assetFileNames: 'assets/[name][extname]',
+        format: HARMONY ? 'iife' : 'es',
+        ...(HARMONY ? { inlineDynamicImports: true } : {}),
+        // Web deploy: content-hash file names → every release gets fresh URLs,
+        // so browser caches can never shadow an update (the 0.1.6→0.1.7
+        // "still shows old version" bug was exactly this: fixed name
+        // assets/index.js + no cache headers = stale heuristic caching).
+        // HARMONY keeps FIXED names: sync-web.sh + inline-entry-for-arkweb.mjs
+        // match `src="./assets/index.js"` literally.
+        entryFileNames: HARMONY ? 'assets/index.js' : 'assets/[name]-[hash].js',
+        chunkFileNames: HARMONY ? 'assets/[name].js' : 'assets/[name]-[hash].js',
+        assetFileNames: HARMONY ? 'assets/[name][extname]' : 'assets/[name]-[hash][extname]',
       },
       // 3dmol (3D molecular viewer) uses `eval` internally for dynamic
       // parsing. esbuild warns about it but does NOT rewrite it, so the
@@ -123,12 +133,10 @@ export default defineConfig({
   plugins: [
     react(),
     // NOTE: the old `strip-module-crossorigin-for-arkweb` and
-    // `inline-bundle-for-arkweb` plugins were removed. They forced a single
-    // inlined classic <script> to work around ArkWeb blocking $rawfile sub-
-    // resource loads. With real code splitting (format: 'es', no
-    // inlineDynamicImports) the build now emits separate chunk files; those are
-    // served from rawfile by `onLoadIntercept` in harmonyos/.../Index.ets with
-    // the correct MIME + CORS, so neither plugin is needed. Harmless for normal
-    // browsers (which serve the chunks as standard ES modules).
+    // `inline-bundle-for-arkweb` plugins were removed. The build is a single
+    // IIFE monolith again (see rollupOptions.output above); the only remaining
+    // external sub-resources are assets/index.js + index.css, which
+    // harmonyos/sync-web.sh -> scripts/inline-entry-for-arkweb.mjs inlines
+    // into the rawfile copy of index.html for ArkWeb.
   ],
 })
