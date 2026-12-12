@@ -19,6 +19,8 @@ const zhCN = {
   'general.invertWheelHint': '翻转数字输入框（W/H、位置、角度等）上鼠标/触控板滚轮的方向。如果发现向上滚是增大而非减小，请开启此项。',
   'general.agentBridge': '允许外部 Agent 连接（MCP）',
   'general.agentBridgeHint': '允许本机上的 AI 助手软件（支持 MCP 协议）通过受 token 保护的本地连接读取和编辑当前打开的工程。默认关闭；Agent 接入时应用需处于运行状态。',
+  'general.agentReadOnly': 'Agent 只读模式',
+  'general.agentReadOnlyHint': 'Agent 只能读取工程（列出文档、查看表格与图表等），任何修改操作（包括运行 Python）都会被拒绝。即时生效，无需重启。',
   'general.moleculerControlScheme': 'Moleculer 视图控制方式',
   'general.moleculerControlSchemeHint': '三维分子视图的鼠标操作风格，可选择与你习惯一致的方案（Blender、3ds Max 或晶体查看器）。',
   'moleculer.controlScheme.blender': 'Blender',

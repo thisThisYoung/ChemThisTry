@@ -1,3 +1,58 @@
+# chemthis-mcp
+
+MCP server for [ChemThisTry](https://github.com/thisThisYoung/ChemThisTry) — lets MCP-capable AI agents (WorkBuddy, Claude Desktop, …) read and edit an **open ChemThisTry desktop project**: sheets, graphs, chemical structures, canvas drawings, articles and flows, plus run Python in the app's scientific runtime.
+
+## How it works
+
+This package is a thin **stdio proxy**. It speaks MCP to the agent and forwards tool calls over loopback HTTP to the running ChemThisTry desktop app, which publishes a token-protected discovery file while its agent bridge is enabled.
+
+```
+agent ⇄ (MCP stdio) ⇄ chemthis-mcp ⇄ (127.0.0.1 HTTP) ⇄ ChemThisTry app
+```
+
+## Setup
+
+1. In ChemThisTry: **Edit → Preferences → General → "Allow external agents to connect (MCP)"** (off by default). Optional: enable **read-only mode** right below it.
+2. Add to your agent's MCP config:
+
+```json
+{
+  "command": "npx",
+  "args": ["-y", "chemthis-mcp"]
+}
+```
+
+or with a local clone of the repository:
+
+```json
+{
+  "command": "node",
+  "args": ["/path/to/ChemThisTry/mcp/stdio.mjs"]
+}
+```
+
+3. The app must be running while the agent works; otherwise the proxy returns a clear "not reachable" error.
+
+## Tools
+
+The proxy exposes the app's full tool set (about 26 tools, read + write): create/edit sheets, create graphs, fit curves, add structures from SMILES/MOL, create canvas/article/flow documents, export documents, and `run_python` — the app's shared Pyodide runtime with numpy / scipy / pandas / matplotlib, including a `graph()` helper that turns a DataFrame into a ChemThisTry chart.
+
+In the app's read-only mode, only read-shaped tools are allowed; `run_python` is rejected.
+
+## Security
+
+- Nothing is exposed until the user enables the bridge in Preferences.
+- Loopback only (`127.0.0.1`), random port, Bearer token, discovery file readable by the current user only.
+- Every agent edit marks the document unsaved — the app prompts to save on close, so agent edits are never silently lost.
+
+## License
+
+Apache-2.0 — same as ChemThisTry.
+
+---
+
+# Part 2 — Offline headless server (works without the app)
+
 # ChemThisTry MCP Server
 
 > **适用 App 版本：v0.1.5（2026-09）。** 本 MCP 服务器自身版本为 `1.0.0`（见 `chemthistry-mcp.mjs` 的 `SERVER_VERSION`，为独立版本轨道，不随 App 版本变化）。

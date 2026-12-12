@@ -1324,6 +1324,8 @@ const ja = {
   'general.invertWheelHint': '数値入力（幅/高さ、位置、角度…）のマウス/トラックパッドのホイール方向を反転します。上にスクロールすると値が減るのではなく増える場合は有効にしてください。',
   'general.agentBridge': '外部エージェントの接続を許可（MCP）',
   'general.agentBridgeHint': 'このマシン上の AI アシスタント（MCP 対応）が、トークンで保護されたローカル接続を通じて開いているプロジェクトの読み取りと編集を行えるようにします。デフォルトはオフ。接続にはアプリの起動が必要です。',
+  'general.agentReadOnly': 'エージェント読み取り専用モード',
+  'general.agentReadOnlyHint': 'エージェントはプロジェクトの読み取りのみ可能（ドキュメント一覧・シートやグラフの閲覧など）。プロジェクトを変更する操作（Python の実行を含む）はすべて拒否されます。即時反映、再起動は不要です。',
   'graph.axisColor': '軸の色',
   'graph.dragToReorder': 'ドラッグでレイヤーを並べ替え',
   'graph.fontDefault': '既定のフォント',

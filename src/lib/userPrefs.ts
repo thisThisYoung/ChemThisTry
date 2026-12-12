@@ -66,6 +66,10 @@ export interface UserPrefs {
    *  Off by default — enabling binds 127.0.0.1 and publishes a tokened
    *  discovery file (see electron/agentServer.ts). */
   agentBridge: boolean
+  /** Agent read-only mode: only read-shaped tools are allowed (list/get/
+   *  describe/read/open); everything that mutates the project — and the
+   *  arbitrary-code run_python — is rejected with a clear error. */
+  agentReadOnly: boolean
 }
 
 const KEY = 'chemthis.userPrefs'
@@ -94,6 +98,7 @@ const DEFAULTS: UserPrefs = {
   exportDefaults: { ...DEFAULT_EXPORT_DEFAULTS },
   graphDefaults: { ...DEFAULT_GRAPH_DEFAULTS },
   agentBridge: false,
+  agentReadOnly: false,
 }
 
 function isValidScheme(s: unknown): s is MoleculerControlScheme {
@@ -114,6 +119,7 @@ function loadPrefs(): UserPrefs {
         exportDefaults: { ...DEFAULT_EXPORT_DEFAULTS, ...(parsed.exportDefaults || {}) },
         graphDefaults: { ...DEFAULT_GRAPH_DEFAULTS, ...(parsed.graphDefaults || {}) },
         agentBridge: !!parsed.agentBridge,
+        agentReadOnly: !!parsed.agentReadOnly,
       }
     }
   } catch {
@@ -125,6 +131,7 @@ function loadPrefs(): UserPrefs {
     exportDefaults: { ...DEFAULT_EXPORT_DEFAULTS },
     graphDefaults: { ...DEFAULT_GRAPH_DEFAULTS },
     agentBridge: DEFAULTS.agentBridge,
+    agentReadOnly: DEFAULTS.agentReadOnly,
   }
 }
 

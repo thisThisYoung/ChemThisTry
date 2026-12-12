@@ -768,4 +768,108 @@ Si le Sketcher affiche indéfiniment « Loading Ketcher editor… » :
 - Fichiers corrompus : essayez de les ouvrir avec un navigateur SQLite pour inspecter
 - Les très grands fichiers peuvent prendre plus de temps à charger — attendez l'indicateur de progression`,
   },
+  'article': {
+    title: 'Rédacteur d\'articles',
+    content: `## Rédacteur d'articles
+
+Créez des documents structurés — rapports de labo, articles, notes — combinant texte vivant et figures intégrées.
+
+### Création et organisation
+
+- **Nouvel article** : + → Article dans l'explorateur de projet, ou depuis l'écran d'accueil.
+- Les articles vivent dans le projet comme tout autre document ; organisez-les en dossiers et réordonnez-les librement.
+- **Liens wiki** : tapez [[ suivi d'un nom de document pour lier un autre document du même projet. Renommer un document réécrit automatiquement les liens qui le ciblent.
+
+### Rédaction
+
+- Édition Markdown complète : titres, gras / italique / souligné / barré, code en ligne, blocs de code, citations, listes à puces / numérotées / de tâches, et ==surlignage==.
+- **Tableaux** : insérez un squelette de tableau avec Cmd/Ctrl+T.
+- **Maths** : saisissez des expressions LaTeX en ligne avec Alt+= — rendu par le même moteur que le reste de l'application.
+- **Sauts de page** : Cmd/Ctrl+Enter commence une nouvelle page (pratique pour l'impression / PDF).
+- **Images** : collez ou glissez des images ; définissez la largeur d'affichage via le slot title de l'image, ex. w=480.
+
+### Référencer des figures
+
+Les feuilles, graphiques, structures, molécules et canevas créés dans le même projet peuvent être intégrés dans un article et restent liés à leur source. Voir la section d'aide de chaque module.
+
+### Export
+
+- Export vers Word (.docx) avec mise en forme bibliographique, ou impression en PDF.
+- Les options de mise en page (marges, polices, interligne) se règlent dans la fenêtre d'export.
+
+### Raccourcis
+
+Voir Raccourcis clavier → Article : titres Mod-Shift-1…6, lien Mod-K, maths Alt+=, saut de page Mod-Enter, et copier / coller Markdown avec Mod-Shift-C / V.`,
+  },
+  'flow': {
+    title: 'Éditeur de flux',
+    content: `## Éditeur de flux
+
+Un éditeur de diagrammes pour workflows, pipelines et processus — des boîtes (nœuds) reliées par des lignes (arêtes) routées automatiquement.
+
+### Construire un diagramme
+
+- **Nouveau flux** : + → Flux dans l'explorateur de projet.
+- Double-cliquez le canevas pour créer un nœud ; glissez depuis l'ancre d'un bord vers un autre nœud pour les relier.
+- Les connexions sont **orthogonales** (angles droits) avec des ancres sur les quatre côtés de chaque nœud — commencez le glissement près d'un côté pour choisir cette ancre.
+- Sélectionnez un nœud ou une arête pour éditer son libellé, sa couleur et son style dans le panneau de propriétés.
+
+### Organiser
+
+- **Panneau Outliner** : arbre de tous les nœuds et groupes — sélectionnez, réordonnez, regroupez sans rien glisser sur le canevas.
+- Multi-sélection par rectangle ou Shift+clic, puis actions **aligner / distribuer / retourner**.
+- **Premier plan / arrière-plan** et collage sur place gardent les diagrammes superposés lisibles.
+
+### Outils d'édition
+
+- Copier / coller / dupliquer, annuler / rétablir, supprimer — tout est standard.
+- Glissez les nœuds pour les déplacer ; le routage se met à jour en direct.
+- Zoom et déplacement par gestes habituels ; voir Raccourcis clavier → Flux.
+
+### Raccourcis
+
+Voir Raccourcis clavier → Flux : alignement (L / R / T / B / M / C), retournements (H / V), copier / coller, ordre de superposition et plus.`,
+  },
+  'agent-bridge': {
+    title: 'Accès des agents externes',
+    content: `## Accès des agents externes
+
+Permet aux agents de cette machine (assistants IA compatibles MCP) de lire et modifier le projet ouvert — créer des feuilles, tracer des graphiques, exécuter du Python, dessiner des structures — pendant que vous regardez l'application se mettre à jour en direct.
+
+### Activation
+
+1. Ouvrez Édition > Préférences > Général.
+2. Activez **Autoriser les agents externes (MCP)**.
+3. Optionnel : activez **Mode lecture seule des agents** pour n'autoriser que les outils de lecture.
+
+Le pont écoute sur 127.0.0.1 sur un port aléatoire et publie un fichier de découverte protégé par jeton. Désactivé par défaut ; accessible uniquement depuis cette machine.
+
+### Connecter un agent
+
+Dans la configuration MCP (JSON) de l'agent, pointez vers le proxy stdio fourni avec l'application :
+
+- {"command": "node", "args": ["/path/to/ChemThisTry/mcp/stdio.mjs"]}
+
+Remplacez /path/to/ChemThisTry par votre emplacement d'installation. L'application doit rester ouverte pendant que l'agent travaille ; sinon il reçoit une erreur claire « non joignable » avec les instructions.
+
+### Ce que les agents peuvent faire
+
+- **Feuilles** — créer des feuilles, ajouter des colonnes, écrire des cellules, importer des données.
+- **Graphiques** — créer des graphiques depuis les feuilles, ajuster des courbes, retoucher le style.
+- **Structures & molécules** — ajouter des structures depuis du texte SMILES / MOL, les relire.
+- **Canevas, articles, flux** — créer des documents et inspecter leur contenu.
+- **Python** — exécuter du code dans le runtime Python de l'application (numpy, scipy, pandas, matplotlib inclus). Le helper graph() transforme un DataFrame en graphique ; les figures matplotlib capturées reviennent en images.
+
+### Mode lecture seule
+
+- Seuls les outils de lecture sont autorisés (list / get / describe / read / open).
+- Toute modification — y compris l'exécution de Python — est refusée avec une erreur claire. Utile quand un agent doit analyser sans toucher aux données.
+- Effet immédiat, sans redémarrage.
+
+### Sécurité
+
+- Désactivé par défaut ; activation explicite requise dans les préférences.
+- Connexion locale uniquement avec jeton Bearer ; fichier de découverte lisible par votre utilisateur seul.
+- Chaque modification d'agent allume l'indicateur « non enregistré » — l'application propose de sauvegarder à la fermeture, aucune édition d'agent n'est perdue en silence.`,
+  },
 }

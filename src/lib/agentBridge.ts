@@ -23,6 +23,31 @@ import { runPython } from './pythonBridge'
 import { installPyGraphBridge } from './pyGraphBridge'
 import { getUserPrefs } from './userPrefs'
 
+/**
+ * Tools permitted in read-only mode. Everything else (create_/add_/update_/
+ * set_/rename_/delete_/fit_curve/run_command/export_document) mutates project
+ * state or pops dialogs, and run_python is arbitrary code — all rejected.
+ * The list is checked fresh on every call so the Preferences toggle applies
+ * immediately.
+ */
+const READONLY_TOOLS = new Set([
+  'list_documents',
+  'get_sheet_data',
+  'describe_column',
+  'get_graph_config',
+  'open_document',
+  'list_commands',
+  'read_canvas',
+  'read_sketch',
+  'read_molecule',
+  'read_article',
+  'read_flow',
+])
+
+const READONLY_ERROR =
+  'Agent read-only mode is enabled (Preferences → General). This tool modifies ' +
+  'the project and was rejected. Only read-shaped tools are allowed.'
+
 interface InvokePayload {
   name?: string
   args?: Record<string, unknown>
@@ -50,11 +75,25 @@ export function initAgentBridge(): void {
         if (kind === 'tool') {
           const name = typeof payload.name === 'string' ? payload.name : ''
           if (!name) throw new Error('missing tool name')
+          if (getUserPrefs().agentReadOnly && !READONLY_TOOLS.has(name)) {
+            window.electron!.ipcRenderer.send('agent:invoke-result', reqId, {
+              ok: false,
+              error: READONLY_ERROR,
+            })
+            return
+          }
           const result = await runTool(name, payload.args ?? {})
           window.electron!.ipcRenderer.send('agent:invoke-result', reqId, result)
           return
         }
         if (kind === 'python') {
+          if (getUserPrefs().agentReadOnly) {
+            window.electron!.ipcRenderer.send('agent:invoke-result', reqId, {
+              ok: false,
+              error: READONLY_ERROR + ' run_python is arbitrary code, so it is always blocked in read-only mode.',
+            })
+            return
+          }
           const code = typeof payload.code === 'string' ? payload.code : ''
           if (!code.trim()) throw new Error('missing python code')
           const result = await runPython(code)

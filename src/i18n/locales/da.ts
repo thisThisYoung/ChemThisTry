@@ -1324,6 +1324,8 @@ const da = {
   'general.invertWheelHint': 'Vender retningen af mus/trackpad-rullen i numeriske felter (B/H, position, vinkel…). Slå det til, hvis rulning opad øger en værdi i stedet for at formindske den.',
   'general.agentBridge': 'Tillad eksterne agenters forbindelse (MCP)',
   'general.agentBridgeHint': 'Lader AI-assistenter på denne maskine (MCP-kompatible) læse og redigere det åbne projekt via en lokal, tokenbeskyttet forbindelse. Slået fra som standard; appen skal køre for at en agent kan forbinde.',
+  'general.agentReadOnly': 'Agent skrivebeskyttet tilstand',
+  'general.agentReadOnlyHint': 'Agenter kan kun læse projektet (vise dokumenter, undersøge ark og grafer). Alt der ændrer projektet — inklusive Python-kørsel — afvises. Anvendes straks, ingen genstart nødvendig.',
   'graph.axisColor': 'Aksefarve',
   'graph.dragToReorder': 'Træk for at omrokere lag',
   'graph.fontDefault': 'Standardskrift',

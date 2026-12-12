@@ -767,4 +767,108 @@ Hvis Sketcher viser "Loading Ketcher editor…" på ubestemt tid:
 - Korrupte filer: prøv at åbne med en SQLite-browser for at inspicere
 - Meget store filer kan tage længere tid at indlæse — vent på fremgangsindikatoren`,
   },
+  'article': {
+    title: 'Artikelforfatter',
+    content: `## Artikelforfatter
+
+Opret strukturerede dokumenter — laboratorierapporter, artikler, noter — der kombinerer fleksibel tekst med indlejrede figurer.
+
+### Oprettelse og organisering
+
+- **Ny artikel**: + → Artikel i projektoversigten eller fra startskærmen.
+- Artikler lever i projektet som alle andre dokumenter; organisér dem i mapper og omarrangér frit.
+- **Wiki-links**: skriv [[ efterfulgt af et dokumentnavn for at linke til et andet dokument i samme projekt. Omdøber du et dokument, omskrives links til det automatisk.
+
+### Skrivning
+
+- Fuld Markdown-redigering: overskrifter, fed / kursiv / understregning / gennemstregning, inline-kode, kodeblokke, citater, uordnede / ordnede / opgavelister og ==fremhævning==.
+- **Tabeller**: indsæt et tabelskelet med Cmd/Ctrl+T.
+- **Matematik**: skriv LaTeX-udtryk inline med Alt+= — renderet af samme motor som resten af appen.
+- **Sideskift**: Cmd/Ctrl+Enter starter en ny side (nyttigt til udprintning / PDF).
+- **Billeder**: indsæt eller træk billeder ind; sæt visningsbredden i billedets title-slot, f.eks. w=480.
+
+### Henvisning af figurer
+
+Ark, grafer, strukturtegninger, molekyler og lærred oprettet i samme projekt kan indlejres i en artikel og forbliver kædet til deres kilde. Se hjælpeafsnittet for hvert modul.
+
+### Eksport
+
+- Eksportér til Word (.docx) med litteratur-klar formatering, eller udskriv til PDF.
+- Layoutindstillinger (margener, skrifttyper, linjeafstand) findes i eksportdialogen.
+
+### Genveje
+
+Se Genveje → Artikel: overskrifter Mod-Shift-1…6, link Mod-K, matematik Alt+=, sideskift Mod-Enter samt Markdown-bevidst kopiering / indsætning med Mod-Shift-C / V.`,
+  },
+  'flow': {
+    title: 'Flow-editor',
+    content: `## Flow-editor
+
+Et diagramværktøj til workflows, pipelines og proceskort — bokse (knuder) forbundet med linjer (kanter) med automatisk ruteplanlægning.
+
+### Byg et diagram
+
+- **Nyt flow**: + → Flow i projektoversigten.
+- Dobbeltklik på lærredet for at oprette en knude; træk fra en kants anker til en anden knude for at forbinde.
+- Forbindelser er **ortogonale** (rette vinkler) med ankre på hver af knudens fire sider — begynd trækket tæt på en side for at vælge det anker.
+- Vælg en knude eller kant for at redigere etiket, farve og stil i egenskabspanelet.
+
+### Organisering
+
+- **Outliner-panelet**: et træ over alle knuder og grupper — vælg, omarrangér og omgruppér uden at trække på lærredet.
+- Multivælg med gummi-bånd eller Shift+klik og brug **justér / fordel / spejl**-handlinger.
+- **Frem / tilbage i z-orden** og indsæt-på-sted holder lagdelte diagrammer pæne.
+
+### Redigeringsværktøjer
+
+- Kopiér / indsæt / duplikér, fortryd / genskab, slet — alt er standard.
+- Træk knuder for at flytte; ruteningen opdateres live.
+- Zoom og pan med de sædvanlige bevægelser; se Genveje → Flow.
+
+### Genveje
+
+Se Genveje → Flow: justering (L / R / T / B / M / C), spejling (H / V), kopiér / indsæt, z-orden med mere.`,
+  },
+  'agent-bridge': {
+    title: 'Ekstern agentadgang',
+    content: `## Ekstern agentadgang
+
+Lad agentsoftware på denne maskine (en AI-assistent med MCP-understøttelse) læse og redigere dit åbne projekt — byg ark, tegn grafer, kør Python, lav strukturtegninger — mens du ser appen opdatere sig i realtid.
+
+### Aktivering
+
+1. Åbn Rediger > Indstillinger > Generelt.
+2. Slå **Tillad eksterne agenters forbindelse (MCP)** til.
+3. Valgfrit: slå **Agent skrivebeskyttet tilstand** til for kun at tillade læseformede værktøjer.
+
+Broen binder til 127.0.0.1 på en vilkårlig port og udgiver en tokenbeskyttet opdagelsesfil. Slået fra som standard og kun tilgængelig fra denne maskine.
+
+### Forbind en agent
+
+Peg agentens MCP-klient på den stdio-proxy der følger med appen. I agentens MCP-konfiguration (JSON):
+
+- {"command": "node", "args": ["/path/to/ChemThisTry/mcp/stdio.mjs"]}
+
+Erstat /path/to/ChemThisTry med din installationsplacering. Appen skal køre, mens agenten arbejder; ellers får agenten en tydelig "ikke tilgængelig"-fejl med vejledning.
+
+### Hvad agenter kan gøre
+
+- **Ark** — opret ark, tilføj kolonner, skriv celler, importér data.
+- **Grafer** — lav grafer fra ark, tilpas kurver, finpuds stilen.
+- **Strukturtegninger & molekyler** — tilføj strukturer fra SMILES / MOL-tekst og læs dem tilbage.
+- **Lærred, artikler, flows** — opret dokumenter og inspicer indhold.
+- **Python** — kør kode i appens Python-runtime (numpy, scipy, pandas, matplotlib forudindlæst). graph()-hjælperen gør en DataFrame til en graf; indfangede matplotlib-figurer returneres som billeder.
+
+### Skrivebeskyttet tilstand
+
+- Kun læseformede værktøjer tilladt (list / get / describe / read / open).
+- Alt der ændrer projektet — inklusive Python-kørsel — afvises med en tydelig fejl. Nyttigt når en agent skal analysere uden at røre dataene.
+- Virker med det samme; ingen genstart nødvendig.
+
+### Sikkerhed
+
+- Slået fra som standard; kræver eksplicit tilvalg i Indstillinger.
+- Kun loopback-forbindelse med Bearer-token; opdagelsesfilen kan kun læses af din bruger.
+- Hver agent-redigering tænder dokumentets "ugemt"-mærke — appen beder om at gemme ved lukning, så agentredigeringer går aldrig tabt i stilhed.`,
+  },
 }

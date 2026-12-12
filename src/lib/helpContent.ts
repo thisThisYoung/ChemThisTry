@@ -631,6 +631,72 @@ Objects from other viewers appear with a blue dashed border:
 Linked blue borders are automatically removed during export.`,
   },
   {
+    id: 'article',
+    title: 'Article Writer',
+    icon: 'file-text',
+    content: `## Article Writer
+
+Create structured documents — lab reports, papers, notes — that combine live text with embedded figures.
+
+### Creating & Organizing
+
+- **New article**: + → Article in the Project Explorer, or from the Start screen.
+- Articles live in the project like any other document; organize them into folders and reorder freely.
+- **Wiki links**: type [[ followed by a document name to link to another document in the same project. Renaming a document automatically rewrites links pointing to it.
+
+### Writing
+
+- Full Markdown editing: headings, bold / italic / underline / strikethrough, inline code, code blocks, block quotes, unordered / ordered / task lists, and ==highlight== for marked text.
+- **Tables**: insert a table skeleton with Cmd/Ctrl+T.
+- **Math**: type LaTeX expressions inline with Alt+= — rendered with the same engine as the rest of the app.
+- **Page breaks**: press Cmd/Ctrl+Enter to start a new page (useful for print / PDF layout).
+- **Images**: paste or drag images in; set a display width via the image title slot, e.g. w=480.
+
+### Referencing Figures
+
+Sheets, graphs, sketches, molecules and canvases created in the same project can be embedded in an article and stay linked to their source — edit the source and the article stays consistent. See the help section of each module for details.
+
+### Export
+
+- Export to Word (.docx) with citation-ready formatting, or print to PDF.
+- Layout options (margins, fonts, line spacing) are available in the export dialog.
+
+### Shortcuts
+
+See Keyboard Shortcuts → Article for the full list: headings with Mod-Shift-1…6, link with Mod-K, math with Alt+=, page break with Mod-Enter, and Markdown-aware copy / paste with Mod-Shift-C / V.`,
+  },
+  {
+    id: 'flow',
+    title: 'Flow Editor',
+    icon: 'workflow',
+    content: `## Flow Editor
+
+A diagram editor for workflows, pipelines and process maps — boxes (nodes) connected by lines (edges), drawn and routed automatically.
+
+### Building Diagrams
+
+- **New flow**: + → Flow in the Project Explorer.
+- Double-click the canvas to create a node; drag from a node's edge anchor onto another node to connect them.
+- Connections are **orthogonal** (right-angle) routes with anchors on each of the node's four sides — start dragging near a side to pick that anchor.
+- Select a node or edge to edit its label, color and style in the properties panel.
+
+### Organizing
+
+- **Outliner panel**: a tree of every node and group — select, reorder and regroup without dragging anything on the canvas.
+- Multi-select with a rubber band or Shift+click, then use **alignment / distribution / flip** actions to tidy the layout.
+- **Bring to front / send to back** and paste-in-place keep layered diagrams manageable.
+
+### Editing Tools
+
+- Copy / paste / duplicate, undo / redo, delete — all standard.
+- Drag nodes to move; the routing updates live as you rearrange.
+- Zoom and pan with the usual gestures; see Keyboard Shortcuts → Flow for the full list.
+
+### Shortcuts
+
+See Keyboard Shortcuts → Flow: alignment (L / R / T / B / M / C), flips (H / V), copy / paste, z-order and more.`,
+  },
+  {
     id: 'agent',
     title: 'Agent',
     icon: 'bot',
@@ -701,6 +767,50 @@ The assistant is configured as a chemistry expert. It can:
 - No data leaves your machine until you explicitly ask a question
 - The API key is only sent to the endpoint you configure
 - Conversation history is not stored between app restarts`,
+  },
+  {
+    id: 'agent-bridge',
+    title: 'External Agent Access',
+    icon: 'plug',
+    content: `## External Agent Access
+
+Let agent software running on this machine (an AI assistant with MCP support) read and edit your open project — build sheets, plot graphs, run Python, create sketches — while you watch the app update in real time.
+
+### Enabling
+
+1. Open Edit > Preferences > General.
+2. Turn on **Allow external agents to connect (MCP)**.
+3. Optional: turn on **Agent read-only mode** to allow only read-shaped tools.
+
+The bridge binds to 127.0.0.1 on a random port and publishes a token-protected discovery file. It is off by default and reachable only from this machine.
+
+### Connecting an Agent
+
+Point the agent's MCP client at the stdio proxy shipped with the app. In the agent's MCP configuration (JSON):
+
+- {"command": "node", "args": ["/path/to/ChemThisTry/mcp/stdio.mjs"]}
+
+Replace /path/to/ChemThisTry with your install location. The app must be running while the agent works; otherwise the agent receives a clear "not reachable" error with instructions.
+
+### What Agents Can Do
+
+- **Sheets** — create sheets, add columns, write cells, import data.
+- **Graphs** — create charts from sheets, fit curves, restyle plots.
+- **Sketcher & molecules** — add structures from SMILES / MOL text, read them back.
+- **Canvas, articles, flows** — create documents and inspect content.
+- **Python** — run code in the app's Python runtime (numpy, scipy, pandas, matplotlib preloaded). The graph() helper turns a DataFrame into a chart; captured matplotlib figures are returned as images.
+
+### Read-Only Mode
+
+- Only read-shaped tools are allowed (list / get / describe / read / open).
+- Anything that modifies the project — including running Python — is rejected with a clear error. Useful when an agent should analyze but not touch your data.
+- Takes effect immediately; no restart needed.
+
+### Safety
+
+- Off by default; enabling requires the explicit Preferences toggle.
+- Loopback-only connection with a bearer token; the discovery file is readable by your user only.
+- Every agent edit flips the document's "unsaved" flag — the app prompts to save on close, so agent edits are never silently lost.`,
   },
   {
     id: 'preferences',
@@ -926,7 +1036,9 @@ export function getHarmonyHelpSections(lang: Language): HelpSection[] {
     content: sec.id === 'getting-started' || sec.id === 'preferences' ? stripAiLines(sec.content) : sec.content,
     subsections: sec.subsections?.map(clean),
   })
-  return all.filter((s) => s.id !== 'agent').map(clean)
+  // 'agent-bridge' is also dropped: the external-agent bridge lives in the
+  // Electron main process (electron/agentServer.ts) and has no ArkWeb equivalent.
+  return all.filter((s) => s.id !== 'agent' && s.id !== 'agent-bridge').map(clean)
 }
 
 /**

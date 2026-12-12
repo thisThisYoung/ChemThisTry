@@ -1324,6 +1324,8 @@ const es = {
   'general.invertWheelHint': 'Invierte la dirección de la rueda del ratón/trackpad en los campos numéricos (ancho/alto, posición, ángulo…). Activa esto si al desplazar hacia arriba aumenta un valor en lugar de disminuirlo.',
   'general.agentBridge': 'Permitir conexión de agentes externos (MCP)',
   'general.agentBridgeHint': 'Permite que asistentes de IA de este equipo (compatibles con MCP) lean y editen el proyecto abierto mediante una conexión local protegida con token. Desactivado por defecto; la aplicación debe estar en ejecución.',
+  'general.agentReadOnly': 'Modo de solo lectura para agentes',
+  'general.agentReadOnlyHint': 'Los agentes solo pueden leer el proyecto (listar documentos, consultar hojas y gráficos). Cualquier modificación —incluida la ejecución de Python— se rechaza. Se aplica al instante, sin reiniciar.',
   'graph.axisColor': 'Color de ejes',
   'graph.dragToReorder': 'Arrastrar para reordenar capas',
   'graph.fontDefault': 'Fuente predeterminada',

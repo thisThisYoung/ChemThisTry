@@ -379,6 +379,12 @@ function GeneralTab() {
     saveUserPrefs({ ...getUserPrefs(), agentBridge: v })
     void window.electron?.ipcRenderer.invoke('agent:set-enabled', v)
   }
+  const [agentReadOnly, setAgentReadOnly] = useState<boolean>(() => getUserPrefs().agentReadOnly)
+  const toggleAgentReadOnly = (v: boolean) => {
+    setAgentReadOnly(v)
+    // Applied live: agentBridge.ts re-reads the pref on every tool call.
+    saveUserPrefs({ ...getUserPrefs(), agentReadOnly: v })
+  }
 
   // Web / HarmonyOS runtime only: let the user point chemistry compute at a
   // self-hosted FastAPI backend (the desktop app uses the Python sidecar).
@@ -522,6 +528,23 @@ function GeneralTab() {
             </label>
           </div>
           <div className="pref-hint">{t('general.agentBridgeHint')}</div>
+
+          {agentBridge && (
+            <>
+              <div className="pref-field">
+                <label className="pref-label">{t('general.agentReadOnly')}</label>
+                <label className="pref-switch" title={t('general.agentReadOnly')}>
+                  <input
+                    type="checkbox"
+                    checked={agentReadOnly}
+                    onChange={(e) => toggleAgentReadOnly(e.target.checked)}
+                  />
+                  <span>{agentReadOnly ? t('common.on') : t('common.off')}</span>
+                </label>
+              </div>
+              <div className="pref-hint">{t('general.agentReadOnlyHint')}</div>
+            </>
+          )}
         </>
       )}
 

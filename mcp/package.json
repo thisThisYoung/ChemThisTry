@@ -1,12 +1,33 @@
 {
   "name": "chemthis-mcp",
   "version": "0.1.0",
-  "private": true,
-  "description": "MCP stdio proxy for ChemThisTry — forwards tool calls to the running desktop app (see electron/agentServer.ts).",
+  "description": "MCP server for ChemThisTry — lets MCP-capable AI agents read and edit an open ChemThisTry project (sheets, graphs, structures, canvas, articles, flows) and run Python in its runtime.",
+  "license": "Apache-2.0",
   "type": "module",
-  "bin": { "chemthis-mcp": "./stdio.mjs" },
+  "bin": {
+    "chemthis-mcp": "./stdio.mjs"
+  },
+  "files": [
+    "stdio.mjs",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thisThisYoung/ChemThisTry.git",
+    "directory": "mcp"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "chemistry",
+    "agent",
+    "chemthis"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.0",
-    "zod": "^3.25.0"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.76"
   }
 }

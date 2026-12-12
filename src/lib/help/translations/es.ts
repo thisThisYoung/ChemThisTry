@@ -768,4 +768,108 @@ Si el Sketcher muestra « Loading Ketcher editor… » indefinidamente:
 - Archivos corruptos: intente abrirlos con un explorador SQLite para inspeccionar
 - Los archivos muy grandes pueden tardar más en cargarse — espere el indicador de progreso`,
   },
+  'article': {
+    title: 'Redactor de artículos',
+    content: `## Redactor de artículos
+
+Cree documentos estructurados —informes de laboratorio, artículos, notas— que combinan texto vivo con figuras integradas.
+
+### Creación y organización
+
+- **Nuevo artículo**: + → Artículo en el explorador del proyecto, o desde la pantalla de inicio.
+- Los artículos viven en el proyecto como cualquier otro documento; organícelos en carpetas y reordénelos libremente.
+- **Enlaces wiki**: escriba [[ seguido de un nombre de documento para enlazar otro documento del mismo proyecto. Al renombrar un documento, los enlaces que apuntan a él se reescriben automáticamente.
+
+### Redacción
+
+- Edición Markdown completa: títulos, negrita / cursiva / subrayado / tachado, código en línea, bloques de código, citas, listas de viñetas / numeradas / de tareas y ==resaltado==.
+- **Tablas**: inserte un esqueleto de tabla con Cmd/Ctrl+T.
+- **Matemáticas**: escriba expresiones LaTeX en línea con Alt+= — mismo motor de renderizado que el resto de la aplicación.
+- **Saltos de página**: Cmd/Ctrl+Enter inicia una página nueva (útil para impresión / PDF).
+- **Imágenes**: pegue o arrastre imágenes; fije el ancho de visualización en el slot title de la imagen, p. ej. w=480.
+
+### Referenciar figuras
+
+Las hojas, gráficas, estructuras, moléculas y lienzos creados en el mismo proyecto pueden integrarse en un artículo y permanecen enlazados a su origen. Vea la sección de ayuda de cada módulo.
+
+### Exportación
+
+- Exporte a Word (.docx) con formato listo para bibliografía, o imprima a PDF.
+- Las opciones de diseño (márgenes, fuentes, interlineado) están en el diálogo de exportación.
+
+### Atajos
+
+Vea Atajos de teclado → Artículo: títulos Mod-Shift-1…6, enlace Mod-K, matemáticas Alt+=, salto de página Mod-Enter, y copiar / pegar con Markdown mediante Mod-Shift-C / V.`,
+  },
+  'flow': {
+    title: 'Editor de flujos',
+    content: `## Editor de flujos
+
+Un editor de diagramas para flujos de trabajo, pipelines y mapas de procesos — cajas (nodos) conectadas por líneas (aristas) con enrutamiento automático.
+
+### Construir un diagrama
+
+- **Nuevo flujo**: + → Flujo en el explorador del proyecto.
+- Doble clic en el lienzo para crear un nodo; arrastre desde el ancla de un borde hasta otro nodo para conectarlos.
+- Las conexiones son **ortogonales** (ángulos rectos) con anclas en los cuatro lados de cada nodo — comience a arrastrar cerca de un lado para elegir esa ancla.
+- Seleccione un nodo o arista para editar su etiqueta, color y estilo en el panel de propiedades.
+
+### Organizar
+
+- **Panel Outliner**: árbol de todos los nodos y grupos — seleccione, reordene y reagrupe sin arrastrar nada en el lienzo.
+- Multiselección con rectángulo o Shift+clic y luego acciones de **alinear / distribuir / voltear**.
+- **Traer al frente / enviar al fondo** y pegar en el sitio mantienen ordenados los diagramas con capas.
+
+### Herramientas de edición
+
+- Copiar / pegar / duplicar, deshacer / rehacer, eliminar — todo estándar.
+- Arrastre los nodos para moverlos; el enrutamiento se actualiza en vivo.
+- Zoom y desplazamiento con gestos habituales; vea Atajos de teclado → Flujo.
+
+### Atajos
+
+Vea Atajos de teclado → Flujo: alineación (L / R / T / B / M / C), volteos (H / V), copiar / pegar, orden de capas y más.`,
+  },
+  'agent-bridge': {
+    title: 'Acceso de agentes externos',
+    content: `## Acceso de agentes externos
+
+Permite que agentes de esta máquina (asistentes de IA compatibles con MCP) lean y editen el proyecto abierto — crear hojas, trazar gráficas, ejecutar Python, dibujar estructuras — mientras observa la aplicación actualizarse en tiempo real.
+
+### Activación
+
+1. Abra Edición > Preferencias > General.
+2. Active **Permitir conexión de agentes externos (MCP)**.
+3. Opcional: active **Modo de solo lectura para agentes** para permitir solo herramientas de lectura.
+
+El puente se enlaza a 127.0.0.1 en un puerto aleatorio y publica un archivo de descubrimiento protegido con token. Desactivado por defecto; accesible solo desde esta máquina.
+
+### Conectar un agente
+
+Apunte el cliente MCP del agente al proxy stdio incluido con la aplicación. En la configuración MCP (JSON):
+
+- {"command": "node", "args": ["/path/to/ChemThisTry/mcp/stdio.mjs"]}
+
+Reemplace /path/to/ChemThisTry por su ubicación de instalación. La aplicación debe estar en ejecución mientras el agente trabaja; si no, recibirá un error claro de «no alcanzable» con instrucciones.
+
+### Qué pueden hacer los agentes
+
+- **Hojas** — crear hojas, añadir columnas, escribir celdas, importar datos.
+- **Gráficas** — crear gráficas desde hojas, ajustar curvas, retocar estilos.
+- **Estructuras y moléculas** — añadir estructuras desde texto SMILES / MOL y leerlas de vuelta.
+- **Lienzos, artículos, flujos** — crear documentos e inspeccionar contenido.
+- **Python** — ejecutar código en el runtime Python de la aplicación (numpy, scipy, pandas, matplotlib incluidos). El helper graph() convierte un DataFrame en gráfica; las figuras de matplotlib capturadas se devuelven como imágenes.
+
+### Modo de solo lectura
+
+- Solo se permiten herramientas de lectura (list / get / describe / read / open).
+- Cualquier modificación —incluida la ejecución de Python— se rechaza con un error claro. Útil cuando el agente debe analizar sin tocar los datos.
+- Efectivo al instante; sin reiniciar.
+
+### Seguridad
+
+- Desactivado por defecto; requiere activación explícita en Preferencias.
+- Conexión solo local con token Bearer; el archivo de descubrimiento solo lo lee su usuario.
+- Cada edición del agente enciende la marca «sin guardar» — la aplicación pide guardar al cerrar, así las ediciones del agente nunca se pierden en silencio.`,
+  },
 }

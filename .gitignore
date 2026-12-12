@@ -124,3 +124,7 @@ ssr_pos.mjs
 # ===== docs: 只保留 AGENT_GUIDE.md，其余全部忽略 =====
 docs/**
 !docs/AGENT_GUIDE.md
+
+# ===== Python build artifacts (pydfig) =====
+python/pydfig/build/
+python/pydfig/*.egg-info/
