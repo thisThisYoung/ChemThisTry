@@ -1322,6 +1322,8 @@ const ja = {
   'flow.visible': '表示切替',
   'general.invertWheel': 'ホイール方向を反転',
   'general.invertWheelHint': '数値入力（幅/高さ、位置、角度…）のマウス/トラックパッドのホイール方向を反転します。上にスクロールすると値が減るのではなく増える場合は有効にしてください。',
+  'general.agentBridge': '外部エージェントの接続を許可（MCP）',
+  'general.agentBridgeHint': 'このマシン上の AI アシスタント（MCP 対応）が、トークンで保護されたローカル接続を通じて開いているプロジェクトの読み取りと編集を行えるようにします。デフォルトはオフ。接続にはアプリの起動が必要です。',
   'graph.axisColor': '軸の色',
   'graph.dragToReorder': 'ドラッグでレイヤーを並べ替え',
   'graph.fontDefault': '既定のフォント',

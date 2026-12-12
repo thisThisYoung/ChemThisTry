@@ -4,24 +4,15 @@ import { useFocusStore } from '../../store/focusStore'
 import { useConsoleStore } from '../../store/consoleStore'
 import { agentChat, type ChatMessage, readImageFile } from '../../lib/agentChat'
 import { useHistoryStore } from '../../store/historyStore'
-import { useProjectStore } from '../../store/projectStore'
-import { useDatasetStore } from '../../store/datasetStore'
-import { useWorkspaceStore } from '../../store/workspaceStore'
 import { useT } from '../../i18n'
-import type { PlotConfig } from '../../types'
 import { useUiLayoutStore } from '../../store/uiLayoutStore'
 import { useResizeDrag } from '../../lib/useResizeDrag'
 import { useResponsiveStore } from '../../store/responsiveStore'
 import { getHuaweiAccount, huaweiLogin, isHarmonyPlatform, type HuaweiAccountInfo } from '../../lib/huaweiAccount'
+import { ensurePyodide, getPyodideIfReady, runPython } from '../../lib/pythonBridge'
+import { installPyGraphBridge } from '../../lib/pyGraphBridge'
 
 const BOTTOM_THRESHOLD = 48
-
-// Chart types accepted by a GraphViewer binding/plotConfig.
-const VALID_CHART_TYPES = [
-  'scatter', 'line', 'scatter-line', 'step', 'bar', 'stacked-bar', 'grouped-bar',
-  'area', 'stacked-area', 'histogram', 'errorbar', 'scatter3d', 'surface', 'box',
-  'heatmap', 'pie', 'funnel', 'bubble', 'bar-cat',
-]
 
 // The terminal IS the Python REPL now — there is no separate Python tab.
 type TabName = 'terminal' | 'agent' | 'history'
@@ -30,76 +21,6 @@ type TabName = 'terminal' | 'agent' | 'history'
 // `ctt_graph()` so users can push numpy arrays / pandas DataFrames straight
 // into a ChemThisTry GraphViewer. The helper serialises the data to JSON and
 // calls the JS global `__cttPushDataset`, which builds a Sheet + Graph.
-const PY_BOOTSTRAP = `
-import js, json
-
-def graph(df=None, *args, title='', xlabel='', ylabel='', kind='line', x=None, **kwargs):
-    """Send data to ChemThisTry's GraphViewer and open a chart.
-
-    graph(y)                 index vs y
-    graph(x, y)              x vs y
-    graph(x, y1, y2, ...)    x vs several y-series
-    graph(df)                all numeric columns vs row index
-    graph(df, x='col')       named column as x, others as y
-    """
-    def to_list(a):
-        try:
-            return list(a.tolist())
-        except Exception:
-            return list(a)
-
-    columns = []
-    xcol = None
-    ycols = []
-
-    if df is not None:
-        import pandas as pd
-        if not isinstance(df, pd.DataFrame):
-            raise TypeError('df= must be a pandas DataFrame')
-        cols = list(df.columns)
-        xname = x if (x is not None and isinstance(x, str)) else None
-        if xname is not None:
-            columns.append({'name': xname, 'type': 'number', 'values': to_list(df[xname])})
-            ycols = [str(c) for c in cols if c != xname]
-            for c in cols:
-                if c != xname:
-                    columns.append({'name': str(c), 'type': 'number', 'values': to_list(df[c])})
-        else:
-            columns.append({'name': 'index', 'type': 'number', 'values': list(range(len(df)))})
-            ycols = [str(c) for c in cols]
-            for c in cols:
-                columns.append({'name': str(c), 'type': 'number', 'values': to_list(df[c])})
-        xcol = xname if xname is not None else 'index'
-    else:
-        if len(args) == 0:
-            raise ValueError('graph() needs at least one array, or pass df=')
-        arrs = [to_list(a) for a in args]
-        if len(args) == 1:
-            columns.append({'name': 'index', 'type': 'number', 'values': list(range(len(arrs[0])))})
-            columns.append({'name': 'Y', 'type': 'number', 'values': arrs[0]})
-            xcol = 'index'
-            ycols = ['Y']
-        else:
-            columns.append({'name': 'X', 'type': 'number', 'values': arrs[0]})
-            xcol = 'X'
-            for i, a in enumerate(arrs[1:], start=1):
-                columns.append({'name': 'Y%d' % i, 'type': 'number', 'values': a})
-                ycols.append('Y%d' % i)
-
-    payload = {
-        'name': 'Python Graph',
-        'columns': columns,
-        'xCol': xcol,
-        'yCols': ycols,
-        'chartType': kind,
-        'title': title,
-        'xLabel': xlabel,
-        'yLabel': ylabel,
-    }
-    js.window.__cttPushDataset(json.dumps(payload))
-
-ctt_graph = graph
-`
 
 // ---------- Tab style helper ----------
 
@@ -188,117 +109,35 @@ export default function ConsolePanel() {
 
   const [pyReady, setPyReady] = useState(false)
   const [pyLoading, setPyLoading] = useState(false)
-  const pyodideRef = useRef<any>(null)
 
+  // Pyodide itself now lives in the shared singleton (src/lib/pythonBridge.ts)
+  // so the external Agent bridge's `run_python` tool and this terminal share
+  // ONE interpreter instead of each loading its own (~200 MB). The boot logic
+  // (cttpy:// local copy → CDN mirrors, package preload, graph() bootstrap)
+  // moved there verbatim. Note the Emscripten loader still relies on the
+  // preload's FAKE `process` bridge (electron/preload.ts) to stay in browser
+  // mode — nothing to patch at runtime.
   const bootPyodide = useCallback(async () => {
-    if (pyodideRef.current || pyLoading) return
+    if (getPyodideIfReady()) {
+      setPyReady(true)
+      return
+    }
     setPyLoading(true)
-    // Pyodide's Emscripten loader picks Node-vs-browser with the PRIMARY check:
-    //   ENVIRONMENT_IS_NODE = typeof process=="object"
-    //     && typeof process.versions=="object"
-    //     && typeof process.versions.node=="string"
-    // Under our isolated config the renderer must NOT see a real Node `process`
-    // (that would make versions.node a string → Node mode → `require is not
-    // defined`). The preload (electron/preload.ts) therefore bridges a FAKE
-    // `process` whose `versions` is `{}`, so ENVIRONMENT_IS_NODE is false and
-    // Pyodide loads in browser mode (fetching the wasm via the cttpy://
-    // protocol instead of `require`).  Nothing needs patching here at runtime —
-    // and the bridged object is read-only anyway, so any attempt to mutate it
-    // (e.g. set process.browser) would be silently swallowed.
-    const t0 = performance.now()
-    useConsoleStore.getState().log('[Python] Loading Pyodide (local, offline)…')
+    const log = (m: string) => useConsoleStore.getState().log(m)
     try {
-      // Local, offline copy served by the in-app `cttpy://` protocol (dev:
-      // public/pyodide, packaged app: resources/pyodide). No network needed.
-      const LOCAL_PY = 'cttpy://app/'
-      let indexURL = ''
-      let loadPy: any = (window as any).loadPyodide
-
-      if (!loadPy) {
-        // 1) Try the bundled local copy first — instant + fully offline.
-        //    Fetch the loader via the `cttpy://` protocol and inline it: the
-        //    fetch() API on a custom scheme is the reliable Electron path
-        //    (more so than a <script src="cttpy://…"> sub-resource request).
-        try {
-          const res = await fetch(LOCAL_PY + 'pyodide.js')
-          if (!res.ok) throw new Error(`HTTP ${res.status}`)
-          const code = await res.text()
-          const s = document.createElement('script')
-          s.textContent = code
-          document.head.appendChild(s)
-          loadPy = (window as any).loadPyodide
-          if (loadPy) indexURL = LOCAL_PY
-        } catch {
-          useConsoleStore.getState().log('[Python] Local copy unavailable, falling back to CDN…')
-          // fall through to CDN mirrors
-        }
-      } else {
-        indexURL = LOCAL_PY
-      }
-
-      // 2) Fallback to CDN mirrors if the local copy is missing (e.g. someone
-      //    skipped the copy step). Keeps things working, just not offline.
-      if (!loadPy) {
-        const MIRRORS = [
-          'https://fastly.jsdelivr.net/pyodide/v0.27.5/full/',
-          'https://gcore.jsdelivr.net/pyodide/v0.27.5/full/',
-          'https://cdn.jsdelivr.net/pyodide/v0.27.5/full/',
-        ]
-        for (const base of MIRRORS) {
-          try {
-            await new Promise<void>((resolve, reject) => {
-              const s = document.createElement('script')
-              s.src = base + 'pyodide.js'
-              s.onload = () => resolve()
-              s.onerror = () => reject(new Error('load failed'))
-              document.head.appendChild(s)
-            })
-            indexURL = base
-            loadPy = (window as any).loadPyodide
-            if (loadPy) break
-          } catch {
-            // try next mirror
-          }
-        }
-        if (!loadPy) {
-          throw new Error('Pyodide unavailable — local copy missing and all CDN mirrors unreachable. Run `npm run fetch-pyodide`.')
-        }
-      }
-
-      const pyodide = await loadPy({
-        indexURL,
-        stdout: (msg: string) => { useConsoleStore.getState().log(msg.replace(/\n$/, '')) },
-        stderr: (msg: string) => { useConsoleStore.getState().log(`[stderr] ${msg.replace(/\n$/, '')}`) },
-      })
-      pyodideRef.current = pyodide
-      // Preload the scientific stack explicitly from the local cttpy:// copy.
-      // Relying on Pyodide's automatic import→loadPackage hook is fragile here:
-      // when it fails to fetch/install a wheel it can raise a plain
-      // "No module named 'pandas'" with no hint. Installing up-front is
-      // deterministic, and any failure now surfaces a clear message.
-      try {
-        useConsoleStore.getState().log('[Python] Installing packages (numpy, scipy, pandas, matplotlib)…')
-        await pyodide.loadPackage(['numpy', 'scipy', 'pandas', 'matplotlib'])
-        useConsoleStore.getState().log('[Python] Packages installed.')
-      } catch (pkgErr) {
-        useConsoleStore.getState().log(
-          `[Python] Package install failed: ${pkgErr instanceof Error ? pkgErr.message : String(pkgErr)}`,
-        )
-      }
-      // Inject the `graph()` / `ctt_graph()` helper so users can push numpy
-      // arrays / pandas DataFrames straight into a GraphViewer.
-      await pyodide.runPythonAsync(PY_BOOTSTRAP)
+      const t0 = performance.now()
+      await ensurePyodide(log)
       const secs = ((performance.now() - t0) / 1000).toFixed(1)
-      useConsoleStore.getState().log(`[Python] Ready in ${secs}s. numpy, scipy, pandas available (import as needed).`)
+      log(`[Python] Ready in ${secs}s.`)
       setPyReady(true)
     } catch (e: unknown) {
-      useConsoleStore.getState().log(`[Python] Failed to load: ${e instanceof Error ? e.message : String(e)}`)
+      log(`[Python] Failed to load: ${e instanceof Error ? e.message : String(e)}`)
       // TEMP DIAGNOSTIC: surface the full error to DevTools / terminal.
       console.error('[Python] bootPyodide failed:', e)
     } finally {
       setPyLoading(false)
     }
-  }, [pyLoading])
+  }, [])
 
   // Preload Pyodide in the BACKGROUND as soon as the console mounts, instead of
   // waiting until the user first clicks the terminal tab. The ~12 MB download
@@ -310,85 +149,12 @@ export default function ConsolePanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Register the Python → GraphViewer bridge. Called from the `graph()` helper
-  // injected into Pyodide: it sends a JSON payload describing columns + which
-  // are x / y, and we build a Sheet (dataset) + Graph and open it.
+  // Register the Python → GraphViewer bridge (`graph()` helper target). The
+  // implementation moved to src/lib/pyGraphBridge.ts and is installed once —
+  // App startup also installs it, so the external Agent bridge's `run_python`
+  // can create graphs even when this Console panel has never mounted.
   useEffect(() => {
-    const pushDataset = (jsonStr: string) => {
-      try {
-        const p = JSON.parse(jsonStr) as {
-          name?: string
-          columns: { name: string; values: unknown[] }[]
-          xCol: string
-          yCols: string[]
-          chartType?: string
-          title?: string
-          xLabel?: string
-          yLabel?: string
-        }
-        const dsApi = useDatasetStore.getState()
-        const projApi = useProjectStore.getState()
-        // 1) Create a Sheet — its id doubles as the dataset id.
-        const sheet = projApi.addDoc('sheet', p.name || 'Python Graph')
-        const dsId = sheet.id
-        // 2) Populate via CSV import (numeric auto-detection handled there).
-        const cols = p.columns || []
-        if (cols.length === 0) {
-          useConsoleStore.getState().log('[Graph] No columns to plot.')
-          return
-        }
-        const nRows = cols.reduce((m, c) => Math.max(m, (c.values || []).length), 0)
-        const esc = (v: unknown) => {
-          if (v === undefined || v === null || (typeof v === 'number' && Number.isNaN(v))) return ''
-          const s = typeof v === 'number' ? String(v) : String(v)
-          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-        }
-        const header = cols.map((c) => esc(c.name)).join(',')
-        const rows: string[] = []
-        for (let r = 0; r < nRows; r++) {
-          rows.push(cols.map((c) => esc((c.values || [])[r])).join(','))
-        }
-        dsApi.importCSV(dsId, `${header}\n${rows.join('\n')}`)
-        // 3) Map column names → ids (importCSV assigns fresh ids).
-        const dataset = dsApi.getDataset(dsId)
-        if (!dataset) {
-          useConsoleStore.getState().log('[Graph] Dataset not found after import.')
-          return
-        }
-        const nameToId: Record<string, string> = {}
-        dataset.columns.forEach((c) => { nameToId[c.name] = c.id })
-        const xId = nameToId[p.xCol]
-        const yIds = (p.yCols || []).map((n) => nameToId[n]).filter(Boolean)
-        if (!xId || yIds.length === 0) {
-          useConsoleStore.getState().log('[Graph] Could not map x / y columns to the imported data.')
-          return
-        }
-        const chartType = VALID_CHART_TYPES.includes(p.chartType ?? '') ? (p.chartType as PlotConfig['chartType']) : 'line'
-        // 4) Create the graph bound to this dataset and configure it.
-        const graph = projApi.addGraphFromSheet(dsId, xId, yIds, chartType, undefined, undefined, '2d', undefined, undefined)
-        const cfg: PlotConfig = {
-          datasetId: dsId,
-          xCol: xId,
-          yCols: yIds,
-          chartType,
-          dimension: '2d',
-          title: p.title || '',
-          xLabel: p.xLabel || '',
-          yLabel: p.yLabel || '',
-          legend: true,
-          grid: true,
-          layerVis: {},
-        }
-        projApi.setGraphPlot(graph.id, cfg)
-        useWorkspaceStore.getState().openDoc(graph)
-        projApi.requestSelectDoc(graph.id)
-        useConsoleStore.getState().log(`[Graph] Created "${graph.name}" — ${cols.length} cols, ${nRows} rows.`)
-      } catch (e: unknown) {
-        useConsoleStore.getState().log(`[Graph] Failed: ${e instanceof Error ? e.message : String(e)}`)
-      }
-    }
-    ;(window as any).__cttPushDataset = pushDataset
-    return () => { (window as any).__cttPushDataset = null }
+    installPyGraphBridge()
   }, [])
 
   const [termHistIdx, setTermHistIdx] = useState(-1)
@@ -407,93 +173,25 @@ export default function ConsolePanel() {
     setTermHistIdx(-1)
     useConsoleStore.getState().log(`>>> ${code}`)
     setTermInput('')
-    try {
-      // Expose the app's live objects to Python before each run so users can
-      // reach the canvas / project from `_ctt_sandbox`.
-      const py = pyodideRef.current
-      py.globals.set(
-        '_ctt_sandbox',
-        {
-          canvas: (window as any).__canvas,
-          project: useProjectStore.getState(),
-          workspace: useWorkspaceStore.getState(),
-        },
-      )
-      // Redirect stdout for this run
-      const output: string[] = []
-      py.setStdout({ batched: (msg: string) => { output.push(msg.replace(/\n$/, '')) } })
-      const result = await py.runPythonAsync(code)
-      output.forEach((l) => useConsoleStore.getState().log(l))
-      // Echo the expression value (REPL-style), if any. Python objects come
-      // back as PyProxies (e.g. plt.plot returns a list of Line2D) — echoing
-      // their repr is noisy and they leak if not destroyed, so skip those.
-      if (result !== undefined && result !== null) {
-        const isProxy = typeof result === 'object' && typeof (result as any).toJs === 'function'
-        if (!isProxy) {
-          const s = typeof result?.toString === 'function' ? result.toString() : String(result)
-          if (s !== 'undefined') useConsoleStore.getState().log(s)
-        } else if (typeof (result as any).destroy === 'function') {
-          ;(result as any).destroy()
+    const log = (m: string) => useConsoleStore.getState().log(m)
+    // Execution + stdout capture + figure capture all live in the shared
+    // pythonBridge; the terminal just presents the result.
+    const r = await runPython(code, { onLog: log })
+    r.output.forEach((l) => log(l))
+    if (r.result !== null) log(r.result)
+    if (r.figures.length) {
+      const addImg = (window as any).__cttAddCanvasImage
+      const canvas = (window as any).__canvas
+      if (typeof addImg === 'function' && canvas) {
+        for (const b64 of r.figures) {
+          addImg(`data:image/png;base64,${b64}`)
         }
+        log(`[Canvas] Added ${r.figures.length} figure(s) to canvas.`)
+      } else {
+        log('[Canvas] Figures ready, but no Canvas document is open (use + → Canvas to place them).')
       }
-      // Auto-capture any open matplotlib figures and drop them into the active
-      // Canvas as images. We read base64 PNGs back into JS, then push each one
-      // via the global the Canvas registers. Figures are closed afterwards so
-      // each run shows only what was produced in that run.
-      try {
-        const figsPy = await py.runPythonAsync(`
-import sys, io, base64
-_figs = []
-# Only capture if matplotlib was actually imported this session — avoids
-# forcing Pyodide to download the package on every unrelated command.
-if 'matplotlib.pyplot' in sys.modules:
-    import matplotlib.pyplot as plt
-    for _n in plt.get_fignums():
-        _fig = plt.figure(_n)
-        _buf = io.BytesIO()
-        _fig.savefig(_buf, format='png', dpi=110, bbox_inches='tight')
-        _figs.append(base64.b64encode(_buf.getvalue()).decode('ascii'))
-    plt.close('all')
-_figs
-`)
-        const figs: string[] = figsPy?.toJs ? Array.from(figsPy.toJs()) : (Array.isArray(figsPy) ? figsPy : [])
-        if (figsPy?.destroy) figsPy.destroy()
-        if (figs.length) {
-          const addImg = (window as any).__cttAddCanvasImage
-          const canvas = (window as any).__canvas
-          if (typeof addImg === 'function' && canvas) {
-            for (const b64 of figs) {
-              addImg(`data:image/png;base64,${b64}`)
-            }
-            useConsoleStore.getState().log(`[Canvas] Added ${figs.length} figure(s) to canvas.`)
-          } else {
-            useConsoleStore.getState().log('[Canvas] Figures ready, but no Canvas document is open (use + → Canvas to place them).')
-          }
-        }
-      } catch (capErr: unknown) {
-        // Figure capture is best-effort; never break the REPL on failure.
-        useConsoleStore.getState().log(`[Canvas] figure capture skipped: ${capErr instanceof Error ? capErr.message : String(capErr)}`)
-      }
-      // Restore default stdout to console panel
-      py.setStdout({
-        batched: (msg: string) => { useConsoleStore.getState().log(msg.replace(/\n$/, '')) },
-      })
-    } catch (e: unknown) {
-      // Restore stdout on error too
-      const py = pyodideRef.current
-      if (py) {
-        py.setStdout({
-          batched: (msg: string) => { useConsoleStore.getState().log(msg.replace(/\n$/, '')) },
-        })
-      }
-      let msg = String(e)
-      // Clean Pyodide traceback for readability
-      if (msg.includes('PythonError')) {
-        const m = msg.match(/^PythonError: Traceback[\s\S]*?^\s*(?:\w+Error: .+)$/m)
-        if (m) msg = m[0]
-      }
-      useConsoleStore.getState().log(`[Error] ${msg}`)
     }
+    if (r.error) log(`[Error] ${r.error}`)
   }
 
   // ========================================================================

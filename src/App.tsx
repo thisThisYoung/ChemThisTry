@@ -10,6 +10,7 @@ import { useConsoleStore } from './store/consoleStore'
 import { useUpdateStore } from './store/updateStore'
 import { setHistoryEnabled } from './store/historyStore'
 import { installMenuBridge } from './lib/menuActions'
+import { initAgentBridge } from './lib/agentBridge'
 import { installRegionTracking } from './store/regionStore'
 import { getActiveModal, markModalClosedByShortcut } from './lib/modalState'
 import { useHelpStore } from './store/helpStore'
@@ -309,6 +310,10 @@ export default function App() {
   // show native dialog. The main process sends 'app:before-close' and
   // expects a reply on 'app:confirm-close' with { hasUnsaved }.
   useEffect(() => {
+    // External Agent bridge (MCP over the main-process loopback server).
+    // Registers the 'agent:invoke' listener and syncs the persisted opt-in;
+    // no-op outside Electron.
+    initAgentBridge()
     if (!window.electron) return
     const handle = window.electron.ipcRenderer.on('app:before-close', () => {
       const p = useProjectStore.getState()

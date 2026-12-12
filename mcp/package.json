@@ -1,0 +1,12 @@
+{
+  "name": "chemthis-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP stdio proxy for ChemThisTry — forwards tool calls to the running desktop app (see electron/agentServer.ts).",
+  "type": "module",
+  "bin": { "chemthis-mcp": "./stdio.mjs" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.25.0"
+  }
+}

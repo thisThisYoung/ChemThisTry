@@ -6,6 +6,7 @@ import { optimize3d, convertVector, pingSidecar, fitCurve, exportStruct, molToSv
 import { writeProject, readProject, type ProjectData } from './projectDb'
 import { insertPngIntoSlide } from './pptInsert'
 import { setupAutoUpdater, registerUpdateIpc } from './update'
+import { registerAgentIpc, maybeForceStartAgentServer, stopAgentServer } from './agentServer'
 import { extractVestaStructure } from '../src/components/moleculer/symmetry'
 
 // Dev-only escape hatch for sandboxed/CI shells (e.g. some remote or
@@ -1034,6 +1035,11 @@ app.whenReady().then(() => {
   })
 
   createWindow()
+  // Agent bridge: register the Preferences-driven IPC (agent:set-enabled /
+  // agent:status). CTT_AGENT_FORCE=1 starts the local HTTP server immediately
+  // without the opt-in — dev/e2e only.
+  registerAgentIpc()
+  maybeForceStartAgentServer()
   // Auto-updater: register the renderer-driven IPC handlers and wire
   // electron-updater events to the 'update:status' channel. The renderer
   // triggers the first check once its listener is ready (avoids a lost-event
@@ -1073,6 +1079,13 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+// Remove the agent discovery file so stdio proxies see "not running" right
+// after the app quits (also runs on the darwin path — will-quit precedes
+// window-all-closed handling).
+app.on('will-quit', () => {
+  stopAgentServer()
 })
 
 // macOS quit guard. `app.quit()` (Cmd+Q / Quit menu) fires `before-quit`

@@ -61,6 +61,11 @@ export interface UserPrefs {
   exportDefaults: ExportDefaults
   /** New-graph starting values. */
   graphDefaults: GraphDefaults
+  /** External Agent bridge (MCP): allow local agent software (WorkBuddy, …)
+   *  to drive the app through the loopback HTTP server in the main process.
+   *  Off by default — enabling binds 127.0.0.1 and publishes a tokened
+   *  discovery file (see electron/agentServer.ts). */
+  agentBridge: boolean
 }
 
 const KEY = 'chemthis.userPrefs'
@@ -88,6 +93,7 @@ const DEFAULTS: UserPrefs = {
   moleculerControlScheme: 'blender',
   exportDefaults: { ...DEFAULT_EXPORT_DEFAULTS },
   graphDefaults: { ...DEFAULT_GRAPH_DEFAULTS },
+  agentBridge: false,
 }
 
 function isValidScheme(s: unknown): s is MoleculerControlScheme {
@@ -107,6 +113,7 @@ function loadPrefs(): UserPrefs {
         // defaults even when an older saved blob lacks them.
         exportDefaults: { ...DEFAULT_EXPORT_DEFAULTS, ...(parsed.exportDefaults || {}) },
         graphDefaults: { ...DEFAULT_GRAPH_DEFAULTS, ...(parsed.graphDefaults || {}) },
+        agentBridge: !!parsed.agentBridge,
       }
     }
   } catch {
@@ -117,6 +124,7 @@ function loadPrefs(): UserPrefs {
     moleculerControlScheme: DEFAULTS.moleculerControlScheme,
     exportDefaults: { ...DEFAULT_EXPORT_DEFAULTS },
     graphDefaults: { ...DEFAULT_GRAPH_DEFAULTS },
+    agentBridge: DEFAULTS.agentBridge,
   }
 }
 

@@ -17,6 +17,8 @@ const en = {
   'general.skipDeleteConfirmHint': 'When enabled, deleting a project item will not ask for confirmation.',
   'general.invertWheel': 'Invert scroll-wheel direction',
   'general.invertWheelHint': 'Flip the direction of the mouse/trackpad wheel on numeric inputs (W/H, position, angle...). Turn this on if scrolling up increases a value instead of decreasing it.',
+  'general.agentBridge': 'Allow external agents to connect (MCP)',
+  'general.agentBridgeHint': 'Lets agent software on this machine (e.g. an AI assistant with MCP support) read and edit the open project through a local, token-protected loopback connection. Off by default; the app must be running for agents to connect.',
   'general.moleculerControlScheme': 'Moleculer view controls',
   'general.moleculerControlSchemeHint': 'Mouse navigation style for the 3D molecular viewer. Pick the one that matches your habit (Blender, 3ds Max, or Crystal viewer).',
   'moleculer.controlScheme.blender': 'Blender',

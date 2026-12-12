@@ -1322,6 +1322,8 @@ const fr = {
   'flow.visible': 'Basculer la visibilité',
   'general.invertWheel': 'Inverser le sens de la molette',
   'general.invertWheelHint': 'Inverse la direction de la molette de la souris/du pavé tactile sur les champs numériques (L/H, position, angle…). Activez cette option si le défilement vers le haut augmente une valeur au lieu de la diminuer.',
+  'general.agentBridge': 'Autoriser les agents externes (MCP)',
+  'general.agentBridgeHint': 'Permet aux assistants IA de cette machine (compatibles MCP) de lire et modifier le projet ouvert via une connexion locale protégée par un jeton. Désactivé par défaut ; l\'application doit être en cours d\'exécution.',
   'graph.axisColor': 'Couleur des axes',
   'graph.dragToReorder': 'Glisser pour réordonner les calques',
   'graph.fontDefault': 'Police par défaut',

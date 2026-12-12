@@ -371,6 +371,15 @@ function GeneralTab() {
     } catch {}
   }
 
+  // External Agent bridge (MCP). Persisted in the user-prefs blob; toggling
+  // starts/stops the main-process loopback server immediately.
+  const [agentBridge, setAgentBridge] = useState<boolean>(() => getUserPrefs().agentBridge)
+  const toggleAgentBridge = (v: boolean) => {
+    setAgentBridge(v)
+    saveUserPrefs({ ...getUserPrefs(), agentBridge: v })
+    void window.electron?.ipcRenderer.invoke('agent:set-enabled', v)
+  }
+
   // Web / HarmonyOS runtime only: let the user point chemistry compute at a
   // self-hosted FastAPI backend (the desktop app uses the Python sidecar).
   const [apiBase, setApiBaseState] = useState<string>(() => (isWebRuntime() ? resolveApiBase() : ''))
@@ -496,6 +505,25 @@ function GeneralTab() {
         </label>
       </div>
       <div className="pref-hint">{t('general.invertWheelHint')}</div>
+
+      {/* Desktop only: the bridge lives in the Electron main process. */}
+      {window.electron && (
+        <>
+          <div className="pref-sep" />
+          <div className="pref-field">
+            <label className="pref-label">{t('general.agentBridge')}</label>
+            <label className="pref-switch" title={t('general.agentBridge')}>
+              <input
+                type="checkbox"
+                checked={agentBridge}
+                onChange={(e) => toggleAgentBridge(e.target.checked)}
+              />
+              <span>{agentBridge ? t('common.on') : t('common.off')}</span>
+            </label>
+          </div>
+          <div className="pref-hint">{t('general.agentBridgeHint')}</div>
+        </>
+      )}
 
       <div className="pref-sep" />
 

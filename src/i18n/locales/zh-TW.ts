@@ -1327,6 +1327,8 @@ const zhTW = {
   'flow.visible': '切換可見性',
   'general.invertWheel': '反轉滾輪方向',
   'general.invertWheelHint': '在數值輸入（寬/高、位置、角度…）上反轉滑鼠/觸控板滾輪方向。若向上滾動會使數值增加而非減少，請開啟此項。',
+  'general.agentBridge': '允許外部 Agent 連線（MCP）',
+  'general.agentBridgeHint': '允許本機上的 AI 助手軟體（支援 MCP 協定）透過受 token 保護的本機連線讀取和編輯當前開啟的專案。預設關閉；Agent 接入時應用程式需處於執行狀態。',
   'graph.axisColor': '座標軸顏色',
   'graph.dragToReorder': '拖曳重新排序圖層',
   'graph.fontDefault': '預設字型',
