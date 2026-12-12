@@ -2,13 +2,13 @@
 
 本仓库是「门面仓库」：源码 `src/ electron/ mcp/ scripts/`（以及 `pyodide-dist/`）被
 `.gitignore` 排除，只发二进制。**不能靠 `git clone` 拿到源码**，必须整目录搬运。
-本包（`ChemThisTry-v0.1.7.zip`）已包含构建所需的全部源码、配置与资源，解压即用。
+本包（`ChemThisTry-v0.2.0.zip`）已包含构建所需的全部源码、配置与资源，解压即用。
 
 ---
 
 ## 0. 包里有什么 / 没有做什么
 
-已打包（随 `ChemThisTry-v0.1.7.zip`）：
+已打包（随 `ChemThisTry-v0.2.0.zip`）：
 - 源码：`src/`、`electron/`、`mcp/`、`scripts/`
 - 配置：`package.json`、`package-lock.json`、`pnpm-lock.yaml`、`electron-builder.js`、
   `electron.vite.config.ts`、`vite.web.config.ts`、`tsconfig*.json`、
@@ -35,22 +35,22 @@
 归档是**根目录层级**的（解压后直接看到 `package.json`，不会多套一层目录）。
 
 **Windows**
-最简单：在资源管理器里右键 `ChemThisTry-v0.1.7.zip` → **全部解压缩**。
+最简单：在资源管理器里右键 `ChemThisTry-v0.2.0.zip` → **全部解压缩**。
 
 或在 **PowerShell** 里执行（Win10 自带，无需 7-Zip）：
 ```powershell
-Expand-Archive -Path .\ChemThisTry-v0.1.7.zip -DestinationPath C:\ctt-build -Force
+Expand-Archive -Path .\ChemThisTry-v0.2.0.zip -DestinationPath C:\ctt-build -Force
 cd C:\ctt-build
 Test-Path package.json
 ```
 > 也可在 `cmd` 里用系统自带的 `libarchive` 版 tar 解 zip：
-> `mkdir C:\ctt-build && tar -xf ChemThisTry-v0.1.7.zip -C C:\ctt-build`
+> `mkdir C:\ctt-build && tar -xf ChemThisTry-v0.2.0.zip -C C:\ctt-build`
 
 **Linux —— 在 `bash` 里执行：**
 ```bash
 sudo apt install -y unzip        # 若尚未安装
 mkdir -p ~/ctt-build
-unzip -q ChemThisTry-v0.1.7.zip -d ~/ctt-build
+unzip -q ChemThisTry-v0.2.0.zip -d ~/ctt-build
 cd ~/ctt-build
 ls package.json
 ```
@@ -95,7 +95,7 @@ ls package.json
 > 绕开 `package.json` 里 `NODE_OPTIONS="..."` 的 POSIX 写法（`cmd.exe` 解析不了）。
 > 脚本会先自检 `package.json` 与 `node` 是否就位，缺失时给出明确提示而不是一路报错到底。
 
-产物：`release\ChemThisTry Setup 0.1.7.exe`（NSIS 安装包）。
+产物：`release\ChemThisTry Setup 0.2.0.exe`（NSIS 安装包）。
 
 ---
 
@@ -113,7 +113,7 @@ sudo apt install -y build-essential python3 nodejs npm unzip
 chmod +x build-linux.sh
 ./build-linux.sh
 ```
-产物：`release/ChemThisTry-0.1.7.AppImage`、`release/chemthistry_0.1.7_amd64.deb`。
+产物：`release/ChemThisTry-0.2.0.AppImage`、`release/chemthistry_0.2.0_amd64.deb`。
 
 ---
 

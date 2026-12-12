@@ -27,7 +27,7 @@ setlocal enabledelayedexpansion
 REM Version is baked in at packaging time. Do NOT try to read it here with
 REM   for /f ... in ('node -p "require('./package.json').version"')
 REM — the `')` inside that command closes the for-set early and cmd mis-parses it.
-set CTT_VER=0.1.7
+set CTT_VER=0.2.0
 
 set NODE_OPTIONS=--max-old-space-size=8192
 set ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
