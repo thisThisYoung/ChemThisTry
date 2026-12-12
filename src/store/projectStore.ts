@@ -646,8 +646,10 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       const old = s.docs[id]
       const oldName = old?.name ?? ''
       const docs = { ...s.docs }
-      // Rename the doc itself.
-      if (old) docs[id] = { ...old, name }
+      // Rename the doc itself. `name` is persisted in the serialized docs, so
+      // an unsaved rename is real data loss — flip the dirty flag like any
+      // other content edit.
+      if (old) docs[id] = { ...old, name, modified: true }
       // A wiki-link resolves by document NAME, so any article that referenced
       // the old name must point at the new one too (#1242). Scan every article
       // (including the renamed doc's own `mdText`) and rewrite `[[oldName]]`.
@@ -663,7 +665,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
             typeof d.mdText === 'string' &&
             d.mdText.toLowerCase().includes(needle)
           ) {
-            docs[key] = { ...d, mdText: renameWikilinks(d.mdText, oldName, name) }
+            docs[key] = { ...d, mdText: renameWikilinks(d.mdText, oldName, name), modified: true }
           }
         }
       }
@@ -747,7 +749,15 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     })
   },
   markModified: (id, modified) =>
-    set((s) => ({ docs: { ...s.docs, [id]: { ...s.docs[id], modified } } })),
+    set((s) => {
+      // Existence guard: the dataset→dirty subscription in persistence.ts may
+      // fire for a dataset whose doc was never registered (addDoc('sheet')
+      // creates the dataset before the doc enters the store). Without the
+      // guard the spread would fabricate an empty `{ modified }` doc shell.
+      const doc = s.docs[id]
+      if (!doc) return {}
+      return { docs: { ...s.docs, [id]: { ...doc, modified } } }
+    }),
   clearAllModified: () =>
     set((s) => {
       const next = { ...s.docs }
