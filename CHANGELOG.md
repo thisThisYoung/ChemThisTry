@@ -11,9 +11,17 @@
 
 ### 新增 (Added)
 
+* **外部 Agent 接入（MCP）**：偏好设置开启后，本机上的 MCP 智能体（如 WorkBuddy）可直接读写当前打开的工程——建表、绘图、生成结构式、操作画布 / 文章 / 流程图，并可运行应用内 Python（numpy / scipy / pandas / matplotlib，`graph()` 助手直达绘图）。仓库自带 `mcp/stdio.mjs` 桥接代理（已发布为 npm 包 `chemthis-mcp`），另有「Agent 只读模式」开关；连接仅限 127.0.0.1 + token，默认关闭。
+
 * **作图导出嵌入 dFIG**：GraphViewer 导出的 SVG / PNG / PDF，在 Python 侧车装有 `pydfig` 时写入精确曲线数据（dFIG 2.0）。一份图同时是给人看的图和给程序读的数据。侧车未安装该包时导出与从前相同，画面不变。仓库内置 `python/pydfig`，`scripts/setup_sidecar.sh` 会一并安装。
 
 * **Agent 读写文章与流程图**：新增 `add_article` / `read_article` / `add_flow` / `read_flow`。文章和流程图与数据表、结构式一样，可以由应用内智能体按名称创建和读取。
+
+* **帮助中心快捷键全量补齐**：九组键位（全局 / 表格 / 绘图 / Sketcher / 画布 / 文章 / 流程图 / 分子 / 工程导航），7 语种同步；新增「文章写作」「流程图编辑器」「外部 Agent 接入」三个帮助章节（7 语种）。
+
+### 修复 (Fixed)
+
+* **未保存提醒覆盖表格编辑**：此前编辑表格数据或重命名文档后直接关闭应用不会有任何提醒（dirty 标志未接线），数据会静默丢失。现在表格的每次增删改、文档重命名都会点亮「未保存」标志，关闭时弹出保存确认。
 
 ### 变更 (Changed)
 
