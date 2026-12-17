@@ -148,9 +148,17 @@ node scripts/bundle-python-win.mjs
 ## 5. 输出与发布
 
 - 产物均在 `release/` 目录。
-- 按发布约定 **GitHub Release 不上传 `.zip`**（指发布产物）：Windows 发 `.exe`、
-  Linux 发 `.AppImage` / `.deb`、macOS 发 `.dmg`（arm64 + x64，在 macOS 上 `npm run dist:mac`）。
-  > 本源码包自身是 `.zip`，与此约定无关，两者不冲突。
+- 发布约定：所有平台安装包合并为单个 `ChemThisTry-<版本>-all-platforms.zip`
+  上传 GitHub Release（`zip -0` 仅存储）。
+- **更新元数据必须回传官网镜像**：桌面端在 GitHub 不可达（中国大陆常见）时，
+  自动更新回退到 `https://www.chemthistry.com/updates/`（generic provider）。
+  本平台 `dist:*` 产生的 `latest*.yml` + 安装包 + blockmap 打完包后必须同步：
+  ```bash
+  # 在 macOS 构建机（放行 ssh 的机器）上执行：
+  SERVER=root@49.232.42.235 ./scripts/upload-updates.sh
+  ```
+  缺少对应平台的 `latest.yml`（Windows）或 `latest-linux.yml`（Linux）时，
+  镜像模式的自动更新对该平台不可用（用户仍可从官网/GitHub 手动下载）。
 - 自动更新：`electron-builder.js` 的 `publish` 指向 GitHub Releases
   （owner `thisThisYoung` / repo `ChemThisTry`），Windows NSIS 与 Linux AppImage
   支持就地自动更新。
