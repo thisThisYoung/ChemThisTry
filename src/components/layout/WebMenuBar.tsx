@@ -3,6 +3,7 @@ import { Minus, Square, X } from 'lucide-react'
 import { dispatchMenuAction } from '../../lib/menuActions'
 import { useHistoryStore } from '../../store/historyStore'
 import { useFocusStore } from '../../store/focusStore'
+import { useResponsiveStore } from '../../store/responsiveStore'
 import { viewerActions } from '../../lib/viewerActions'
 import { useT } from '../../i18n'
 import { getCreatableDocTypes, menuContribs } from '../../plugins/registry'
@@ -82,6 +83,8 @@ export default function WebMenuBar() {
     !!(window as unknown as { __CTT_IS_WEB__?: boolean }).__CTT_IS_WEB__
   const native =
     typeof window !== 'undefined' && !!(window as unknown as { electron?: unknown }).electron && !isWebLike
+  // 手机版不提供拆分窗格（屏幕放不下两个并排文档）。
+  const isPhoneWeb = useResponsiveStore((s) => s.isPhoneWeb)
 
   // Re-render once plugins register, so the Plugins menu populates.
   const [, force] = useState(0)
@@ -208,7 +211,9 @@ export default function WebMenuBar() {
   // ── View ──
   const viewItems: MenuItem[] = [
     { kind: 'action', label: t('menubar.toggleTheme'), action: 'toggle-theme' },
-    { kind: 'action', label: t('menubar.splitPane'), action: 'split-pane' },
+    ...(!isPhoneWeb
+      ? [{ kind: 'action' as const, label: t('menubar.splitPane'), action: 'split-pane' }]
+      : []),
   ]
   if (native) {
     viewItems.push(

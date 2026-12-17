@@ -14,6 +14,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useWorkspaceStore } from '../../store/workspaceStore'
 import { useHistoryStore } from '../../store/historyStore'
 import { useFocusStore } from '../../store/focusStore'
+import { useResponsiveStore } from '../../store/responsiveStore'
 import { viewerActions } from '../../lib/viewerActions'
 import { saveProject, openProject } from '../../lib/projectIO'
 import { useT } from '../../i18n'
@@ -68,6 +69,7 @@ export default function MenuBar() {
   const addDoc = useProjectStore((s) => s.addDoc)
   const openDoc = useWorkspaceStore((s) => s.openDoc)
   const splitPane = useWorkspaceStore((s) => s.splitPane)
+  const isPhoneWeb = useResponsiveStore((s) => s.isPhoneWeb)
   const theme = useProjectStore((s) => s.theme)
   const setTheme = useProjectStore((s) => s.setTheme)
   const undo = useHistoryStore((s) => s.undo)
@@ -181,9 +183,12 @@ export default function MenuBar() {
       <button title={t('menubar.saveProject')} onClick={onSave} style={btn()}>
         <Save size={14} />
       </button>
-      <button title={t('menubar.splitPane')} onClick={splitPane} style={btn()}>
-        <SplitSquareHorizontal size={14} />
-      </button>
+      {/* 手机版不提供拆分窗格：屏幕放不下两个并排文档。 */}
+      {!isPhoneWeb && (
+        <button title={t('menubar.splitPane')} onClick={splitPane} style={btn()}>
+          <SplitSquareHorizontal size={14} />
+        </button>
+      )}
       <button title={t('menubar.toggleTheme')} onClick={toggleTheme} style={btn()}>
         {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
       </button>

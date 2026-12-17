@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { X, Plus } from 'lucide-react'
 import { useWorkspaceStore } from '../../store/workspaceStore'
 import { useProjectStore } from '../../store/projectStore'
+import { useResponsiveStore } from '../../store/responsiveStore'
 import type { PaneNode } from '../../types'
 import { useT } from '../../i18n'
 
@@ -18,6 +19,7 @@ export default function TabBar({
   const closePane = useWorkspaceStore((s) => s.closePane)
   const canClosePane = useWorkspaceStore((s) => s.panes.length > 1)
   const docs = useProjectStore((s) => s.docs)
+  const isPhoneWeb = useResponsiveStore((s) => s.isPhoneWeb)
   const t = useT()
 
   // Drag-to-reorder state: which tab is being dragged, and which tab is the
@@ -105,9 +107,13 @@ export default function TabBar({
         )
       })}
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, paddingRight: 6 }}>
-        <button className="pane-btn" onClick={() => splitPane()} title={t('common.splitPane')}>
-          <Plus size={14} />
-        </button>
+        {/* 手机版（isPhoneWeb）不提供拆分窗格：屏幕放不下两个并排文档，
+            拆分只会得到纵向窄条。桌面端保留。 */}
+        {!isPhoneWeb && (
+          <button className="pane-btn" onClick={() => splitPane()} title={t('common.splitPane')}>
+            <Plus size={14} />
+          </button>
+        )}
         {canClosePane && (
           <button className="pane-btn" onClick={() => closePane(pane.id)} title={t('common.closePane')}>
             <X size={14} />
