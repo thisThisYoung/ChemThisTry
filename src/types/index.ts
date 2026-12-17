@@ -788,11 +788,13 @@ export interface PlotConfig {
   /** Legend offset (px) from canvas top‑left corner. */
   legendLeft?: number
   legendTop?: number
-  /** Legend marker (icon) box size in px. ECharts stretches every legend icon
-   *  to fill this box, so unequal values distort the shapes (18×10 flattened
-   *  the squares/circles). Absent → 14×14 square default. */
-  legendItemW?: number
-  legendItemH?: number
+  /** Legend AREA size (user #1359): the legend BLOCK's max width / height.
+   *  ECharts' legend.width/height are maxWidth/maxHeight — the real box is
+   *  sized by its content. Width caps the horizontal wrap width, height caps
+   *  a vertical stack. Absent → auto (content-sized). NOT the marker box:
+   *  the icon box is a fixed 14×14 square so legend shapes mirror the chart. */
+  legendW?: number
+  legendH?: number
   /** Stack the legend vertically (one series per line) instead of the default
    *  horizontal layout that only wraps to a new line when it overflows width. */
   legendVertical?: boolean

@@ -51,6 +51,7 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  List,
 } from 'lucide-react'
 import ShapeOverlay from './ShapeOverlay'
 import { BaselineAnchorsOverlay } from './BaselineAnchorsOverlay'
@@ -73,7 +74,7 @@ interface LayerRow {
   name: string
   /** What kind of layer this row represents — drives the row icon, the
    *  selection target, and which operations are offered. */
-  kind: 'axis' | 'series' | 'fit' | 'shape' | 'baseline' | 'deriv' | 'tangent'
+  kind: 'axis' | 'series' | 'fit' | 'shape' | 'baseline' | 'deriv' | 'tangent' | 'legend'
   /** Present only for `shape` rows, so the row can show the right icon. */
   shapeType?: GvShapeType
   /** Resolved visibility / lock for this row, so the row renders uniformly
@@ -720,11 +721,14 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const [plotAreaH, setPlotAreaH] = useState(480)
   const [legendLeft, setLegendLeft] = useState(100)
   const [legendTop, setLegendTop] = useState(10)
-  // Legend marker (icon) box size (#1352): the legend icon is stretched to
-  // fill this box, so equal W/H keeps the shapes identical to the chart's
-  // markers (the old fixed 18×10 flattened them).
-  const [legendItemW, setLegendItemW] = useState(14)
-  const [legendItemH, setLegendItemH] = useState(14)
+  // 图例区尺寸 (#1359): the legend BLOCK's max width / height (ECharts
+  // `legend.width/height` are maxWidth/maxHeight — the real box is sized by
+  // its content). Width caps the horizontal wrap width; height caps the
+  // vertical stack. Empty string = auto (unset), the historical behaviour.
+  // NOTE: this is the legend AREA size, NOT the marker (icon) box — the
+  // icon box is fixed 14×14 square so legend shapes mirror the chart.
+  const [legendW, setLegendW] = useState('')
+  const [legendH, setLegendH] = useState('')
   // Legend-as-object interaction (#1353): selected state + a render tick that
   // LegendOverlay watches to re-measure the legend's bounding box after each
   // chart re-render.
@@ -956,8 +960,13 @@ export default function GraphViewer({ docId }: { docId: string }) {
       if (pc.plotAreaH) setPlotAreaH(pc.plotAreaH)
       if (pc.legendLeft) setLegendLeft(pc.legendLeft)
       if (pc.legendTop) setLegendTop(pc.legendTop)
-      setLegendItemW(pc.legendItemW ?? 14)
-      setLegendItemH(pc.legendItemH ?? 14)
+      setLegendW(pc.legendW != null ? String(pc.legendW) : '')
+      setLegendH(pc.legendH != null ? String(pc.legendH) : '')
+      // Seed the layer visibility map from the saved plotConfig — the Outliner
+      // eye toggles (series / fit / axis / legend) live there. Also migrate the
+      // legacy `legend:false` flag into layerVis['legend'] (user #1359), so
+      // legend visibility persists across reloads.
+      setLayerVis({ ...(pc.layerVis || {}), ...(pc.legend === false ? { legend: false } : {}) })
       if (pc.seriesStyles) setSeriesStyles(pc.seriesStyles)
       if (pc.bar) setBar(pc.bar)
       if (pc.theme) setTheme(pc.theme)
@@ -1836,8 +1845,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
       plotAreaH,
       legendLeft,
       legendTop,
-      legendItemW,
-      legendItemH,
+      legendW: legendW.trim() ? Number(legendW) : undefined,
+      legendH: legendH.trim() ? Number(legendH) : undefined,
       transparent: transparentExport,
       theme,
       shapes,
@@ -1918,7 +1927,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
     setLegendRenderTick((t) => t + 1)
     })
     return () => cancelAnimationFrame(renderRafRef.current)
-  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, legendItemW, legendItemH, transparentExport, bar, baselines, derivs, tangents, theme])
+  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, legendW, legendH, transparentExport, bar, baselines, derivs, tangents, theme])
 
   const seriesLayers: LayerRow[] = yIds.map((yId) => {
     const col = dataset?.columns.find((c) => c.id === yId)
@@ -1964,6 +1973,17 @@ export default function GraphViewer({ docId }: { docId: string }) {
     hidden: layerVis['axis'] === false,
     locked: !!layerLock['axis'],
   }
+  // The LEGEND is its own object in the palette (user #1359): independent of
+  // the axis system, visibility toggles via the layerVis map (same storage the
+  // eye button writes), and it CANNOT be deleted or reordered — the row
+  // mirrors the axis row's fixed-column treatment.
+  const legendLayer: LayerRow = {
+    key: 'legend',
+    name: t('graph.legend'),
+    kind: 'legend',
+    hidden: layerVis['legend'] === false,
+    locked: false,
+  }
   // Spectral baseline overlays. Like shapes they are frontmost-first (last
   // array element = top of stack), so reverse the stored order for the palette.
   const baselinesLayers: LayerRow[] = baselines.slice().reverse().map((b) => ({
@@ -1991,7 +2011,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
     hidden: t.visible === false,
     locked: !!t.locked,
   }))
-  const allLayers: LayerRow[] = [...shapesLayers, ...baselinesLayers, ...derivsLayers, ...tangentsLayers, ...seriesFitLayers, axisLayer]
+  const allLayers: LayerRow[] = [...shapesLayers, ...baselinesLayers, ...derivsLayers, ...tangentsLayers, ...seriesFitLayers, legendLayer, axisLayer]
 
   // Shape-layer visibility / lock are stored on the shape object itself (so they
   // persist with plotConfig.shapes), not in the layerVis/layerLock maps.
@@ -2049,7 +2069,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
       commitShapes(next)
       return
     }
-    if (fromKey.startsWith('sh:') || toKey.startsWith('sh:') || toKey === 'axis') return
+    if (fromKey.startsWith('sh:') || toKey.startsWith('sh:') || toKey === 'axis' || toKey === 'legend' || fromKey === 'legend') return
     const order = buildLayerOrder(yIds, fitOrder, !!fitOverlay)
     const from = order.indexOf(fromKey)
     const to = order.indexOf(toKey)
@@ -2973,6 +2993,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
             (top, SVG overlay) → series + fit → axis system (fixed bottom). */}
         {allLayers.map((layer) => {
           const isAxis = layer.kind === 'axis'
+          const isLegend = layer.kind === 'legend'
           const isShape = layer.kind === 'shape'
           const locked = !!layer.locked
           const hidden = !!layer.hidden
@@ -2986,16 +3007,20 @@ export default function GraphViewer({ docId }: { docId: string }) {
                 ? DerivIcon
                 : layer.kind === 'tangent'
                   ? TangentIcon
-                  : isAxis
-                    ? SlidersHorizontal
-                    : BarChart3
+                  : isLegend
+                    ? List
+                    : isAxis
+                      ? SlidersHorizontal
+                      : BarChart3
           const shapeId = isShape ? layer.key.slice(3) : null
           const baselineId = layer.kind === 'baseline' ? layer.key.slice(2) : null
           const derivId = layer.kind === 'deriv' ? layer.key.slice(2) : null
           const tangentId = layer.kind === 'tangent' ? layer.key.slice(2) : null
           const selected = isAxis
             ? effInspector === 'axis'
-            : isShape
+            : isLegend
+              ? legendSelected
+              : isShape
               ? selectedShapeId === shapeId
               : layer.kind === 'baseline'
                 ? selectedBaselineId === baselineId
@@ -3010,7 +3035,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
               : layer.name
           const showRename = layer.kind === 'series' || layer.kind === 'fit'
           const showSwatch = layer.kind === 'series'
-          const dragEnabled = !isAxis && !locked && editId !== layer.key
+          const dragEnabled = !isAxis && !isLegend && !locked && editId !== layer.key
           return (
             <div
               key={layer.key}
@@ -3028,6 +3053,13 @@ export default function GraphViewer({ docId }: { docId: string }) {
               onClick={(e) => {
                 if (isAxis) {
                   setInspector('axis')
+                  setSelectedSeries(new Set())
+                  setActiveLayer('')
+                  setSelectedShapeId(null)
+                } else if (isLegend) {
+                  // Selecting the legend object: highlight the overlay frame
+                  // on the canvas (LegendOverlay drives the dashed border).
+                  setLegendSelected(true)
                   setSelectedSeries(new Set())
                   setActiveLayer('')
                   setSelectedShapeId(null)
@@ -3094,7 +3126,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
               >
                 {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
-              {!isAxis && (
+              {!isAxis && !isLegend && (
                 <button
                   type="button"
                   className="icon-btn"
@@ -3163,7 +3195,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   title={t('graph.baselineColor')}
                 />
               )}
-              {!isAxis && (
+              {!isAxis && !isLegend && (
                 <button
                   type="button"
                   className="icon-btn"
@@ -3253,24 +3285,35 @@ export default function GraphViewer({ docId }: { docId: string }) {
           />
         </div>
 
-        {/* 图例大小 (#1352/#1353): the legend ICON box W×H. ECharts stretches
-            every legend icon to fill this box — unequal values distort the
-            marker shapes (the old fixed 18×10 flattened squares/circles).
-            Equal values keep the legend shapes identical to the chart's. */}
-        <label className="panel-label">{t('graph.legendSize')}</label>
+        {/* 图例区尺寸 (#1359): the legend BLOCK's max width / height — this is
+            the legend AREA size, NOT the marker (icon) box. Width caps the
+            horizontal wrap width; height caps a vertical stack. Empty = auto
+            (content-sized, the historical behaviour). */}
+        <label className="panel-label">{t('graph.legendArea')}</label>
         <div style={{ display: 'flex', gap: 4, maxWidth: 150 }}>
           <ClearableNumber
-            value={legendItemW}
-            onChange={(v) => setLegendItemW(Math.max(6, Math.round(v)))}
+            placeholder={t('graph.auto')}
+            value={legendW !== '' ? Number(legendW) : ''}
+            onChange={(v) => setLegendW(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
+            onEmpty={() => setLegendW('')}
+            allowEmpty
+            min={20}
+            // eagerClamp=false: typing "300" starts with "3" < min 20 — eager
+            // clamping would rewrite it to "20" and the next digits append
+            // ("2000"). Clamp defers to blur (already re-clamped in onChange).
+            eagerClamp={false}
             style={{ flex: 1, minWidth: 0 }}
-            min={6}
           />
           <span style={{ lineHeight: '24px', color: '#999' }}>×</span>
           <ClearableNumber
-            value={legendItemH}
-            onChange={(v) => setLegendItemH(Math.max(6, Math.round(v)))}
+            placeholder={t('graph.auto')}
+            value={legendH !== '' ? Number(legendH) : ''}
+            onChange={(v) => setLegendH(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
+            onEmpty={() => setLegendH('')}
+            allowEmpty
+            min={20}
+            eagerClamp={false}
             style={{ flex: 1, minWidth: 0 }}
-            min={6}
           />
         </div>
 
@@ -3326,7 +3369,19 @@ export default function GraphViewer({ docId }: { docId: string }) {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 12px' }}>
           <label className="panel-check">
-            <input type="checkbox" checked={legend} onChange={(e) => setLegend(e.target.checked)} />
+            {/* Legend visibility now lives in the Outliner's 图例 row
+                (layerVis['legend'], user #1359) — the checkbox mirrors and
+                drives the same flag. cfg.legend stays for old saved configs. */}
+            <input
+              type="checkbox"
+              checked={legend && layerVis['legend'] !== false}
+              onChange={(e) => {
+                const on = e.target.checked
+                if (!on && legend) setLegend(false) // 保险：关掉时同步旧 flag
+                if (on) setLegend(true)
+                setLayerVis((v) => ({ ...v, legend: on }))
+              }}
+            />
             {t('graph.showLegend')}
           </label>
           <label className="panel-check">
@@ -3872,8 +3927,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   setPlotAreaH(newCfg.plotAreaH ?? 480)
                   setLegendLeft(newCfg.legendLeft ?? 10)
                   setLegendTop(newCfg.legendTop ?? 10)
-                  setLegendItemW(newCfg.legendItemW ?? 14)
-                  setLegendItemH(newCfg.legendItemH ?? 14)
+                  setLegendW(newCfg.legendW != null ? String(newCfg.legendW) : '')
+                  setLegendH(newCfg.legendH != null ? String(newCfg.legendH) : '')
                   setXMin(newCfg.xMin != null ? String(newCfg.xMin) : '')
                   setXMax(newCfg.xMax != null ? String(newCfg.xMax) : '')
                   setYMin(newCfg.yMin != null ? String(newCfg.yMin) : '')
@@ -4797,7 +4852,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
             plotW={plotW}
             plotH={plotH}
             zoom={zoom}
-            enabled={legend}
+            enabled={legend && layerVis['legend'] !== false}
             renderTick={legendRenderTick}
             selected={legendSelected}
             onSelect={() => setLegendSelected(true)}

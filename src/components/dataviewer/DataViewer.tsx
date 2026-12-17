@@ -12,6 +12,7 @@ import { sanitizeDocName } from '../../lib/sanitize'
 import type { ProjectDoc } from '../../types'
 import { useWorkspaceStore } from '../../store/workspaceStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
+import { useNameModeStore } from '../../store/nameModeStore'
 import { useDeleteConfirmStore } from '../../store/deleteConfirmStore'
 import { getUserPrefs } from '../../lib/userPrefs'
 import { eventBus } from '../../lib/eventBus'
@@ -167,6 +168,163 @@ const renderColNameByMode = (
   return renderColName(c)
 }
 
+/* ── Plot-console axis list (module-level, #1357) ───────────────────────────
+ * This MUST live at module scope: when defined inside the DataViewer body its
+ * component type changes on every parent render, so React unmounts and
+ * remounts the whole list — the search input remounted with it, its autoFocus
+ * stole the cursor from the OTHER section's search box on every keystroke
+ * (user bug 5) and scrolled the console back to the top whenever a column was
+ * picked (user bug 3). As a stable module-level component the rows persist
+ * across renders and none of that happens.
+ *
+ * Search state (open/query) is owned by the parent and passed down as plain
+ * props, so the lists stay controlled and instance-local. */
+function AxisListView({
+  cols,
+  selected,
+  single,
+  onPick,
+  axisName,
+  className,
+  nameMode = 'label',
+  onToggleNameMode,
+  rowExtra,
+  rowGridTemplate,
+  searchOpen = false,
+  searchQ = '',
+  onSearchToggle,
+  onSearchChange,
+  radioName,
+  t,
+}: {
+  cols: { id: string; name: string; nameIsLatex?: boolean; label?: string; labelIsLatex?: boolean }[]
+  selected: string | string[]
+  single: boolean
+  onPick: (id: string) => void
+  axisName: string
+  className?: string
+  nameMode?: 'label' | 'title'
+  onToggleNameMode?: () => void
+  // Column search (#1340): the magnifier toggles the inline filter input;
+  // non-matching rows are hidden while the selection state is untouched.
+  searchOpen?: boolean
+  searchQ?: string
+  onSearchToggle?: () => void
+  onSearchChange?: (v: string) => void
+  // Radio group name for single-select lists (must be unique per section per
+  // document, or two open consoles would steal each other's radios).
+  radioName?: string
+  t: (key: string) => string
+  // Optional per-row extra control (the X error-bar column Select), rendered
+  // on EVERY row — unchecked rows get it disabled, mirroring the Y rows
+  // (#1322). Return a fragment: [name-grip, control] — the grip is the
+  // visible divider line on the name | control boundary; dragging it
+  // resizes the name column, like a spreadsheet column boundary
+  // (#1323/#1326/#1327/#1328/#1329).
+  rowExtra?: (id: string) => ReactNode
+  // Grid template for rows when `rowExtra` is present, e.g.
+  // `minmax(0,1fr) 5px 110px` (name | divider | control).
+  rowGridTemplate?: string
+}) {
+  // Column search (#1340): name + label substring match, case-insensitive.
+  const q = searchQ.trim().toLowerCase()
+  const shown = q ? cols.filter((c) => `${c.name} ${c.label ?? ''}`.toLowerCase().includes(q)) : cols
+  return (
+    <>
+      <label className="panel-label" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <span style={{ flexShrink: 0 }}>{axisName}</span>
+        {onToggleNameMode && (
+          <button
+            type="button"
+            title={t('dataviewer.nameModeHint')}
+            onClick={onToggleNameMode}
+            // No inline fontSize: inherit the plot console's 12px so the
+            // toggle text matches the axis caption next to it (#1321).
+            // Explicit --text-secondary so it matches the axis caption colour
+            // instead of the browser's default black button text (#1324).
+            style={{ lineHeight: '14px', padding: '1px 6px', height: 18, cursor: 'pointer', color: 'var(--text-secondary)' }}
+          >
+            {nameMode === 'title' ? t('dataviewer.nameModeTitle') : t('dataviewer.nameModeLabel')}
+          </button>
+        )}
+        {onSearchToggle && (
+          <button
+            type="button"
+            title={t('dataviewer.colSearch')}
+            onClick={onSearchToggle}
+            // Height matches the name-mode toggle next to it (user bug 1):
+            // explicit 18px on BOTH buttons — the raw 12px icon alone made
+            // this button 2px shorter than the text toggle beside it.
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: '14px', padding: '1px 6px', height: 18, cursor: 'pointer', color: searchOpen ? 'var(--accent)' : 'var(--text-secondary)' }}
+          >
+            <Search size={12} />
+          </button>
+        )}
+        {searchOpen && onSearchChange && (
+          // The filter input sits INLINE after the search button (user bug 4)
+          // — same caption row, not its own line.
+          <input
+            type="text"
+            autoFocus
+            value={searchQ}
+            placeholder={t('dataviewer.colSearchPlaceholder')}
+            onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onSearchToggle()
+            }}
+            style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
+          />
+        )}
+      </label>
+      <div className={`y-list${className ? ' ' + className : ''}`}>
+        {cols.length === 0 && (
+          <div style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{t('dataviewer.noNumericCols')}</div>
+        )}
+        {q && shown.length === 0 && cols.length > 0 && (
+          <div style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{t('dataviewer.colSearchNoMatch')}</div>
+        )}
+        {shown.map((c) => {
+          const checked = single
+            ? selected === c.id
+            : (selected as string[]).includes(c.id)
+          const row = (
+            <>
+              <input
+                type={single ? 'radio' : 'checkbox'}
+                name={single ? radioName : undefined}
+                checked={checked}
+                onChange={() => onPick(c.id)}
+              />
+              <span>{renderColNameByMode(c, nameMode)}</span>
+            </>
+          )
+          // Extra control (error-bar Select + resize grip) on EVERY row;
+          // rows render as grid cells so the control column stays aligned
+          // and resizable (#1322/#1323). Select sits outside the label so
+          // clicking it must not toggle the radio.
+          const extra = rowExtra ? rowExtra(c.id) : null
+          return extra ? (
+            <div
+              key={c.id}
+              className="axis-row"
+              style={rowGridTemplate ? { gridTemplateColumns: rowGridTemplate } : undefined}
+            >
+              <label className="y-item" style={{ minWidth: 0 }}>
+                {row}
+              </label>
+              {extra}
+            </div>
+          ) : (
+            <label key={c.id} className="y-item" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {row}
+            </label>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
 type ChartType = 'scatter' | 'line' | 'scatter-line' | 'step' | 'bar' | 'stacked-bar' | 'area' | 'stacked-area' | 'histogram' | 'errorbar' | 'scatter3d' | 'surface' | 'box' | 'heatmap' | 'pie' | 'funnel' | 'bubble' | 'bar-cat' | 'grouped-bar' | 'radar'
 const CHART_2D: ChartType[] = ['scatter', 'line', 'scatter-line', 'step', 'bar', 'stacked-bar', 'grouped-bar', 'area', 'stacked-area', 'histogram', 'errorbar', 'box', 'bar-cat', 'pie', 'funnel', 'bubble', 'radar']
 const CHART_3D: ChartType[] = ['scatter3d', 'surface', 'heatmap']
@@ -317,9 +475,17 @@ export default function DataViewer({ docId }: { docId: string }) {
   // each distinct label cell value gets its own marker colour + shape.
   const [labelCols, setLabelCols] = useState<Record<string, string>>({})
   // Axis column-list display source: 'label' = 标签行 (descriptive), 'title' =
-  // 标题行 (short title). Defaults to 'label' — the historical behaviour.
-  const [xNameMode, setXNameMode] = useState<'label' | 'title'>('label')
-  const [yNameMode, setYNameMode] = useState<'label' | 'title'>('label')
+  // 标题行 (short title). GLOBAL + persisted (user request): a zustand store
+  // in localStorage, so toggling in one DataViewer flips every open console
+  // live and survives restarts. X and Y each keep their own mode.
+  // Atomic selectors ONLY — an object-literal selector `(s) => ({x: s.x, y: s.y})`
+  // returns a fresh object on every getSnapshot call, which breaks
+  // useSyncExternalStore snapshot stability in zustand v5 and throws
+  // "Maximum update depth exceeded". Two primitive selectors are stable.
+  const xNameMode = useNameModeStore((s) => s.x)
+  const yNameMode = useNameModeStore((s) => s.y)
+  const nameMode = { x: xNameMode, y: yNameMode }
+  const toggleNameMode = (axis: 'x' | 'y') => useNameModeStore.getState().toggle(axis)
   // Plot-console axis lists render as mini tables (#1323). Rows always fill
   // the panel width exactly — the LAST column of each row is a flexible
   // `minmax(70px,1fr)` track that absorbs whatever the fixed columns don't
@@ -340,6 +506,12 @@ export default function DataViewer({ docId }: { docId: string }) {
   // itself is untouched (a selected-but-hidden column stays selected).
   const [colSearchOpen, setColSearchOpen] = useState<Record<string, boolean>>({})
   const [colSearchQ, setColSearchQ] = useState<Record<string, string>>({})
+  // Toggle (open/close) the filter input for one axis section; closing also
+  // clears that section's query so reopening starts fresh.
+  const toggleColSearch = (key: string) => {
+    setColSearchOpen((o) => ({ ...o, [key]: !o[key] }))
+    if (colSearchOpen[key]) setColSearchQ((m) => ({ ...m, [key]: '' }))
+  }
   // While a divider drag is active the name track of THAT section is locked
   // to pixels (#1326): dragging a control-column divider locks it at its
   // current width (the 1fr track would otherwise absorb every change and
@@ -2899,149 +3071,6 @@ export default function DataViewer({ docId }: { docId: string }) {
     </>
   )
 
-  // Shared axis-list renderer (radio for single-select axes, checkbox for Y-multi).
-  // `nameMode` switches the displayed column name between the 标题行 (title)
-  // and 标签行 (label) header bands; the toggle button sits next to the axis
-  // caption. Default 'label' — the historical display.
-  const AxisList = ({
-    cols,
-    selected,
-    single,
-    onPick,
-    axisName,
-    className,
-    nameMode = 'label',
-    onToggleNameMode,
-    rowExtra,
-    rowGridTemplate,
-    searchKey,
-  }: {
-    cols: { id: string; name: string; nameIsLatex?: boolean; label?: string; labelIsLatex?: boolean }[]
-    selected: string | string[]
-    single: boolean
-    onPick: (id: string) => void
-    axisName: string
-    className?: string
-    nameMode?: 'label' | 'title'
-    onToggleNameMode?: () => void
-    // Column search (#1340): when set ('x'|'y'|'z'), a magnifier button is
-    // rendered in the caption; typing in the revealed input hides rows whose
-    // name/label don't match (selection state is untouched).
-    searchKey?: string
-    // Optional per-row extra control (the X error-bar column Select), rendered
-    // on EVERY row — unchecked rows get it disabled, mirroring the Y rows
-    // (#1322). Return a fragment: [name-grip, control] — the grip is the
-    // visible divider line on the name | control boundary; dragging it
-    // resizes the name column, like a spreadsheet column boundary
-    // (#1323/#1326/#1327/#1328/#1329).
-    rowExtra?: (id: string) => ReactNode
-    // Grid template for rows when `rowExtra` is present, e.g.
-    // `minmax(0,1fr) 5px 110px` (name | divider | control).
-    rowGridTemplate?: string
-  }) => {
-    // Column search (#1340): name + label substring match, case-insensitive.
-    const q = (searchKey ? colSearchQ[searchKey] ?? '' : '').trim().toLowerCase()
-    const shown = q ? cols.filter((c) => `${c.name} ${c.label ?? ''}`.toLowerCase().includes(q)) : cols
-    const searchOpen = !!(searchKey && colSearchOpen[searchKey])
-    return (
-    <>
-      <label className="panel-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span>{axisName}</span>
-        {onToggleNameMode && (
-          <button
-            type="button"
-            title={t('dataviewer.nameModeHint')}
-            onClick={onToggleNameMode}
-            // No inline fontSize: inherit the plot console's 12px so the
-            // toggle text matches the axis caption next to it (#1321).
-            // Explicit --text-secondary so it matches the axis caption colour
-            // instead of the browser's default black button text (#1324).
-            style={{ lineHeight: '14px', padding: '1px 6px', cursor: 'pointer', color: 'var(--text-secondary)' }}
-          >
-            {nameMode === 'title' ? t('dataviewer.nameModeTitle') : t('dataviewer.nameModeLabel')}
-          </button>
-        )}
-        {searchKey && (
-          <button
-            type="button"
-            title={t('dataviewer.colSearch')}
-            onClick={() => {
-              setColSearchOpen((o) => ({ ...o, [searchKey]: !o[searchKey] }))
-              if (colSearchOpen[searchKey]) setColSearchQ((m) => ({ ...m, [searchKey]: '' }))
-            }}
-            style={{ display: 'flex', alignItems: 'center', padding: '1px 5px', cursor: 'pointer', color: searchOpen ? 'var(--accent)' : 'var(--text-secondary)' }}
-          >
-            <Search size={11} />
-          </button>
-        )}
-      </label>
-      {searchOpen && (
-        // Inline JSX (no helper component): AxisList's type changes every
-        // render (defined inside the parent), so a nested component would
-        // remount and steal focus on every keystroke.
-        <input
-          type="text"
-          autoFocus
-          value={colSearchQ[searchKey!] ?? ''}
-          placeholder={t('dataviewer.colSearchPlaceholder')}
-          onChange={(e) => setColSearchQ((m) => ({ ...m, [searchKey!]: e.target.value }))}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setColSearchOpen((o) => ({ ...o, [searchKey!]: false }))
-              setColSearchQ((m) => ({ ...m, [searchKey!]: '' }))
-            }
-          }}
-          style={{ fontSize: 12, padding: '3px 6px', border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none', minWidth: 0, marginBottom: 4 }}
-        />
-      )}
-      <div className={`y-list${className ? ' ' + className : ''}`}>
-        {cols.length === 0 && (
-          <div style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{t('dataviewer.noNumericCols')}</div>
-        )}
-        {q && shown.length === 0 && cols.length > 0 && (
-          <div style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{t('dataviewer.colSearchNoMatch')}</div>
-        )}
-        {shown.map((c) => {
-          const checked = single
-            ? selected === c.id
-            : (selected as string[]).includes(c.id)
-          const row = (
-            <>
-              <input
-                type={single ? 'radio' : 'checkbox'}
-                name={single ? `axis-${axisName}-${dataset.id}` : undefined}
-                checked={checked}
-                onChange={() => onPick(c.id)}
-              />
-              <span>{renderColNameByMode(c, nameMode)}</span>
-            </>
-          )
-          // Extra control (error-bar Select + resize grip) on EVERY row;
-          // rows render as grid cells so the control column stays aligned
-          // and resizable (#1322/#1323). Select sits outside the label so
-          // clicking it must not toggle the radio.
-          const extra = rowExtra ? rowExtra(c.id) : null
-          return extra ? (
-            <div
-              key={c.id}
-              className="axis-row"
-              style={rowGridTemplate ? { gridTemplateColumns: rowGridTemplate } : undefined}
-            >
-              <label className="y-item" style={{ minWidth: 0 }}>
-                {row}
-              </label>
-              {extra}
-            </div>
-          ) : (
-            <label key={c.id} className="y-item" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {row}
-            </label>
-          )
-        })}
-      </div>
-    </>
-    )
-  }
 
   // Y 2D list (custom rows below) shares the same search state as AxisList
   // (key 'y', #1340): name + label substring match, selection untouched.
@@ -3074,16 +3103,21 @@ export default function DataViewer({ docId }: { docId: string }) {
             selected X), mirroring the Y rows; the control column is a fixed
             grid column with a resize grip (#1322/#1323). Empty shows as
             '± 无' via dataviewer.none, same as the Y error Selects. */}
-        <AxisList
+        <AxisListView
           cols={dataset.columns}
           selected={xSel}
           single
           axisName={t('dataviewer.xAxis')}
           className="axis-list-x"
-          searchKey="x"
+          searchOpen={!!colSearchOpen.x}
+          searchQ={colSearchQ.x ?? ''}
+          onSearchToggle={() => toggleColSearch('x')}
+          onSearchChange={(v) => setColSearchQ((m) => ({ ...m, x: v }))}
+          radioName={`axis-x-${dataset.id}`}
+          t={t}
           onPick={setXSel}
-          nameMode={xNameMode}
-          onToggleNameMode={() => setXNameMode((m) => (m === 'label' ? 'title' : 'label'))}
+          nameMode={nameMode.x}
+          onToggleNameMode={() => toggleNameMode('x')}
           rowGridTemplate={`${nameTrack('x')} 5px minmax(60px, 1fr)`}
           // Single divider on the name|error-bar boundary (#1329): dragging
           // it adjusts the name column; the error-bar column is the row's
@@ -3107,7 +3141,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                   { value: '', label: t('dataviewer.none') },
                   ...numericCols
                     .filter((e) => e.type === 'number' && e.id !== xSel)
-                    .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colNameTextByMode(e, xNameMode)) })),
+                    .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colNameTextByMode(e, nameMode.x)) })),
                 ]}
               />
             </>
@@ -3116,12 +3150,19 @@ export default function DataViewer({ docId }: { docId: string }) {
 
         {/* Y axis */}
         {is3d ? (
-          <AxisList
+          <AxisListView
             cols={numericCols}
             selected={ySel3d}
             single
-            searchKey="y"
             axisName={t('dataviewer.yAxis')}
+            searchOpen={!!colSearchOpen.y}
+            searchQ={colSearchQ.y ?? ''}
+            onSearchToggle={() => toggleColSearch('y')}
+            onSearchChange={(v) => setColSearchQ((m) => ({ ...m, y: v }))}
+            radioName={`axis-y-${dataset.id}`}
+            t={t}
+            nameMode={nameMode.y}
+            onToggleNameMode={() => toggleNameMode('y')}
             onPick={setYSel3d}
           />
         ) : (
@@ -3131,43 +3172,40 @@ export default function DataViewer({ docId }: { docId: string }) {
               <button
                 type="button"
                 title={t('dataviewer.nameModeHint')}
-                onClick={() => setYNameMode((m) => (m === 'label' ? 'title' : 'label'))}
+                onClick={() => toggleNameMode('y')}
                 // No inline fontSize: inherit the plot console's 12px so the
                 // toggle text matches the axis caption next to it (#1321).
                 // Explicit --text-secondary so it matches the axis caption
                 // colour instead of the browser's default black text (#1324).
                 style={{ lineHeight: '14px', padding: '1px 6px', cursor: 'pointer', color: 'var(--text-secondary)' }}
               >
-                {yNameMode === 'title' ? t('dataviewer.nameModeTitle') : t('dataviewer.nameModeLabel')}
+                {nameMode.y === 'title' ? t('dataviewer.nameModeTitle') : t('dataviewer.nameModeLabel')}
               </button>
               <button
                 type="button"
                 title={t('dataviewer.colSearch')}
-                onClick={() => {
-                  setColSearchOpen((o) => ({ ...o, y: !o.y }))
-                  if (colSearchOpen.y) setColSearchQ((m) => ({ ...m, y: '' }))
-                }}
-                style={{ display: 'flex', alignItems: 'center', padding: '1px 5px', cursor: 'pointer', color: colSearchOpen.y ? 'var(--accent)' : 'var(--text-secondary)' }}
+                onClick={() => toggleColSearch('y')}
+                // Height matches the name-mode toggle (user bug 1).
+                style={{ display: 'flex', alignItems: 'center', lineHeight: '14px', padding: '1px 6px', cursor: 'pointer', color: colSearchOpen.y ? 'var(--accent)' : 'var(--text-secondary)' }}
               >
-                <Search size={11} />
+                <Search size={12} />
               </button>
+              {colSearchOpen.y && (
+                // Inline after the search button (user bug 4) — same caption
+                // row, not its own line.
+                <input
+                  type="text"
+                  autoFocus
+                  value={colSearchQ.y ?? ''}
+                  placeholder={t('dataviewer.colSearchPlaceholder')}
+                  onChange={(e) => setColSearchQ((m) => ({ ...m, y: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') toggleColSearch('y')
+                  }}
+                  style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
+                />
+              )}
             </label>
-            {colSearchOpen.y && (
-              <input
-                type="text"
-                autoFocus
-                value={colSearchQ.y ?? ''}
-                placeholder={t('dataviewer.colSearchPlaceholder')}
-                onChange={(e) => setColSearchQ((m) => ({ ...m, y: e.target.value }))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setColSearchOpen((o) => ({ ...o, y: false }))
-                    setColSearchQ((m) => ({ ...m, y: '' }))
-                  }
-                }}
-                style={{ fontSize: 12, padding: '3px 6px', border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none', minWidth: 0, marginBottom: 4 }}
-              />
-            )}
             <div className="y-list">
               {numericCols.length === 0 && (
                 <div style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{t('dataviewer.noNumericCols')}</div>
@@ -3193,7 +3231,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                 >
                   <label className="y-item" style={{ minWidth: 0 }}>
                     <input type="checkbox" checked={ySel.includes(c.id)} onChange={() => toggleY(c.id)} />
-                    <span>{renderColNameByMode(c, yNameMode)}</span>
+                    <span>{renderColNameByMode(c, nameMode.y)}</span>
                   </label>
                   <div
                     className={`col-grip${colResizeLock?.id === 'y:name' ? ' dragging' : ''}`}
@@ -3229,7 +3267,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                       // in DataViewer.tsx).
                       ...numericCols
                         .filter((e) => e.type === 'number' && e.id !== c.id)
-                        .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colNameTextByMode(e, yNameMode)) })),
+                        .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colNameTextByMode(e, nameMode.y)) })),
                     ]}
                   />
                   <div
@@ -3249,7 +3287,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                       // + shape on this series' points.
                       ...dataset.columns
                         .filter((e) => e.id !== c.id)
-                        .map((e) => ({ value: e.id, label: colNameTextByMode(e, yNameMode) })),
+                        .map((e) => ({ value: e.id, label: colNameTextByMode(e, nameMode.y) })),
                     ]}
                   />
                 </div>
@@ -3260,7 +3298,7 @@ export default function DataViewer({ docId }: { docId: string }) {
 
         {/* Z axis (3D only) */}
         {is3d && (
-          <AxisList cols={numericCols} selected={zSel} single searchKey="z" axisName={t('dataviewer.zAxis')} onPick={setZSel} />
+          <AxisListView cols={numericCols} selected={zSel} single axisName={t('dataviewer.zAxis')} searchOpen={!!colSearchOpen.z} searchQ={colSearchQ.z ?? ''} onSearchToggle={() => toggleColSearch('z')} onSearchChange={(v) => setColSearchQ((m) => ({ ...m, z: v }))} radioName={`axis-z-${dataset.id}`} t={t} onPick={setZSel} />
         )}
 
         </div>

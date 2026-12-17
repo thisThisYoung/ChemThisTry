@@ -3895,15 +3895,23 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
     title: tb.title,
     tooltip: { trigger: 'axis' },
     legend: {
-      show: legend,
+      // Legend as an Outliner object (#1359): visibility = the old `legend`
+      // flag AND the Outliner's per-layer `layerVis.legend` toggle (undefined
+      // / true = visible, false = hidden).
+      show: legend && cfg.layerVis?.legend !== false,
       left: cfg.legendLeft ?? 100,
       top: cfg.legendTop ?? 20,
+      // 图例区尺寸 (#1359): legend.width/height are MAX width/height for the
+      // layout box (the real box is content-sized) — width caps the
+      // horizontal wrap width, height caps a vertical stack. Unset = auto.
+      ...(cfg.legendW != null && cfg.legendW > 0 ? { width: cfg.legendW } : {}),
+      ...(cfg.legendH != null && cfg.legendH > 0 ? { height: cfg.legendH } : {}),
       // Legend icon box (#1352): ECharts stretches every icon to fill
       // itemWidth×itemHeight, so the old 18×10 flattened squares/circles into
-      // wide blocks that did NOT match the chart's markers. Square box by
-      // default; user-tunable via the property panel's 图例大小 inputs.
-      itemWidth: Math.max(6, cfg.legendItemW ?? 14),
-      itemHeight: Math.max(6, cfg.legendItemH ?? 14),
+      // wide blocks that did NOT match the chart's markers. Fixed SQUARE box
+      // so the legend shapes always mirror the chart's markers.
+      itemWidth: 14,
+      itemHeight: 14,
       textStyle: { color: ax, fontSize: cfg.theme?.fontSize ?? 18 },
     },
     xAxis: [
