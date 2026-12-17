@@ -950,10 +950,14 @@ async function decorateLatexLegend(option: any): Promise<void> {
   )
   if (!Array.isArray(legend.data) || legend.data.length === 0) {
     legend.data = series
-      .filter((s: any) => !s?.noLegend)
-      .map((s: any) => s.name)
-      .filter((n: any) => typeof n === 'string')
-      .map((n: string) => ({ name: n }))
+      .filter((s: any) => !s?.noLegend && typeof s?.name === 'string')
+      .map((s: any) => ({
+        name: s.name,
+        // `legendIcon` (set by the label-category legend proxies above) makes
+        // the legend marker use the category's actual marker shape instead of
+        // ECharts' default roundRect.
+        ...(typeof s.legendIcon === 'string' ? { icon: s.legendIcon } : {}),
+      }))
   } else {
     // Normalize any pre-existing string entries to `{name}` objects so the
     // icon-suppression pass below can mutate them uniformly. Items that are
@@ -3098,10 +3102,15 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
     // only the markers change appearance.
     let seriesData: [number, number][] | Record<string, any>[] = pairs
     let forcedShowSymbol: boolean | undefined
+    // Category maps hoisted: the legend pass at the end of this series' loop
+    // reuses them to emit one legend entry per label-column category.
+    let catOrderSeen: string[] | null = null
+    let catColor: Map<string, string> | null = null
+    let catSym: Map<string, string> | null = null
     if (lblCol && pairs.length > 0 && plotType !== 'bar') {
-      const catOrderSeen: string[] = []
-      const catColor = new Map<string, string>()
-      const catSym = new Map<string, string>()
+      catOrderSeen = []
+      catColor = new Map<string, string>()
+      catSym = new Map<string, string>()
       for (const lbl of pairLbls) {
         const k = lbl || '—' // blank cells form their own neutral category
         if (!catColor.has(k)) {
@@ -3248,6 +3257,40 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
         noLegend: true,
         z: order,
       })
+    }
+
+    // ── Legend by label-column categories ──────────────────────────────────
+    // With "point style by label" active the legend must describe the
+    // CATEGORIES (one entry per distinct label value: colour + marker + text),
+    // not the Y column title — otherwise the per-point colour/shape mapping is
+    // invisible. We keep the real series single (error bars / fit overlays /
+    // Outliner bindings stay intact) and instead:
+    //   1. mark the main series `noLegend` (existing convention, excluded by
+    //      the legend builder), and
+    //   2. append one silent EMPTY-data series per category — ECharts renders
+    //      nothing for it, but the legend picks up its name + colour + symbol.
+    // Toggling a category entry toggles only the empty proxy (no-op), which is
+    // the accepted trade-off for not splitting the real series.
+    if (catOrderSeen && catOrderSeen.length > 0) {
+      const main = series.find((s: any) => s.id === key)
+      if (main) (main as any).noLegend = true
+      for (const cat of catOrderSeen) {
+        series.push({
+          name: cat,
+          type: 'scatter',
+          data: [],
+          silent: true,
+          legendHoverLink: false,
+        itemStyle: { color: catColor!.get(cat) },
+        symbol: catSym!.get(cat),
+        // `legendIcon` mirrors the category's marker shape in the legend entry
+        // (ECharts' default legend icon is a roundRect, which would make every
+        // category read as the same block despite the different symbols).
+        legendIcon: catSym!.get(cat),
+          yAxisIndex: axisIdx,
+          z: order,
+        })
+      }
     }
   })
 

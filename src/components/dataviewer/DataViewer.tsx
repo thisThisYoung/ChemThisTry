@@ -126,6 +126,17 @@ const DeleteColsIcon = ({ size = 18 }: { size?: number }) => (
  *  actually sees in the table headers. */
 const colDisplayName = (c: { name: string; label?: string }) => c.label || c.name
 
+/** Column name as PLAIN TEXT for a chosen header-band mode ('label' = 标签行,
+ *  'title' = 标题行), with fallback to the other band when empty. Select
+ *  options need strings — the JSX renderer (renderColNameByMode) is for
+ *  inline display. Keeps the error-bar / label-column pickers in sync with
+ *  the axis rows' name-mode toggle (#1321): whichever band the toggle shows
+ *  is what these pickers list too. */
+const colNameTextByMode = (
+  c: { name: string; label?: string },
+  mode: 'label' | 'title',
+): string => (mode === 'title' ? (c.name || c.label || '') : (c.label || c.name || ''))
+
 /** Render a column display name. LaTeX is auto-detected from `$...$` /
  *  `$$...$$` delimiters in the text (label preferred over title), so the Plot
  *  Console reflects the same mixed text/math styling used in the table headers
@@ -3035,7 +3046,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                   { value: '', label: t('dataviewer.none') },
                   ...numericCols
                     .filter((e) => e.type === 'number' && e.id !== xSel)
-                    .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colDisplayName(e)) })),
+                    .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colNameTextByMode(e, xNameMode)) })),
                 ]}
               />
             </>
@@ -3126,7 +3137,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                       // in DataViewer.tsx).
                       ...numericCols
                         .filter((e) => e.type === 'number' && e.id !== c.id)
-                        .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colDisplayName(e)) })),
+                        .map((e) => ({ value: e.id, label: t('dataviewer.errAs').replace('{name}', colNameTextByMode(e, yNameMode)) })),
                     ]}
                   />
                   <div
@@ -3146,7 +3157,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                       // + shape on this series' points.
                       ...dataset.columns
                         .filter((e) => e.id !== c.id)
-                        .map((e) => ({ value: e.id, label: colDisplayName(e) })),
+                        .map((e) => ({ value: e.id, label: colNameTextByMode(e, yNameMode) })),
                     ]}
                   />
                 </div>
