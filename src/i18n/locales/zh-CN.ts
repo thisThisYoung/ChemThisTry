@@ -935,6 +935,7 @@ const zhCN = {
   'graph.position': '位置 (左 × 上)',
   'graph.plotSize': '绘图区尺寸 (宽 × 高)',
   'graph.legendPos': '图例位置 (左 × 上)',
+  'graph.legendSize': '图例大小 (宽 × 高)',
   'graph.title': '标题',
   'graph.chartData': '图表数据',
   'graph.showTitle': '显示标题',

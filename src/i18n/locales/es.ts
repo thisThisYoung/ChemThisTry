@@ -738,6 +738,7 @@ const es = {
   'graph.position': 'Posición (An × Al)',
   'graph.plotSize': 'Tamaño del gráfico (An × Al)',
   'graph.legendPos': 'Posición de leyenda (An × Al)',
+  'graph.legendSize': 'Tamaño del marcador de leyenda (An × Al)',
   'graph.title': 'Título',
   'graph.pageNote': 'Leyenda de figura',
   'graph.pageNotePlaceholder': 'Escriba la leyenda de esta figura; se incluye con la imagen exportada (PNG/SVG/PDF)…',

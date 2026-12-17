@@ -738,6 +738,7 @@ const zhTW = {
   'graph.position': '位置 (左 × 上)',
   'graph.plotSize': '繪圖區尺寸 (寬 × 高)',
   'graph.legendPos': '圖例位置 (左 × 上)',
+  'graph.legendSize': '圖例大小 (寬 × 高)',
   'graph.title': '標題',
   'graph.chartData': '圖表資料',
   'graph.showTitle': '顯示標題',

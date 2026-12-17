@@ -846,6 +846,7 @@ const en = {
   'graph.position': 'Position (L × T)',
   'graph.plotSize': 'Plot Size (W × H)',
   'graph.legendPos': 'Legend Position (L × T)',
+  'graph.legendSize': 'Legend Marker Size (W × H)',
   'graph.title': 'Title',
   'graph.chartData': 'Chart data',
   'graph.showTitle': 'Show title',

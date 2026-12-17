@@ -738,6 +738,7 @@ const da = {
   'graph.position': 'Position (V × T)',
   'graph.plotSize': 'Plotstørrelse (B × H)',
   'graph.legendPos': 'Forklaringsposition (V × T)',
+  'graph.legendSize': 'Forklaringsmarkørstørrelse (B × H)',
   'graph.title': 'Titel',
   'graph.pageNote': 'Figurtekst',
   'graph.pageNotePlaceholder': 'Indtast denne figs tekst; den følger med det eksporterede billede (PNG/SVG/PDF)…',

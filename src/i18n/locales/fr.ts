@@ -738,6 +738,7 @@ const fr = {
   'graph.position': 'Position (L × H)',
   'graph.plotSize': 'Taille du tracé (L × H)',
   'graph.legendPos': 'Position de la légende (L × H)',
+  'graph.legendSize': 'Taille du marqueur de légende (L × H)',
   'graph.title': 'Titre',
   'graph.pageNote': 'Légende de figure',
   'graph.pageNotePlaceholder': 'Saisissez la légende de cette figure ; elle accompagne l\'image exportée (PNG/SVG/PDF)…',

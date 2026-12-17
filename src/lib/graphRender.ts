@@ -48,6 +48,38 @@ export function markerSymbolOf(marker?: MarkerShape): string {
   }
 }
 
+/* ── Legend icon mapping (#1352) ────────────────────────────────────────────
+ * ECharts' legend accepts only a fixed icon vocabulary (circle / rect /
+ * roundRect / triangle / diamond / pin / arrow / none). The hollow marker
+ * symbols (`emptyCircle` / `emptyRect` / `emptyTriangle` / `emptyDiamond`)
+ * are NOT in that vocabulary — an `icon: 'emptyRect'` legend entry silently
+ * falls back to the default block, so the legend no longer mirrors the
+ * chart's markers. For those we emit `path://` SVG donut paths (outer
+ * contour wound one way, inner contour the other → non-zero fill rule
+ * leaves a ring), which ECharts stretches to fill the (square) legend icon
+ * box and fills with the series/category colour — visually the same
+ * outlined marker the chart draws. Solid symbols pass through verbatim.
+ */
+export function legendIconOf(symbol?: string): string {
+  switch (symbol) {
+    case 'emptyCircle':
+      return 'path://M2,50 A48,48 0 1 1 98,50 A48,48 0 1 1 2,50 Z M30,50 A20,20 0 1 0 70,50 A20,20 0 1 0 30,50 Z'
+    case 'emptyRect':
+    case 'emptySquare':
+      return 'path://M2,2 H98 V98 H2 Z M25,25 V75 H75 V25 Z'
+    case 'emptyTriangle':
+      return 'path://M50,4 L96,90 L4,90 Z M50,30 L28,78 L72,78 Z'
+    case 'emptyDiamond':
+      return 'path://M50,2 L98,50 L50,98 L2,50 Z M50,28 L28,50 L50,72 L72,50 Z'
+    case 'none':
+    case '':
+    case undefined:
+      return 'rect'
+    default:
+      return symbol
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /*  Bar-chart visual options helper (Task #876).                        */
 /*  Mirrors the `stat` helper pattern: a single `BarOptions` sub-object */
@@ -1110,7 +1142,7 @@ async function decorateLatexLegend(option: any): Promise<void> {
       const e = latexEntries.find((x) => x.name === item.name)
       if (!e) continue
       if (e.type === 'custom') {
-        item.icon = e.symbol
+        item.icon = legendIconOf(e.symbol)
         item.itemStyle = { ...(item.itemStyle || {}), color: e.markerColor }
       }
     }
@@ -3286,7 +3318,8 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
         // `legendIcon` mirrors the category's marker shape in the legend entry
         // (ECharts' default legend icon is a roundRect, which would make every
         // category read as the same block despite the different symbols).
-        legendIcon: catSym!.get(cat),
+        // Hollow symbols map to path:// ring icons (#1352).
+        legendIcon: legendIconOf(catSym!.get(cat)),
           yAxisIndex: axisIdx,
           z: order,
         })
@@ -3865,8 +3898,12 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
       show: legend,
       left: cfg.legendLeft ?? 100,
       top: cfg.legendTop ?? 20,
-      itemWidth: 18,
-      itemHeight: 10,
+      // Legend icon box (#1352): ECharts stretches every icon to fill
+      // itemWidth×itemHeight, so the old 18×10 flattened squares/circles into
+      // wide blocks that did NOT match the chart's markers. Square box by
+      // default; user-tunable via the property panel's 图例大小 inputs.
+      itemWidth: Math.max(6, cfg.legendItemW ?? 14),
+      itemHeight: Math.max(6, cfg.legendItemH ?? 14),
       textStyle: { color: ax, fontSize: cfg.theme?.fontSize ?? 18 },
     },
     xAxis: [

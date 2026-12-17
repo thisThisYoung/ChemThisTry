@@ -54,6 +54,7 @@ import {
 } from 'lucide-react'
 import ShapeOverlay from './ShapeOverlay'
 import { BaselineAnchorsOverlay } from './BaselineAnchorsOverlay'
+import { LegendOverlay } from './LegendOverlay'
 import {
   GvTextFormatKind,
   ensureCharStyles,
@@ -719,6 +720,16 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const [plotAreaH, setPlotAreaH] = useState(480)
   const [legendLeft, setLegendLeft] = useState(100)
   const [legendTop, setLegendTop] = useState(10)
+  // Legend marker (icon) box size (#1352): the legend icon is stretched to
+  // fill this box, so equal W/H keeps the shapes identical to the chart's
+  // markers (the old fixed 18×10 flattened them).
+  const [legendItemW, setLegendItemW] = useState(14)
+  const [legendItemH, setLegendItemH] = useState(14)
+  // Legend-as-object interaction (#1353): selected state + a render tick that
+  // LegendOverlay watches to re-measure the legend's bounding box after each
+  // chart re-render.
+  const [legendSelected, setLegendSelected] = useState(false)
+  const [legendRenderTick, setLegendRenderTick] = useState(0)
   const [theme, setTheme] = useState<PlotTheme>({})
   // Template state
   const [tplName, setTplName] = useState('')
@@ -945,6 +956,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
       if (pc.plotAreaH) setPlotAreaH(pc.plotAreaH)
       if (pc.legendLeft) setLegendLeft(pc.legendLeft)
       if (pc.legendTop) setLegendTop(pc.legendTop)
+      setLegendItemW(pc.legendItemW ?? 14)
+      setLegendItemH(pc.legendItemH ?? 14)
       if (pc.seriesStyles) setSeriesStyles(pc.seriesStyles)
       if (pc.bar) setBar(pc.bar)
       if (pc.theme) setTheme(pc.theme)
@@ -1823,6 +1836,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
       plotAreaH,
       legendLeft,
       legendTop,
+      legendItemW,
+      legendItemH,
       transparent: transparentExport,
       theme,
       shapes,
@@ -1899,9 +1914,11 @@ export default function GraphViewer({ docId }: { docId: string }) {
       useProjectStore.getState().setGraphPlot(docId, plotConfig)
     }
     lastWrittenPc.current = plotConfig
+    // Re-measure the legend bounding box for the select/drag overlay (#1353).
+    setLegendRenderTick((t) => t + 1)
     })
     return () => cancelAnimationFrame(renderRafRef.current)
-  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, transparentExport, bar, baselines, derivs, tangents, theme])
+  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, legendItemW, legendItemH, transparentExport, bar, baselines, derivs, tangents, theme])
 
   const seriesLayers: LayerRow[] = yIds.map((yId) => {
     const col = dataset?.columns.find((c) => c.id === yId)
@@ -3236,6 +3253,27 @@ export default function GraphViewer({ docId }: { docId: string }) {
           />
         </div>
 
+        {/* 图例大小 (#1352/#1353): the legend ICON box W×H. ECharts stretches
+            every legend icon to fill this box — unequal values distort the
+            marker shapes (the old fixed 18×10 flattened squares/circles).
+            Equal values keep the legend shapes identical to the chart's. */}
+        <label className="panel-label">{t('graph.legendSize')}</label>
+        <div style={{ display: 'flex', gap: 4, maxWidth: 150 }}>
+          <ClearableNumber
+            value={legendItemW}
+            onChange={(v) => setLegendItemW(Math.max(6, Math.round(v)))}
+            style={{ flex: 1, minWidth: 0 }}
+            min={6}
+          />
+          <span style={{ lineHeight: '24px', color: '#999' }}>×</span>
+          <ClearableNumber
+            value={legendItemH}
+            onChange={(v) => setLegendItemH(Math.max(6, Math.round(v)))}
+            style={{ flex: 1, minWidth: 0 }}
+            min={6}
+          />
+        </div>
+
         {/* ── Axis label (title): grouped X / 左 / 右 / Z ── */}
         <label className="panel-label" style={{ marginTop: 8, borderTop: '0.5px solid var(--border-tertiary)', paddingTop: 8 }}>{t('graph.axisLabel')}</label>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
@@ -3834,6 +3872,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   setPlotAreaH(newCfg.plotAreaH ?? 480)
                   setLegendLeft(newCfg.legendLeft ?? 10)
                   setLegendTop(newCfg.legendTop ?? 10)
+                  setLegendItemW(newCfg.legendItemW ?? 14)
+                  setLegendItemH(newCfg.legendItemH ?? 14)
                   setXMin(newCfg.xMin != null ? String(newCfg.xMin) : '')
                   setXMax(newCfg.xMax != null ? String(newCfg.xMax) : '')
                   setYMin(newCfg.yMin != null ? String(newCfg.yMin) : '')
@@ -4687,10 +4727,13 @@ export default function GraphViewer({ docId }: { docId: string }) {
           style={{ width: plotW, height: plotH, flexShrink: 0, position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }}
           onPointerDown={() => {
             // Click on empty chart area (passes through the transparent overlay)
-            // clears both the shape and the series selection.
+            // clears both the shape and the series selection. The legend
+            // selection is cleared here too (a mousedown ON the legend is
+            // handled at the zr level inside LegendOverlay and re-selects it).
             if (!pendingShape) {
               setSelectedShapeId(null)
               setSelectedSeries(new Set())
+              setLegendSelected(false)
             }
           }}
         >
@@ -4746,6 +4789,24 @@ export default function GraphViewer({ docId }: { docId: string }) {
               />
             )
           })()}
+          {/* Legend-as-object overlay (#1353): dashed selection frame +
+              zr-level drag. Purely visual — interaction hooks the chart's
+              zr events so legend click-to-toggle keeps working. */}
+          <LegendOverlay
+            chartRef={chartRef}
+            plotW={plotW}
+            plotH={plotH}
+            zoom={zoom}
+            enabled={legend}
+            renderTick={legendRenderTick}
+            selected={legendSelected}
+            onSelect={() => setLegendSelected(true)}
+            onDeselect={() => setLegendSelected(false)}
+            onMove={(l, tt) => {
+              setLegendLeft(l)
+              setLegendTop(tt)
+            }}
+          />
         </div>
         {/* Live coordinate read-out at the cursor — shared `.coord-readout`
             pill so it matches the Canvas and Moleculer viewers.

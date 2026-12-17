@@ -738,6 +738,7 @@ const ja = {
   'graph.position': '位置 (L × T)',
   'graph.plotSize': 'プロットサイズ (W × H)',
   'graph.legendPos': '凡例位置 (L × T)',
+  'graph.legendSize': '凡例マーカーサイズ (W × H)',
   'graph.title': 'タイトル',
   'graph.pageNote': '図の説明',
   'graph.pageNotePlaceholder': 'この図の説明テキストを入力します。書き出し画像（PNG/SVG/PDF）に含まれます…',
