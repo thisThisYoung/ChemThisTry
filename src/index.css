@@ -333,6 +333,29 @@ select {
   font-weight: 600;
   color: var(--text-tertiary);
 }
+/* Filter box at the top of a filterable Select popup (#1361) — stays pinned
+   while the option list scrolls. */
+.gv-select-filter {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-tertiary);
+  border-radius: 4px;
+  outline: none;
+}
+.gv-select-filter:focus {
+  border-color: var(--border-secondary);
+}
+.gv-select-nomatch {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
 .gv-select-opt {
   padding: 4px 8px;
   font-size: 12px;

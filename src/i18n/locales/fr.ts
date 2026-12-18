@@ -263,6 +263,8 @@ const fr = {
   'dataviewer.colSearch': 'Rechercher des colonnes',
   'dataviewer.colSearchPlaceholder': 'Filtrer par nom ou libellé…',
   'dataviewer.colSearchNoMatch': 'Aucune colonne correspondante',
+  'select.filterPlaceholder': 'Taper pour filtrer…',
+  'select.filterNoMatch': 'Aucun résultat',
   'dataviewer.zAxis': 'Axe Z',
   'dataviewer.leftRightHint': 'Axe gauche / droit pour les tracés à deux axes',
   'dataviewer.errorBarHint': 'Colonne de barre d\'erreur pour cette série',

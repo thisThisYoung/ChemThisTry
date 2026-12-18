@@ -3137,6 +3137,10 @@ export default function DataViewer({ docId }: { docId: string }) {
                 value={id === xSel && xErrCol !== xSel ? xErrCol : ''}
                 disabled={id !== xSel}
                 onChange={setXErrCol}
+                // Filterable (#1361): type to narrow long column lists.
+                filterable
+                filterPlaceholder={t('select.filterPlaceholder')}
+                filterNoMatch={t('select.filterNoMatch')}
                 options={[
                   { value: '', label: t('dataviewer.none') },
                   ...numericCols
@@ -3261,6 +3265,10 @@ export default function DataViewer({ docId }: { docId: string }) {
                     value={errCols[c.id] ?? ''}
                     disabled={!ySel.includes(c.id)}
                     onChange={(v) => setErrCol(c.id, v)}
+                    // Filterable (#1361): type to narrow long column lists.
+                    filterable
+                    filterPlaceholder={t('select.filterPlaceholder')}
+                    filterNoMatch={t('select.filterNoMatch')}
                     options={[
                       { value: '', label: t('dataviewer.none') },
                       // Error-bar column stays in the same dataset as this Y
@@ -3282,6 +3290,10 @@ export default function DataViewer({ docId }: { docId: string }) {
                     value={labelCols[c.id] ?? ''}
                     disabled={!ySel.includes(c.id)}
                     onChange={(v) => setLabelCol(c.id, v)}
+                    // Filterable (#1361): type to narrow long column lists.
+                    filterable
+                    filterPlaceholder={t('select.filterPlaceholder')}
+                    filterNoMatch={t('select.filterNoMatch')}
                     options={[
                       { value: '', label: t('dataviewer.errorNone') },
                       // Any other column can serve as the category source:

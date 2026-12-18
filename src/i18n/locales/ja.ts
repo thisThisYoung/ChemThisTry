@@ -263,6 +263,8 @@ const ja = {
   'dataviewer.colSearch': '列を検索',
   'dataviewer.colSearchPlaceholder': '名前またはラベルで絞り込み…',
   'dataviewer.colSearchNoMatch': '一致する列なし',
+  'select.filterPlaceholder': '入力して絞り込み…',
+  'select.filterNoMatch': '該当なし',
   'dataviewer.zAxis': 'Z軸',
   'dataviewer.leftRightHint': '二軸プロットの左/右軸',
   'dataviewer.errorBarHint': 'この系列の誤差棒列',

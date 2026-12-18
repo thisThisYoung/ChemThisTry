@@ -263,6 +263,8 @@ const da = {
   'dataviewer.colSearch': 'Søg kolonner',
   'dataviewer.colSearchPlaceholder': 'Filtrér efter navn eller mærke…',
   'dataviewer.colSearchNoMatch': 'Ingen matchende kolonner',
+  'select.filterPlaceholder': 'Skriv for at filtrere…',
+  'select.filterNoMatch': 'Ingen match',
   'dataviewer.zAxis': 'Z-akse',
   'dataviewer.leftRightHint': 'Venstre / højre akse for dobbelt-akse plot',
   'dataviewer.errorBarHint': 'Fejlbjælke-kolonne for denne serie',

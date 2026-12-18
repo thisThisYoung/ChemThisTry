@@ -362,6 +362,8 @@ const en = {
   'dataviewer.colSearch': 'Search columns',
   'dataviewer.colSearchPlaceholder': 'Type to filter by name or label…',
   'dataviewer.colSearchNoMatch': 'No matching columns',
+  'select.filterPlaceholder': 'Type to filter…',
+  'select.filterNoMatch': 'No matches',
   'dataviewer.zAxis': 'Z Axis',
   'dataviewer.leftRightHint': 'Left / Right axis for dual-axis plots',
   'dataviewer.errorBarHint': 'Error-bar column for this series',

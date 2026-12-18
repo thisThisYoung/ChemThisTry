@@ -363,6 +363,9 @@ const zhCN = {
   'dataviewer.colSearch': '搜索列',
   'dataviewer.colSearchPlaceholder': '输入名称或标签筛选…',
   'dataviewer.colSearchNoMatch': '无匹配列',
+  // Filterable Select dropdown (#1361: plot-console error-bar/label column picks)
+  'select.filterPlaceholder': '输入以筛选…',
+  'select.filterNoMatch': '无匹配项',
   'dataviewer.leftRightHint': '双轴图的左轴 / 右轴',
   'dataviewer.errorBarHint': '此系列数据的误差棒列',
   'dataviewer.groupedBarHint': '按列标题分组：标题相同的列堆叠成同一根柱，标题不同的柱并排显示。误差棒取每个 Y 列右侧绑定的误差列（σ 下拉框）。切换到右轴的 Y 列不画柱，改画点线图。',

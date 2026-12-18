@@ -263,6 +263,8 @@ const es = {
   'dataviewer.colSearch': 'Buscar columnas',
   'dataviewer.colSearchPlaceholder': 'Filtrar por nombre o etiqueta…',
   'dataviewer.colSearchNoMatch': 'Sin columnas coincidentes',
+  'select.filterPlaceholder': 'Escriba para filtrar…',
+  'select.filterNoMatch': 'Sin coincidencias',
   'dataviewer.zAxis': 'Eje Z',
   'dataviewer.leftRightHint': 'Eje izquierdo / derecho para gráficos de doble eje',
   'dataviewer.errorBarHint': 'Columna de barra de error para esta serie',

@@ -20,6 +20,17 @@ interface SelectProps {
   triggerClassName?: string
   /** Disabled state — grays out the trigger and blocks opening. */
   disabled?: boolean
+  /**
+   * Show a filter input at the top of the popup (#1361): typing narrows the
+   * option list live, so long column lists (error-bar / label-column picks
+   * with dozens of dataset columns) stay selectable by keyboard + text.
+   * ArrowUp/Down + Enter navigate the FILTERED list; Escape closes.
+   */
+  filterable?: boolean
+  /** Placeholder for the filter input (caller supplies the i18n string). */
+  filterPlaceholder?: string
+  /** Localized "no matching option" line shown when the filter empties the list. */
+  filterNoMatch?: string
 }
 
 /**
@@ -33,13 +44,21 @@ interface SelectProps {
  *     clipped by the scrollable settings panel (overflow:auto). It also
  *     tracks viewport scrolling/resizing while open.
  */
-export function Select({ value, options, onChange, minWidth, title, style, className, triggerClassName, disabled }: SelectProps) {
+export function Select({ value, options, onChange, minWidth, title, style, className, triggerClassName, disabled, filterable, filterPlaceholder, filterNoMatch }: SelectProps) {
   const [open, setOpen] = useState(false)
   const [hi, setHi] = useState(-1)
+  // Filter text (#1361) — only meaningful while open; reset on open so the
+  // next session starts unfiltered.
+  const [q, setQ] = useState('')
+  const filterRef = useRef<HTMLInputElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 0 })
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const current = options.find((o) => o.value === value)
+
+  // Filtered option list — the popup and keyboard nav both work on this.
+  const ql = q.trim().toLowerCase()
+  const shown = filterable && ql ? options.filter((o) => o.label.toLowerCase().includes(ql)) : options
 
   const place = () => {
     const el = triggerRef.current
@@ -61,13 +80,14 @@ export function Select({ value, options, onChange, minWidth, title, style, class
       if (e.key === 'Escape') setOpen(false)
       else if (e.key === 'ArrowDown') {
         e.preventDefault()
-        setHi((i) => (i + 1 >= options.length ? 0 : i + 1))
+        setHi((i) => (i + 1 >= shown.length ? 0 : i + 1))
       } else if (e.key === 'ArrowUp') {
         e.preventDefault()
-        setHi((i) => (i <= 0 ? options.length - 1 : i - 1))
+        setHi((i) => (i <= 0 ? shown.length - 1 : i - 1))
       } else if (e.key === 'Enter') {
-        if (hi >= 0 && hi < options.length) {
-          onChange(options[hi].value)
+        const pick = hi >= 0 && hi < shown.length ? shown[hi] : shown[0]
+        if (pick) {
+          onChange(pick.value)
           setOpen(false)
         }
       }
@@ -84,12 +104,13 @@ export function Select({ value, options, onChange, minWidth, title, style, class
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
     }
-  }, [open, hi, options, onChange])
+  }, [open, hi, shown, onChange])
 
   const toggle = () => {
     if (disabled) return
     if (!open) {
       setHi(options.findIndex((o) => o.value === value))
+      setQ('') // fresh filter each open
       setOpen(true)
     } else setOpen(false)
   }
@@ -101,7 +122,43 @@ export function Select({ value, options, onChange, minWidth, title, style, class
       role="listbox"
       style={{ position: 'fixed', top: pos.top, left: pos.left, minWidth: pos.width }}
     >
-      {options.map((o, i) => {
+      {filterable && (
+        // Filter box (#1361). Its own keydown handler STOPS PROPAGATION so
+        // the document-level nav listener above never sees these keys (it
+        // would otherwise double-handle ArrowUp/Down/Enter/Escape).
+        <input
+          ref={filterRef}
+          className="gv-select-filter"
+          autoFocus
+          value={q}
+          placeholder={filterPlaceholder ?? '…'}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setHi(-1) // restart highlight at "Enter picks first match"
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Escape') setOpen(false)
+            else if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setHi((i) => (i + 1 >= shown.length ? 0 : i + 1))
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setHi((i) => (i <= 0 ? shown.length - 1 : i - 1))
+            } else if (e.key === 'Enter') {
+              const pick = hi >= 0 && hi < shown.length ? shown[hi] : shown[0]
+              if (pick) {
+                onChange(pick.value)
+                setOpen(false)
+              }
+            }
+          }}
+        />
+      )}
+      {shown.length === 0 && (
+        <div className="gv-select-nomatch">{filterNoMatch ?? '∅'}</div>
+      )}
+      {shown.map((o, i) => {
         const out: ReactNode[] = []
         if (o.group !== lastGroup) {
           lastGroup = o.group

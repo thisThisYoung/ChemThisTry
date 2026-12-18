@@ -263,6 +263,8 @@ const zhTW = {
   'dataviewer.colSearch': '搜尋欄位',
   'dataviewer.colSearchPlaceholder': '輸入名稱或標籤篩選…',
   'dataviewer.colSearchNoMatch': '無符合欄位',
+  'select.filterPlaceholder': '輸入以篩選…',
+  'select.filterNoMatch': '無符合項目',
   'dataviewer.zAxis': 'Z 軸',
   'dataviewer.leftRightHint': '雙軸圖的左軸 / 右軸',
   'dataviewer.errorBarHint': '此系列資料的誤差長條圖欄',
