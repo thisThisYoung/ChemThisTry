@@ -577,7 +577,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
   // Context-sensitive inspector target for the right-hand properties panel:
   // 'axis' = 坐标轴系统, 'seriesGroup' = 图表系列 overview, 'series' = a single
   // series, 'shape' = an annotation shape. Driven by Outliner / canvas selection.
-  const [inspector, setInspector] = useState<'axis' | 'seriesGroup' | 'series' | 'shape' | 'baseline' | 'deriv' | 'tangent'>('axis')
+  const [inspector, setInspector] = useState<'axis' | 'legend' | 'seriesGroup' | 'series' | 'shape' | 'baseline' | 'deriv' | 'tangent'>('axis')
   const [pendingShape, setPendingShape] = useState<GvShapeType | null>(null)
   // Inline text editor: the id of the text shape currently being edited in place
   // (replaces the old window.prompt). Lifted here so the property-panel format
@@ -1326,6 +1326,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
         setSelectedSeries(new Set())
         setActiveLayer('')
         setSelectedShapeId(null)
+        setLegendSelected(false)
       } else if (ct === 'series') {
         const sid = params?.seriesId
         const yId = typeof sid === 'string' && sid.startsWith('s:') ? sid.slice(2) : null
@@ -1335,6 +1336,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
           setActiveLayer(k)
           setInspector('series')
           setSelectedShapeId(null)
+          setLegendSelected(false)
         }
       } else {
         // Clicked inside the plot but on neither a series nor an axis (blank grid
@@ -2966,7 +2968,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const singleYId = selectedSeries.size === 1
     ? ([...selectedSeries][0].startsWith('s:') ? [...selectedSeries][0].slice(2) : null)
     : null
-  const effInspector: 'axis' | 'seriesGroup' | 'series' | 'shape' | 'baseline' | 'deriv' | 'tangent' =
+  const effInspector: 'axis' | 'legend' | 'seriesGroup' | 'series' | 'shape' | 'baseline' | 'deriv' | 'tangent' =
     inspector === 'shape' && !selectedShapeId ? 'axis'
     : inspector === 'series' && !singleYId ? 'seriesGroup'
     : inspector
@@ -2975,6 +2977,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const seriesScope = effInspector === 'series' && singleYId ? [singleYId] : yIds
   const inspectorLabel = (k: typeof effInspector) =>
     k === 'axis' ? t('graph.axisSystem')
+    : k === 'legend' ? t('graph.legend')
     : k === 'seriesGroup' ? t('graph.seriesGroup')
     : k === 'series' ? t('graph.series')
     : k === 'shape' ? t('graph.shapeProps')
@@ -3056,10 +3059,14 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   setSelectedSeries(new Set())
                   setActiveLayer('')
                   setSelectedShapeId(null)
+                  setLegendSelected(false)
                 } else if (isLegend) {
-                  // Selecting the legend object: highlight the overlay frame
-                  // on the canvas (LegendOverlay drives the dashed border).
+                  // Selecting the legend object: opens the LEGEND inspector
+                  // (its own property section — 图例位置/图例区尺寸/垂直堆叠)
+                  // and highlights the overlay frame on the canvas
+                  // (LegendOverlay drives the dashed border).
                   setLegendSelected(true)
+                  setInspector('legend')
                   setSelectedSeries(new Set())
                   setActiveLayer('')
                   setSelectedShapeId(null)
@@ -3069,12 +3076,14 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   setSelectedSeries(new Set())
                   setActiveLayer('')
                   setInspector('shape')
+                  setLegendSelected(false)
                 } else if (layer.kind === 'baseline' && baselineId) {
                   setSelectedBaselineId(baselineId)
                   setSelectedSeries(new Set())
                   setActiveLayer('')
                   setSelectedShapeId(null)
                   setInspector('baseline')
+                  setLegendSelected(false)
                 } else if (layer.kind === 'deriv' && derivId) {
                   setSelectedDerivId(derivId)
                   setSelectedSeries(new Set())
@@ -3082,6 +3091,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   setSelectedShapeId(null)
                   setSelectedBaselineId(null)
                   setInspector('deriv')
+                  setLegendSelected(false)
                 } else if (layer.kind === 'tangent' && tangentId) {
                   setSelectedTangentId(tangentId)
                   setSelectedSeries(new Set())
@@ -3090,6 +3100,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   setSelectedBaselineId(null)
                   setSelectedDerivId(null)
                   setInspector('tangent')
+                  setLegendSelected(false)
                 } else if (e.ctrlKey || e.metaKey) {
                   setSelectedSeries((prev) => {
                     const n = new Set(prev)
@@ -3098,11 +3109,13 @@ export default function GraphViewer({ docId }: { docId: string }) {
                     return n
                   })
                   setInspector('seriesGroup')
+                  setLegendSelected(false)
                 } else {
                   setActiveLayer(layer.key)
                   setSelectedSeries(new Set([layer.key]))
                   setInspector('series')
                   setSelectedShapeId(null)
+                  setLegendSelected(false)
                 }
               }}
             >
@@ -3270,52 +3283,9 @@ export default function GraphViewer({ docId }: { docId: string }) {
           />
         </div>
 
-        <label className="panel-label">{t('graph.legendPos')}</label>
-        <div style={{ display: 'flex', gap: 4, maxWidth: 150 }}>
-          <ClearableNumber
-            value={legendLeft}
-            onChange={(v) => setLegendLeft(v)}
-            style={{ flex: 1, minWidth: 0 }}
-          />
-          <span style={{ lineHeight: '24px', color: '#999' }}>×</span>
-          <ClearableNumber
-            value={legendTop}
-            onChange={(v) => setLegendTop(v)}
-            style={{ flex: 1, minWidth: 0 }}
-          />
-        </div>
-
-        {/* 图例区尺寸 (#1359): the legend BLOCK's max width / height — this is
-            the legend AREA size, NOT the marker (icon) box. Width caps the
-            horizontal wrap width; height caps a vertical stack. Empty = auto
-            (content-sized, the historical behaviour). */}
-        <label className="panel-label">{t('graph.legendArea')}</label>
-        <div style={{ display: 'flex', gap: 4, maxWidth: 150 }}>
-          <ClearableNumber
-            placeholder={t('graph.auto')}
-            value={legendW !== '' ? Number(legendW) : ''}
-            onChange={(v) => setLegendW(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
-            onEmpty={() => setLegendW('')}
-            allowEmpty
-            min={20}
-            // eagerClamp=false: typing "300" starts with "3" < min 20 — eager
-            // clamping would rewrite it to "20" and the next digits append
-            // ("2000"). Clamp defers to blur (already re-clamped in onChange).
-            eagerClamp={false}
-            style={{ flex: 1, minWidth: 0 }}
-          />
-          <span style={{ lineHeight: '24px', color: '#999' }}>×</span>
-          <ClearableNumber
-            placeholder={t('graph.auto')}
-            value={legendH !== '' ? Number(legendH) : ''}
-            onChange={(v) => setLegendH(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
-            onEmpty={() => setLegendH('')}
-            allowEmpty
-            min={20}
-            eagerClamp={false}
-            style={{ flex: 1, minWidth: 0 }}
-          />
-        </div>
+        {/* Legend properties (position / area size / stacking) moved OUT of
+            the axis system into the dedicated 'legend' inspector below
+            (#1359 round 2) — the legend is its own object now. */}
 
         {/* ── Axis label (title): grouped X / 左 / 右 / Z ── */}
         <label className="panel-label" style={{ marginTop: 8, borderTop: '0.5px solid var(--border-tertiary)', paddingTop: 8 }}>{t('graph.axisLabel')}</label>
@@ -3368,26 +3338,6 @@ export default function GraphViewer({ docId }: { docId: string }) {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 12px' }}>
-          <label className="panel-check">
-            {/* Legend visibility now lives in the Outliner's 图例 row
-                (layerVis['legend'], user #1359) — the checkbox mirrors and
-                drives the same flag. cfg.legend stays for old saved configs. */}
-            <input
-              type="checkbox"
-              checked={legend && layerVis['legend'] !== false}
-              onChange={(e) => {
-                const on = e.target.checked
-                if (!on && legend) setLegend(false) // 保险：关掉时同步旧 flag
-                if (on) setLegend(true)
-                setLayerVis((v) => ({ ...v, legend: on }))
-              }}
-            />
-            {t('graph.showLegend')}
-          </label>
-          <label className="panel-check">
-            <input type="checkbox" checked={legendVertical} onChange={(e) => setLegendVertical(e.target.checked)} />
-            {t('graph.legendVertical')}
-          </label>
           <label className="panel-check">
             <input type="checkbox" checked={gridX} onChange={(e) => setGridX(e.target.checked)} />
             {t('graph.showGridX')}
@@ -4003,6 +3953,83 @@ export default function GraphViewer({ docId }: { docId: string }) {
           </div>
         </div>
 
+        </>)}
+
+        {/* ── LEGEND inspector (#1359 round 2): the legend is its own object,
+            so its properties live in their own section — position, AREA size
+            (NOT marker size), vertical stacking, visibility. Opened by
+            clicking the 图例 row in the Outliner or the dashed frame on the
+            canvas. */}
+        {effInspector === 'legend' && (
+        <>
+        <label className="panel-label">{t('graph.legendPos')}</label>
+        <div style={{ display: 'flex', gap: 4, maxWidth: 150 }}>
+          <ClearableNumber
+            value={legendLeft}
+            onChange={(v) => setLegendLeft(v)}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <span style={{ lineHeight: '24px', color: '#999' }}>×</span>
+          <ClearableNumber
+            value={legendTop}
+            onChange={(v) => setLegendTop(v)}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+        </div>
+
+        {/* The legend BLOCK's max width / height — this is the legend AREA
+            size, NOT the marker (icon) box. Width caps the horizontal wrap
+            width; height caps a vertical stack. Empty = auto (content-sized,
+            the historical behaviour). */}
+        <label className="panel-label">{t('graph.legendArea')}</label>
+        <div style={{ display: 'flex', gap: 4, maxWidth: 150 }}>
+          <ClearableNumber
+            placeholder={t('graph.auto')}
+            value={legendW !== '' ? Number(legendW) : ''}
+            onChange={(v) => setLegendW(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
+            onEmpty={() => setLegendW('')}
+            allowEmpty
+            min={20}
+            // eagerClamp=false: typing "300" starts with "3" < min 20 — eager
+            // clamping would rewrite it to "20" and the next digits append
+            // ("2000"). Clamp defers to blur (already re-clamped in onChange).
+            eagerClamp={false}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <span style={{ lineHeight: '24px', color: '#999' }}>×</span>
+          <ClearableNumber
+            placeholder={t('graph.auto')}
+            value={legendH !== '' ? Number(legendH) : ''}
+            onChange={(v) => setLegendH(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
+            onEmpty={() => setLegendH('')}
+            allowEmpty
+            min={20}
+            eagerClamp={false}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 12px', marginTop: 8 }}>
+          <label className="panel-check">
+            {/* Mirrors and drives the Outliner 图例 row's eye toggle —
+                cfg.legend stays for old saved configs. */}
+            <input
+              type="checkbox"
+              checked={legend && layerVis['legend'] !== false}
+              onChange={(e) => {
+                const on = e.target.checked
+                if (!on && legend) setLegend(false) // 保险：关掉时同步旧 flag
+                if (on) setLegend(true)
+                setLayerVis((v) => ({ ...v, legend: on }))
+              }}
+            />
+            {t('graph.showLegend')}
+          </label>
+          <label className="panel-check">
+            <input type="checkbox" checked={legendVertical} onChange={(e) => setLegendVertical(e.target.checked)} />
+            {t('graph.legendVertical')}
+          </label>
+        </div>
         </>)}
 
         {chartType === 'heatmap' && (
@@ -4855,7 +4882,10 @@ export default function GraphViewer({ docId }: { docId: string }) {
             enabled={legend && layerVis['legend'] !== false}
             renderTick={legendRenderTick}
             selected={legendSelected}
-            onSelect={() => setLegendSelected(true)}
+            onSelect={() => {
+              setLegendSelected(true)
+              setInspector('legend') // canvas click opens the legend inspector too
+            }}
             onDeselect={() => setLegendSelected(false)}
             onMove={(l, tt) => {
               setLegendLeft(l)

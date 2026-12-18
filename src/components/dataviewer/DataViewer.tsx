@@ -3185,8 +3185,10 @@ export default function DataViewer({ docId }: { docId: string }) {
                 type="button"
                 title={t('dataviewer.colSearch')}
                 onClick={() => toggleColSearch('y')}
-                // Height matches the name-mode toggle (user bug 1).
-                style={{ display: 'flex', alignItems: 'center', lineHeight: '14px', padding: '1px 6px', cursor: 'pointer', color: colSearchOpen.y ? 'var(--accent)' : 'var(--text-secondary)' }}
+                // Height matches the name-mode toggle (user bug 1): explicit
+                // 18px on BOTH buttons — the raw 12px icon alone made this
+                // button 2px shorter than the text toggle beside it.
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: '14px', padding: '1px 6px', height: 18, cursor: 'pointer', color: colSearchOpen.y ? 'var(--accent)' : 'var(--text-secondary)' }}
               >
                 <Search size={12} />
               </button>
