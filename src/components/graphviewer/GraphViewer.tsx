@@ -733,6 +733,13 @@ export default function GraphViewer({ docId }: { docId: string }) {
   // LegendOverlay watches to re-measure the legend's bounding box after each
   // chart re-render.
   const [legendSelected, setLegendSelected] = useState(false)
+  // Legend-click selection map (#1364): ECharts fires legendselectchanged
+  // whenever a legend entry is clicked. Mirroring `selected` here lets the
+  // next option rebuild (1) replay the gray "off" entries via legend.selected
+  // and (2) — for labelCols CATEGORY entries, which are empty proxy series —
+  // actually drop the hidden categories' points at build time. Without (2),
+  // a click just grays the entry and hides no data. Session-scoped on purpose.
+  const [legendSel, setLegendSel] = useState<Record<string, boolean>>({})
   const [legendRenderTick, setLegendRenderTick] = useState(0)
   const [theme, setTheme] = useState<PlotTheme>({})
   // Template state
@@ -1348,6 +1355,14 @@ export default function GraphViewer({ docId }: { docId: string }) {
     }
     chart.on('click', onPlotClick)
 
+    // Legend clicks (#1364): mirror the selected map so re-renders replay the
+    // toggled state — and labelCols category entries genuinely hide their
+    // points (build-time filtering in graphRender's legendSelected path).
+    const onLegendSelectChanged = (p: { selected: Record<string, boolean> }) => {
+      setLegendSel({ ...p.selected })
+    }
+    chart.on('legendselectchanged', onLegendSelectChanged)
+
     // Canvas-aligned deselection: clearing a selected series when the user clicks
     // anywhere in the plot that isn't a series/axis. We must listen in the CAPTURE
     // phase on the chart-area wrapper — ECharts calls stopPropagation() on the
@@ -1817,6 +1832,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
       zLabel: (dimension === '3d') ? zLabel : undefined,
       legend,
       legendVertical,
+      // Legend-click replay + category point filtering (#1364).
+      legendSelected: Object.keys(legendSel).length > 0 ? legendSel : undefined,
       grid,
       gridX,
       gridY,
@@ -1929,7 +1946,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
     setLegendRenderTick((t) => t + 1)
     })
     return () => cancelAnimationFrame(renderRafRef.current)
-  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, legendW, legendH, transparentExport, bar, baselines, derivs, tangents, theme])
+  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, legendW, legendH, legendSel, transparentExport, bar, baselines, derivs, tangents, theme])
 
   const seriesLayers: LayerRow[] = yIds.map((yId) => {
     const col = dataset?.columns.find((c) => c.id === yId)

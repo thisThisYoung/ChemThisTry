@@ -795,6 +795,12 @@ export interface PlotConfig {
    *  the icon box is a fixed 14×14 square so legend shapes mirror the chart. */
   legendW?: number
   legendH?: number
+  /** Legend entry name → visible (#1364). Mirrors ECharts' legend.selected.
+   *  For labelCols category legends a `false` entry REMOVES that category's
+   *  points at build time (the entries are empty proxy series — without the
+   *  filter, clicking grays the entry but hides no data). Session-scoped:
+   *  not persisted in plotConfig. */
+  legendSelected?: Record<string, boolean>
   /** Stack the legend vertically (one series per line) instead of the default
    *  horizontal layout that only wraps to a new line when it overflows width. */
   legendVertical?: boolean

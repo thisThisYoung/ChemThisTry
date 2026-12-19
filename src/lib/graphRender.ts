@@ -2971,6 +2971,18 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
     const lblCol = lblColId
       ? dataset.columns.find((c) => c.id === lblColId && c.id !== yId)
       : undefined
+    // Legend-click category filtering (#1364). For labelCols charts the legend
+    // entries are CATEGORY names bound to empty proxy series — clicking one
+    // only grays it out and hides nothing. When cfg.legendSelected marks a
+    // category OFF, its points are dropped from the SOURCE arrays below
+    // (main loop + error-bar loop), so the series data, line paths, error
+    // bars and bar-label overlays all lose that category together and stay
+    // index-aligned. Only active when THIS series has a label column bound.
+    const hiddenCats: Set<string> = new Set(
+      lblCol && cfg.legendSelected
+        ? Object.keys(cfg.legendSelected).filter((k) => cfg.legendSelected![k] === false)
+        : []
+    )
     const axisIdx = yAxisSide?.[yId] === 'right' ? 1 : 0
     const st: SeriesStyle | undefined = seriesStyles?.[yId]
     const yOff = st?.yOffset ?? 0
@@ -3062,6 +3074,13 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
       // collapse to NaN and must not be plotted (otherwise they pile up on the
       // break boundary).
       if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue
+      // Legend-filtered category (#1364): hidden categories contribute no
+      // point, no error bar and no bar-label value.
+      if (hiddenCats.size > 0 && lblCol) {
+        const lv = lblCol.values[i]
+        const lk = (lv == null ? '' : String(lv).trim()) || '—'
+        if (hiddenCats.has(lk)) continue
+      }
       pairs.push([fx, fy])
       pairVals.push(rawY)
       pairIdx.push(i)
@@ -3121,6 +3140,12 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
         if (subSamples) ec -= sampleYAt(subSamples, xVals[i])
         const fy = foldY ? foldYF(ec) : ec
         if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue
+        // Legend-filtered category (#1364) — error bars follow their points.
+        if (hiddenCats.size > 0 && lblCol) {
+          const lv = lblCol.values[i]
+          const lk = (lv == null ? '' : String(lv).trim()) || '—'
+          if (hiddenCats.has(lk)) continue
+        }
         errTriplets.push([fx, fy, Number.isFinite(ev) ? ev : 0, errSlotOf ? errSlotOf.k : 0])
         errLblVals.push(ec)
       }
@@ -3139,12 +3164,17 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
     let catOrderSeen: string[] | null = null
     let catColor: Map<string, string> | null = null
     let catSym: Map<string, string> | null = null
-    if (lblCol && pairs.length > 0 && plotType !== 'bar') {
+    if (lblCol && (pairs.length > 0 || hiddenCats.size > 0) && plotType !== 'bar') {
       catOrderSeen = []
       catColor = new Map<string, string>()
       catSym = new Map<string, string>()
-      for (const lbl of pairLbls) {
-        const k = lbl || '—' // blank cells form their own neutral category
+      // Enumerate the FULL label column, NOT the (possibly legend-filtered)
+      // pairLbls: a hidden category (#1364) must KEEP its legend entry —
+      // grayed out via legend.selected and still clickable to restore it.
+      // (It may also surface categories with no in-range points, which is
+      // correct: the entry describes the column, not the viewport.)
+      for (const lv of lblCol.values) {
+        const k = (lv == null ? '' : String(lv).trim()) || '—' // blank cells form their own neutral category
         if (!catColor.has(k)) {
           catColor.set(k, CATEGORY_COLORS[catOrderSeen.length % CATEGORY_COLORS.length])
           catSym.set(k, CATEGORY_SYMBOLS[catOrderSeen.length % CATEGORY_SYMBOLS.length])
@@ -3906,6 +3936,13 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
       // horizontal wrap width, height caps a vertical stack. Unset = auto.
       ...(cfg.legendW != null && cfg.legendW > 0 ? { width: cfg.legendW } : {}),
       ...(cfg.legendH != null && cfg.legendH > 0 ? { height: cfg.legendH } : {}),
+      // Legend-click state replay (#1364): rebuilds would otherwise reset
+      // every entry to "on". With the map, grayed entries stay gray across
+      // re-renders — and for labelCols category entries the same map drives
+      // the point filtering above (the proxies themselves carry no data).
+      ...(cfg.legendSelected && Object.keys(cfg.legendSelected).length > 0
+        ? { selected: cfg.legendSelected }
+        : {}),
       // Legend icon box (#1352): ECharts stretches every icon to fill
       // itemWidth×itemHeight, so the old 18×10 flattened squares/circles into
       // wide blocks that did NOT match the chart's markers. Fixed SQUARE box
