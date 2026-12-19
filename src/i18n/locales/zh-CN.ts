@@ -974,6 +974,7 @@ const zhCN = {
   'graph.zValueCol': 'Z（值）列',
   'graph.select': '— 选择 —',
   'graph.errorBars': '误差棒（每系列）',
+  'graph.labelColumn': '标签列',
   'graph.selectYFirst': '请先选择 Y 列。',
   'graph.seriesAppearance': '系列外观',
   'graph.typeLabel': '类型',

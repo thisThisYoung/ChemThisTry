@@ -774,6 +774,7 @@ const zhTW = {
   'graph.zValueCol': 'Z（值）欄',
   'graph.select': '— 選取 —',
   'graph.errorBars': '誤差長條圖（每系列）',
+  'graph.labelColumn': '標籤欄',
   'graph.selectYFirst': '請先選取 Y 欄。',
   'graph.seriesAppearance': '系列外觀',
   'graph.typeLabel': '類型',

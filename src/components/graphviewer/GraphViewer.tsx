@@ -531,6 +531,11 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const [zId, setZId] = useState('')
   const [yAxisSide, setYAxisSide] = useState<Record<string, 'left' | 'right'>>({})
   const [errCols, setErrCols] = useState<Record<string, string>>({})
+  // Per-series label (category) column (#1365): editable in the series panel,
+  // overriding the value seeded from plotConfig's bindingExtras. State (not
+  // just the ref) so panel edits re-render; the render effect writes it back
+  // to plotConfig like every other panel state.
+  const [labelColsUi, setLabelColsUi] = useState<Record<string, string>>({})
   const [seriesStyles, setSeriesStyles] = useState<Record<string, SeriesStyle>>({})
   // Bar-chart visual options (geometry / appearance / labels). Only used when
   // chartType is a bar family; unset fields fall back to render-time defaults.
@@ -912,6 +917,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
       if (pc.zCol) setZId(pc.zCol)
       if (pc.yAxisSide) setYAxisSide(pc.yAxisSide)
       if (pc.errorCols) setErrCols(pc.errorCols)
+      setLabelColsUi(pc.labelCols ?? {})
       bindingExtrasRef.current = { xErrorCol: pc.xErrorCol, labelCols: pc.labelCols }
       setTitle(pc.title)
       setShowTitle(pc.showTitle ?? pc.title.trim() !== '')
@@ -997,6 +1003,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
         if (b.zCol) setZId(b.zCol)
         if (b.yAxisSide) setYAxisSide(b.yAxisSide)
         if (b.errorCols) setErrCols(b.errorCols)
+        setLabelColsUi(b.labelCols ?? {})
         bindingExtrasRef.current = { xErrorCol: b.xErrorCol, labelCols: b.labelCols }
         const ryb = b.yAxisR
         if (ryb) {
@@ -1418,6 +1425,9 @@ export default function GraphViewer({ docId }: { docId: string }) {
     yAxisSide,
     errorCols: errCols,
     ...bindingExtrasRef.current,
+    // Panel-editable label (category) column (#1365) — overrides the ref-seeded
+    // bindingExtras value.
+    labelCols: Object.keys(labelColsUi).length > 0 ? labelColsUi : undefined,
     seriesStyles,
     title,
     showTitle,
@@ -1823,6 +1833,9 @@ export default function GraphViewer({ docId }: { docId: string }) {
       yAxisSide,
       errorCols: errCols,
       ...bindingExtrasRef.current,
+      // Panel-editable label (category) column (#1365) — overrides the
+      // ref-seeded bindingExtras value.
+      labelCols: Object.keys(labelColsUi).length > 0 ? labelColsUi : undefined,
       seriesStyles,
       title,
       xLabel,
@@ -1946,7 +1959,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
     setLegendRenderTick((t) => t + 1)
     })
     return () => cancelAnimationFrame(renderRafRef.current)
-  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, legendW, legendH, legendSel, transparentExport, bar, baselines, derivs, tangents, theme])
+  }, [dataset, xId, yIds, chartType, dimension, zId, title, xLabel, yLabel, xLabelRotate, yLabelRotate, zLabel, legend, legendVertical, grid, gridX, gridY, layerVis, bump, xLog, yLog, zLog, xMin, xMax, yMin, yMax, zMin, zMax, xBreakFrom, xBreakTo, yBreakFrom, yBreakTo, xTickAnchor, xTickStep, yTickAnchor, yTickStep, ryLabel, ryLog, ryMin, ryMax, ryBreakFrom, ryBreakTo, ryTickAnchor, ryTickStep, fitOverlay, fitOrder, seriesStyles, yAxisSide, errCols, docId, plotW, plotH, plotLeft, plotTop, plotAreaW, plotAreaH, legendLeft, legendTop, legendW, legendH, legendSel, labelColsUi, transparentExport, bar, baselines, derivs, tangents, theme])
 
   const seriesLayers: LayerRow[] = yIds.map((yId) => {
     const col = dataset?.columns.find((c) => c.id === yId)
@@ -4121,6 +4134,31 @@ export default function GraphViewer({ docId }: { docId: string }) {
                 />
                 <span className="series-style-name" title={yName}>{yName}</span>
               </div>
+              {/* Label (category) column per series (#1365): re-bindable here,
+                  same mapping the plot console writes at creation time. Any
+                  other column qualifies — text or numeric. Empty = none. */}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 4 }}>
+                <span>{t('graph.labelColumn')}</span>
+                <GvSelect
+                  value={labelColsUi[yId] ?? ''}
+                  style={{ flex: 1, minWidth: 0 }}
+                  title={t('dataviewer.labelCol')}
+                  options={[
+                    { value: '', label: t('dataviewer.errorNone') },
+                    ...(dataset?.columns ?? [])
+                      .filter((c) => c.id !== yId)
+                      .map((o) => ({ value: o.id, label: o.label || o.name })),
+                  ]}
+                  onChange={(v) => {
+                    setLabelColsUi((m) => {
+                      const n = { ...m }
+                      if (v) n[yId] = v
+                      else delete n[yId]
+                      return n
+                    })
+                  }}
+                />
+              </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, marginTop: 4 }}>
                 <span>{t('graph.typeLabel')}</span>
                 <GvSelect

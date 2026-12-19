@@ -775,6 +775,7 @@ const da = {
   'graph.zValueCol': 'Z-værdi-kolonne',
   'graph.select': '— vælg —',
   'graph.errorBars': 'Fejlbjælker (pr. serie)',
+  'graph.labelColumn': 'Etiketkolonne',
   'graph.selectYFirst': 'Vælg Y-kolonner først.',
   'graph.seriesAppearance': 'Serieudseende',
   'graph.typeLabel': 'Type',

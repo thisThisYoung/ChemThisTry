@@ -775,6 +775,7 @@ const ja = {
   'graph.zValueCol': 'Z（値）列',
   'graph.select': '— 選択 —',
   'graph.errorBars': '誤差棒（系列ごと）',
+  'graph.labelColumn': 'ラベル列',
   'graph.selectYFirst': '最初にY列を選択してください。',
   'graph.seriesAppearance': '系列の外観',
   'graph.typeLabel': '種類',

@@ -775,6 +775,7 @@ const es = {
   'graph.zValueCol': 'Columna de valor Z',
   'graph.select': '— seleccionar —',
   'graph.errorBars': 'Barras de error (por serie)',
+  'graph.labelColumn': 'Columna de etiquetas',
   'graph.selectYFirst': 'Seleccione primero las columnas Y.',
   'graph.seriesAppearance': 'Apariencia de series',
   'graph.typeLabel': 'Tipo',

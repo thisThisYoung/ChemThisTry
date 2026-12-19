@@ -884,6 +884,7 @@ const en = {
   'graph.zValueCol': 'Z (value) column',
   'graph.select': '— select —',
   'graph.errorBars': 'Error bars (per series)',
+  'graph.labelColumn': 'Label Column',
   'graph.selectYFirst': 'Select Y columns first.',
   'graph.seriesAppearance': 'Series Appearance',
   'graph.typeLabel': 'Type',
