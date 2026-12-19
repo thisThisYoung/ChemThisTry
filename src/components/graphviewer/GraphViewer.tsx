@@ -13,6 +13,7 @@ import { IS_WEB_BUILD } from '../../lib/webExport'
 import type { PlotConfig, FitOverlay, SeriesStyle, AxisBreak, PlotTheme, BarOptions, YAxisSettings, GvShape, GvShapeType, GvCharStyle, BaselineOverlay, BaselineModel, BaselinePoint, DerivOverlay, TangentOverlay } from '../../types'
 import { SERIES_CHART_TYPES } from '../../types'
 import { Select as GvSelect, type SelectOption } from '../common/Select'
+import { useNameModeStore } from '../../store/nameModeStore'
 import { fitCurveIpc } from '../../lib/chemFit'
 import { embedGraphPdfBase64, embedGraphPngDataUrl, embedGraphSvg } from '../../lib/dfigEmbed'
 import { buildFitPayload, heuristicGuesses, EMPTY_CTL, type ParamCtl } from '../../lib/fitPayload'
@@ -450,6 +451,16 @@ function GvRefPointPicker({
   )
 }
 
+/** Column display name for the global name-mode band (#1366): 'title' =
+ *  标题行 (short name), 'label' = 标签行 (descriptive label), falling back to
+ *  the other band when the chosen one is empty. Same semantics as
+ *  DataViewer's colNameTextByMode — the properties panel's error-bar rows and
+ *  label-column pickers follow the plot console's name-mode toggle. */
+const gvColNameByMode = (
+  c: { name: string; label?: string },
+  mode: 'label' | 'title',
+): string => (mode === 'title' ? (c.name || c.label || '') : (c.label || c.name || ''))
+
 export default function GraphViewer({ docId }: { docId: string }) {
   const t = useT()
   const datasets = useDatasetStore((s) => s.datasets)
@@ -531,6 +542,12 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const [zId, setZId] = useState('')
   const [yAxisSide, setYAxisSide] = useState<Record<string, 'left' | 'right'>>({})
   const [errCols, setErrCols] = useState<Record<string, string>>({})
+  // Global column-name display mode (#1366): the plot console's 标签行/标题行
+  // toggle is a SYSTEM state (nameModeStore) — the properties panel's
+  // error-bar rows and label-column pickers must list the SAME band. Atomic
+  // selectors ONLY (an object-literal selector breaks useSyncExternalStore
+  // snapshot stability — see #1359's Maximum-update-depth incident).
+  const yNameMode = useNameModeStore((s) => s.y)
   // Per-series label (category) column (#1365): editable in the series panel,
   // overriding the value seeded from plotConfig's bindingExtras. State (not
   // just the ref) so panel edits re-render; the render effect writes it back
@@ -4086,7 +4103,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
         )}
         {yIds.map((yId) => {
           const yCol = dataset?.columns.find((c) => c.id === yId)
-          const yName = yCol?.label || (yCol?.name ?? yId)
+          // Follows the global 标签行/标题行 name-mode (#1366).
+          const yName = yCol ? gvColNameByMode(yCol, yNameMode) : yId
           const opts = (dataset?.columns ?? []).filter((c) => c.type === 'number' && c.id !== yId)
           return (
             <div key={yId} className="err-row">
@@ -4096,7 +4114,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
                 style={{ flex: 1, minWidth: 0 }}
                 options={[
                   { value: '', label: t('dataviewer.none') },
-                  ...opts.map((o) => ({ value: o.id, label: t('dataviewer.errAs').replace('{name}', o.label || o.name) })),
+                  ...opts.map((o) => ({ value: o.id, label: t('dataviewer.errAs').replace('{name}', gvColNameByMode(o, yNameMode)) })),
                 ]}
                 onChange={(v) => setErrCol(yId, v)}
               />
@@ -4145,9 +4163,10 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   title={t('dataviewer.labelCol')}
                   options={[
                     { value: '', label: t('dataviewer.errorNone') },
+                    // Column names follow the global name-mode band (#1366).
                     ...(dataset?.columns ?? [])
                       .filter((c) => c.id !== yId)
-                      .map((o) => ({ value: o.id, label: o.label || o.name })),
+                      .map((o) => ({ value: o.id, label: gvColNameByMode(o, yNameMode) })),
                   ]}
                   onChange={(v) => {
                     setLabelColsUi((m) => {
