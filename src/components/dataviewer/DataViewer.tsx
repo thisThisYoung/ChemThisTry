@@ -231,7 +231,12 @@ function AxisListView({
   const shown = q ? cols.filter((c) => `${c.name} ${c.label ?? ''}`.toLowerCase().includes(q)) : cols
   return (
     <>
-      <label className="panel-label" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+      {/* A DIV, not a LABEL: this caption contains multiple buttons, and a
+          <label>'s implicit labeled control is its FIRST labelable descendant
+          (the name-mode toggle). Chromium forwards :hover from the label to
+          that control, so hovering the search button lit up the name-mode
+          button too (#1363). A caption row is not a form label anyway. */}
+      <div className="panel-label" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
         <span style={{ flexShrink: 0 }}>{axisName}</span>
         {onToggleNameMode && (
           <button
@@ -275,7 +280,7 @@ function AxisListView({
             style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', height: 18, border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
           />
         )}
-      </label>
+      </div>
       <div className={`y-list${className ? ' ' + className : ''}`}>
         {cols.length === 0 && (
           <div style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{t('dataviewer.noNumericCols')}</div>
@@ -3175,7 +3180,11 @@ export default function DataViewer({ docId }: { docId: string }) {
           />
         ) : (
           <>
-            <label className="panel-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {/* DIV not LABEL — same label-hover-forwarding bug as the
+                AxisListView caption (#1363): hovering the search button also
+                :hover-lit the name-mode toggle via the label's implicit
+                labeled control. */}
+            <div className="panel-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span>{t('dataviewer.yAxis')}</span>
               <button
                 type="button"
@@ -3215,7 +3224,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                   style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', height: 18, border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
                 />
               )}
-            </label>
+            </div>
             <div className="y-list">
               {numericCols.length === 0 && (
                 <div style={{ color: 'var(--text-tertiary)', fontSize: 12 }}>{t('dataviewer.noNumericCols')}</div>
