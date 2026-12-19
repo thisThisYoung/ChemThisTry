@@ -316,7 +316,10 @@ select {
   margin-left: 2px;
 }
 .gv-select-pop {
-  min-width: 100%;
+  /* Width comes from the component's inline style (exact trigger width,
+     #1361 r2). DO NOT set min-width here: on a position:fixed element a
+     percentage resolves against the VIEWPORT, which blew every popup up to
+     full-window width (the user-visible "submenu wider than the Select" bug). */
   max-height: 320px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -332,6 +335,9 @@ select {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Filter box at the top of a filterable Select popup (#1361) — stays pinned
    while the option list scrolls. */
@@ -364,6 +370,10 @@ select {
   color: var(--text-primary);
   cursor: pointer;
   white-space: nowrap;
+  /* Popup is now EXACTLY the trigger's width (#1361 r2) — labels that don't
+     fit ellipsize instead of stretching the popup; full text on hover. */
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .gv-select-opt:hover,
 .gv-select-opt.hi {

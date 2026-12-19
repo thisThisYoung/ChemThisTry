@@ -120,7 +120,11 @@ export function Select({ value, options, onChange, minWidth, title, style, class
     <div
       className="gv-select-pop"
       role="listbox"
-      style={{ position: 'fixed', top: pos.top, left: pos.left, minWidth: pos.width }}
+      // EXACT trigger width (#1361 r2): the old `minWidth` let long option
+      // labels stretch the popup wider than its trigger, which looked broken
+      // on the plot console's narrow error-bar / label-column selects. Options
+      // that don't fit now ellipsize (full text on hover via title).
+      style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width }}
     >
       {filterable && (
         // Filter box (#1361). Its own keydown handler STOPS PROPAGATION so
@@ -169,6 +173,7 @@ export function Select({ value, options, onChange, minWidth, title, style, class
             key={o.value}
             role="option"
             aria-selected={o.value === value}
+            title={o.label}
             className={'gv-select-opt' + (o.value === value ? ' sel' : '') + (i === hi ? ' hi' : '')}
             onMouseEnter={() => setHi(i)}
             onMouseDown={(e) => {
