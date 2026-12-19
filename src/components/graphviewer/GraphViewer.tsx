@@ -4182,6 +4182,10 @@ export default function GraphViewer({ docId }: { docId: string }) {
               <GvSelect
                 value={errCols[yId] ?? ''}
                 style={{ flex: 1, minWidth: 0 }}
+                // Filterable (#1368) — type to narrow long column lists.
+                filterable
+                filterPlaceholder={t('select.filterPlaceholder')}
+                filterNoMatch={t('select.filterNoMatch')}
                 options={[
                   { value: '', label: t('dataviewer.none') },
                   ...opts.map((o) => ({ value: o.id, label: t('dataviewer.errAs').replace('{name}', gvColNameByMode(o, yNameMode)) })),
@@ -4231,6 +4235,10 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   value={labelColsUi[yId] ?? ''}
                   style={{ flex: 1, minWidth: 0 }}
                   title={t('dataviewer.labelCol')}
+                  // Filterable (#1368) — type to narrow long column lists.
+                  filterable
+                  filterPlaceholder={t('select.filterPlaceholder')}
+                  filterNoMatch={t('select.filterNoMatch')}
                   options={[
                     { value: '', label: t('dataviewer.errorNone') },
                     // Column names follow the global name-mode band (#1366).

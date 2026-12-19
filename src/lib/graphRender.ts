@@ -664,9 +664,34 @@ export function makeXErrorRenderer() {
  * marker-shape list, so a scatter whose points carry a category column (e.g.
  * catalyst, sample site) renders one colour + shape per category without
  * splitting the series (legend / fit / error-bar bindings stay intact).
+ *
+ * Aligned with matplotlib (#1368): colours are the tab10 default cycle, and
+ * the marker set mirrors matplotlib's marker vocabulary (o s ^ v < > D d p h
+ * P X *) — shapes ECharts lacks natively are supplied as path:// outlines
+ * (they scale to symbolSize like any symbol and flow through legendIconOf
+ * verbatim).
  */
-export const CATEGORY_COLORS = ['#E60000', '#0061FF', '#00A651', '#F2A900', '#93509C', '#0097A7', '#C2185B', '#795548']
-export const CATEGORY_SYMBOLS = ['circle', 'rect', 'triangle', 'diamond'] as const
+export const CATEGORY_COLORS = [
+  '#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
+  '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf',
+]
+// Matplotlib char → ECharts symbol:
+//   o→circle  s→rect  ^→triangle  D→diamond；v/<>/d/p/h/P/X/* → path://
+export const CATEGORY_SYMBOLS = [
+  'circle',            // o
+  'rect',              // s
+  'triangle',          // ^
+  'path://M0,0L10,0L5,10Z',                                          // v  down triangle
+  'path://M10,0L10,10L0,5Z',                                         // <  left triangle
+  'path://M0,0L10,5L0,10Z',                                          // >  right triangle
+  'diamond',           // D
+  'path://M5,0L7,5L5,10L3,5Z',                                       // d  thin diamond
+  'path://M5,0L9.76,3.45L7.94,9.05L2.06,9.05L0.24,3.45Z',            // p  pentagon
+  'path://M5,0L9.33,2.5L9.33,7.5L5,10L0.67,7.5L0.67,2.5Z',           // h  hexagon
+  'path://M3.5,0H6.5V3.5H10V6.5H6.5V10H3.5V6.5H0V3.5H3.5Z',          // P  filled plus
+  'path://M0.6,2.2L2.2,0.6L5,3.4L7.8,0.6L9.4,2.2L6.6,5L9.4,7.8L7.8,9.4L5,6.6L2.2,9.4L0.6,7.8L3.4,5Z', // X filled x
+  'path://M5,0L6.18,3.38L9.76,3.45L6.9,5.62L7.94,9.05L5,7L2.06,9.05L3.1,5.62L0.24,3.45L3.82,3.38Z',  // * star
+] as const
 
 export const PALETTE = ['#E60000', '#0061FF', '#00A651', '#F2A900', '#93509C']
 
