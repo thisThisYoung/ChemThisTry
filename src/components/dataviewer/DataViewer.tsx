@@ -272,7 +272,7 @@ function AxisListView({
             onKeyDown={(e) => {
               if (e.key === 'Escape') onSearchToggle()
             }}
-            style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
+            style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', height: 18, border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
           />
         )}
       </label>
@@ -3208,7 +3208,7 @@ export default function DataViewer({ docId }: { docId: string }) {
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') toggleColSearch('y')
                   }}
-                  style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
+                  style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', height: 18, border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
                 />
               )}
             </label>
