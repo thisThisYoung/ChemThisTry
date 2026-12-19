@@ -3929,13 +3929,19 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
       // flag AND the Outliner's per-layer `layerVis.legend` toggle (undefined
       // / true = visible, false = hidden).
       show: legend && cfg.layerVis?.legend !== false,
-      left: cfg.legendLeft ?? 100,
-      top: cfg.legendTop ?? 20,
+      // Auto placement (#1367): the legend defaults INSIDE the axes rectangle
+      // (grid top-left corner) and its auto layout box is capped to the grid
+      // size, so the entry list wraps instead of spilling past the axes.
+      // Explicit legendLeft/legendTop (drag #1353 / panel input) always wins;
+      // unset = auto — inside the grid, at the same spot after every rebuild.
+      left: cfg.legendLeft ?? gridLeft,
+      top: cfg.legendTop ?? gridTop,
       // 图例区尺寸 (#1359): legend.width/height are MAX width/height for the
       // layout box (the real box is content-sized) — width caps the
-      // horizontal wrap width, height caps a vertical stack. Unset = auto.
-      ...(cfg.legendW != null && cfg.legendW > 0 ? { width: cfg.legendW } : {}),
-      ...(cfg.legendH != null && cfg.legendH > 0 ? { height: cfg.legendH } : {}),
+      // horizontal wrap width, height caps a vertical stack. Unset = auto,
+      // capped to the grid rectangle so it can never leave the axes box.
+      ...(cfg.legendW != null && cfg.legendW > 0 ? { width: cfg.legendW } : { width: gridW }),
+      ...(cfg.legendH != null && cfg.legendH > 0 ? { height: cfg.legendH } : { height: gridH }),
       // Legend-click state replay (#1364): rebuilds would otherwise reset
       // every entry to "on". With the map, grayed entries stay gray across
       // re-renders — and for labelCols category entries the same map drives

@@ -99,20 +99,26 @@ function parseBreak(fromStr: string, toStr: string): AxisBreak | undefined {
 
 /** Build the independent right-Y axis settings object from the right-axis UI
  *  state, omitting any field left empty so a sparse object stays backward
- *  compatible. Returns undefined when every right-axis control is empty. */
+ *  compatible. Returns undefined when every right-axis control is empty.
+ *  min/max accept the raw UI strings OR ready numbers (#1367 axis pin). */
 function buildRightAxisSettings(s: {
   label: string
   log: boolean
-  min: string
-  max: string
+  min: string | number | undefined
+  max: string | number | undefined
   breakFrom: string
   breakTo: string
   tickAnchor: string
   tickStep: string
 }): YAxisSettings | undefined {
   const label = s.label.trim()
-  const min = s.min.trim() ? Number(s.min) : undefined
-  const max = s.max.trim() ? Number(s.max) : undefined
+  const num = (v: string | number | undefined): number | undefined => {
+    if (v == null) return undefined
+    if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+    return v.trim() ? Number(v) : undefined
+  }
+  const min = num(s.min)
+  const max = num(s.max)
   const brk = parseBreak(s.breakFrom, s.breakTo)
   const tickAnchor = s.tickAnchor.trim() ? Number(s.tickAnchor) : undefined
   const tickStep = s.tickStep.trim() ? Number(s.tickStep) : undefined
@@ -741,8 +747,10 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const [plotTop, setPlotTop] = useState(44)
   const [plotAreaW, setPlotAreaW] = useState(600)
   const [plotAreaH, setPlotAreaH] = useState(480)
-  const [legendLeft, setLegendLeft] = useState(100)
-  const [legendTop, setLegendTop] = useState(10)
+  // null = auto (#1367): the legend then defaults INSIDE the axes rectangle
+  // (grid top-left, layout box capped to the grid size — see graphRender).
+  const [legendLeft, setLegendLeft] = useState<number | null>(null)
+  const [legendTop, setLegendTop] = useState<number | null>(null)
   // 图例区尺寸 (#1359): the legend BLOCK's max width / height (ECharts
   // `legend.width/height` are maxWidth/maxHeight — the real box is sized by
   // its content). Width caps the horizontal wrap width; height caps the
@@ -762,6 +770,13 @@ export default function GraphViewer({ docId }: { docId: string }) {
   // actually drop the hidden categories' points at build time. Without (2),
   // a click just grays the entry and hides no data. Session-scoped on purpose.
   const [legendSel, setLegendSel] = useState<Record<string, boolean>>({})
+  // Axis pin for legend-toggle comparisons (#1367): when the FIRST entry is
+  // toggled off we capture the CURRENT axis extents, and every rebuild while
+  // any entry stays off re-uses them — hiding a category must not rescale
+  // the axes (the comparison stays meaningful). Released once everything is
+  // visible again. Values are only APPLIED when no axis break is active
+  // (pinned extents are axis-space; break folds the axes — the two don't mix).
+  const axisPinRef = useRef<{ x: [number, number] | null; y: [number, number][] }>({ x: null, y: [] })
   const [legendRenderTick, setLegendRenderTick] = useState(0)
   const [theme, setTheme] = useState<PlotTheme>({})
   // Template state
@@ -988,8 +1003,10 @@ export default function GraphViewer({ docId }: { docId: string }) {
       if (pc.plotTop) setPlotTop(pc.plotTop)
       if (pc.plotAreaW) setPlotAreaW(pc.plotAreaW)
       if (pc.plotAreaH) setPlotAreaH(pc.plotAreaH)
-      if (pc.legendLeft) setLegendLeft(pc.legendLeft)
-      if (pc.legendTop) setLegendTop(pc.legendTop)
+      if (pc.legendLeft != null) setLegendLeft(pc.legendLeft)
+      else setLegendLeft(null)
+      if (pc.legendTop != null) setLegendTop(pc.legendTop)
+      else setLegendTop(null)
       setLegendW(pc.legendW != null ? String(pc.legendW) : '')
       setLegendH(pc.legendH != null ? String(pc.legendH) : '')
       // Seed the layer visibility map from the saved plotConfig — the Outliner
@@ -1383,6 +1400,31 @@ export default function GraphViewer({ docId }: { docId: string }) {
     // toggled state — and labelCols category entries genuinely hide their
     // points (build-time filtering in graphRender's legendSelected path).
     const onLegendSelectChanged = (p: { selected: Record<string, boolean> }) => {
+      // #1367: capture axis extents BEFORE the first filtered rebuild (the
+      // chart still shows the pre-toggle range at this point). Uses ECharts'
+      // internal model — wrapped, degrades to unpinned behaviour if the
+      // internals ever move. Released when every entry is visible again.
+      try {
+        const anyOff = Object.values(p.selected).some((v) => v === false)
+        if (!anyOff) {
+          axisPinRef.current = { x: null, y: [] }
+        } else if (axisPinRef.current.x === null) {
+          const ecModel = (chart as any).getModel()
+          const xAx = ecModel.getComponent('xAxis', 0)
+          const xExt = xAx?.axis?.scale?.getExtent?.() as [number, number] | undefined
+          const yExts: [number, number][] = []
+          for (let i = 0; i < 2; i++) {
+            try {
+              const yAx = ecModel.getComponent('yAxis', i)
+              const e = yAx?.axis?.scale?.getExtent?.() as [number, number] | undefined
+              if (e && Number.isFinite(e[0]) && Number.isFinite(e[1])) yExts.push([e[0], e[1]])
+            } catch { /* no second y axis */ }
+          }
+          if (xExt && Number.isFinite(xExt[0]) && Number.isFinite(xExt[1])) {
+            axisPinRef.current = { x: [xExt[0], xExt[1]], y: yExts }
+          }
+        }
+      } catch { /* degrade gracefully */ }
       setLegendSel({ ...p.selected })
     }
     chart.on('legendselectchanged', onLegendSelectChanged)
@@ -1487,8 +1529,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
     plotTop,
     plotAreaW,
     plotAreaH,
-    legendLeft,
-    legendTop,
+    legendLeft: legendLeft ?? undefined,
+    legendTop: legendTop ?? undefined,
     transparent: transparentExport,
     caption: dataset?.note ?? '',
     theme,
@@ -1831,6 +1873,15 @@ export default function GraphViewer({ docId }: { docId: string }) {
     renderRafRef.current = requestAnimationFrame(async () => {
     const chart = chartRef.current
     if (!chart || !dataset) return
+    // #1367 axis pin values (captured in the legendselectchanged handler).
+    // Applied only while some legend entry is OFF and no axis break folds
+    // the axes; user-set explicit ranges always win (checked in the cfg).
+    const legendHasOff = Object.keys(legendSel).some((k) => legendSel[k] === false)
+    const pinRaw = legendHasOff ? axisPinRef.current : null
+    const pinOk = !!pinRaw && pinRaw.x !== null && !xBreakFrom.trim() && !xBreakTo.trim() && !yBreakFrom.trim() && !yBreakTo.trim()
+    const pinX = pinOk ? pinRaw!.x! : null
+    const pinY0 = pinOk && pinRaw!.y[0] ? pinRaw!.y[0] : null
+    const pinY1 = pinOk && pinRaw!.y[1] ? pinRaw!.y[1] : null
     // On an external re-seed (Paste Style / undo / redo) the load effect has
     // just re-seeded local state, but those setState calls may not have flushed
     // in THIS commit yet. Render directly from the store's plotConfig so the
@@ -1872,8 +1923,14 @@ export default function GraphViewer({ docId }: { docId: string }) {
       xLog,
       yLog,
       zLog: (dimension === '3d') ? zLog : undefined,
-      xMin: xMin.trim() ? Number(xMin) : undefined,
-      xMax: xMax.trim() ? Number(xMax) : undefined,
+      // #1367 axis pin: while legend entries are toggled OFF, the axes hold
+      // the extent captured before the first toggle (see legendselectchanged)
+      // — hiding categories must not rescale the view. User-set explicit
+      // ranges always win; skipped when a break folds the axes.
+      xMin: xMin.trim() ? Number(xMin) : (pinX ? pinX[0] : undefined),
+      xMax: xMax.trim() ? Number(xMax) : (pinX ? pinX[1] : undefined),
+      yMin: yMin.trim() ? Number(yMin) : (pinY0 ? pinY0[0] : undefined),
+      yMax: yMax.trim() ? Number(yMax) : (pinY0 ? pinY0[1] : undefined),
       yMin: yMin.trim() ? Number(yMin) : undefined,
       yMax: yMax.trim() ? Number(yMax) : undefined,
       zMin: zMin.trim() ? Number(zMin) : undefined,
@@ -1884,7 +1941,9 @@ export default function GraphViewer({ docId }: { docId: string }) {
       xTickStep: xTickStep.trim() ? Number(xTickStep) : undefined,
       yTickAnchor: yTickAnchor.trim() ? Number(yTickAnchor) : undefined,
       yTickStep: yTickStep.trim() ? Number(yTickStep) : undefined,
-      yAxisR: buildRightAxisSettings({ label: ryLabel, log: ryLog, min: ryMin, max: ryMax, breakFrom: ryBreakFrom, breakTo: ryBreakTo, tickAnchor: ryTickAnchor, tickStep: ryTickStep }),
+      // Right-Y axis pin (#1367): same legend-toggle freeze as the left axis.
+      // Strings kept verbatim — buildRightAxisSettings parses them itself.
+      yAxisR: buildRightAxisSettings({ label: ryLabel, log: ryLog, min: ryMin.trim() ? ryMin : (pinY1 ? pinY1[0] : undefined), max: ryMax.trim() ? ryMax : (pinY1 ? pinY1[1] : undefined), breakFrom: ryBreakFrom, breakTo: ryBreakTo, tickAnchor: ryTickAnchor, tickStep: ryTickStep }),
       fitOverlay,
       plotWidth: plotW,
       plotHeight: plotH,
@@ -1892,8 +1951,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
       plotTop,
       plotAreaW,
       plotAreaH,
-      legendLeft,
-      legendTop,
+      legendLeft: legendLeft ?? undefined,
+      legendTop: legendTop ?? undefined,
       legendW: legendW.trim() ? Number(legendW) : undefined,
       legendH: legendH.trim() ? Number(legendH) : undefined,
       transparent: transparentExport,
@@ -3922,8 +3981,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
                   setPlotTop(newCfg.plotTop ?? 44)
                   setPlotAreaW(newCfg.plotAreaW ?? 600)
                   setPlotAreaH(newCfg.plotAreaH ?? 480)
-                  setLegendLeft(newCfg.legendLeft ?? 10)
-                  setLegendTop(newCfg.legendTop ?? 10)
+                  setLegendLeft(newCfg.legendLeft ?? null)
+                  setLegendTop(newCfg.legendTop ?? null)
                   setLegendW(newCfg.legendW != null ? String(newCfg.legendW) : '')
                   setLegendH(newCfg.legendH != null ? String(newCfg.legendH) : '')
                   setXMin(newCfg.xMin != null ? String(newCfg.xMin) : '')
@@ -4011,15 +4070,26 @@ export default function GraphViewer({ docId }: { docId: string }) {
         <>
         <label className="panel-label">{t('graph.legendPos')}</label>
         <div style={{ display: 'flex', gap: 4, maxWidth: 150 }}>
+          {/* Empty = auto (#1367): the legend then sits inside the axes
+              rectangle. Dragging the legend on the canvas writes explicit
+              values here. */}
           <ClearableNumber
-            value={legendLeft}
+            placeholder={t('graph.auto')}
+            value={legendLeft ?? ''}
             onChange={(v) => setLegendLeft(v)}
+            onEmpty={() => setLegendLeft(null)}
+            allowEmpty
+            eagerClamp={false}
             style={{ flex: 1, minWidth: 0 }}
           />
           <span style={{ lineHeight: '24px', color: '#999' }}>×</span>
           <ClearableNumber
-            value={legendTop}
+            placeholder={t('graph.auto')}
+            value={legendTop ?? ''}
             onChange={(v) => setLegendTop(v)}
+            onEmpty={() => setLegendTop(null)}
+            allowEmpty
+            eagerClamp={false}
             style={{ flex: 1, minWidth: 0 }}
           />
         </div>
