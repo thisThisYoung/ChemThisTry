@@ -1359,6 +1359,9 @@ export default function DataViewer({ docId }: { docId: string }) {
       if (tpl) cfg = applyTemplate(tpl, cfg)
       setPlotCfg(graph.id, cfg)
       openDoc(graph)
+      // The project manager should follow: select + reveal the new graph
+      // doc in the Explorer tree (#1362).
+      useProjectStore.getState().requestSelectDoc(graph.id)
     } else {
       if (!ySel3d || !zSel) return
       const graph = addGraphFromSheet(
@@ -1374,6 +1377,7 @@ export default function DataViewer({ docId }: { docId: string }) {
       if (tpl) cfg = applyTemplate(tpl, cfg)
       setPlotCfg(graph.id, cfg)
       openDoc(graph)
+      useProjectStore.getState().requestSelectDoc(graph.id)
     }
   }
 
