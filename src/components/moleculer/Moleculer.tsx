@@ -27,6 +27,8 @@ import {
   Atom,
   Hexagon,
   Axis3d,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react'
 import { PeriodicTableModal, RingIcon, FragTemplate, cpk } from './fragments'
 import { AngleIcon, DihedralIcon, AddHIcon, DeleteAtomIcon } from './measureIcons'
@@ -4159,7 +4161,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         {/* Atoms group */}
         <div className="outliner-group">
           <div className="outliner-group-head" onClick={() => toggleGroup('atoms')}>
-            <span className="caret">{openGroups.atoms ? '▾' : '▸'}</span>
+            <span className="caret">{openGroups.atoms ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
             <Eye size={13} /> {t('moleculer.showAtoms')}
             <label className="panel-check" style={{ marginLeft: 'auto', fontSize: 11 }} onClick={(e) => e.stopPropagation()}>
               <input type="checkbox" checked={ui.showAtoms} onChange={onToggleAtoms} />
@@ -4199,7 +4201,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         {/* Bonds group */}
         <div className="outliner-group">
           <div className="outliner-group-head" onClick={() => toggleGroup('bonds')}>
-            <span className="caret">{openGroups.bonds ? '▾' : '▸'}</span>
+            <span className="caret">{openGroups.bonds ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
             <Box size={13} /> {t('moleculer.showBonds')}
             <label className="panel-check" style={{ marginLeft: 'auto', fontSize: 11 }} onClick={(e) => e.stopPropagation()}>
               <input type="checkbox" checked={ui.showBonds} onChange={onToggleBonds} />
@@ -4244,7 +4246,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         {/* Polyhedra group */}
         <div className="outliner-group">
           <div className="outliner-group-head" onClick={() => toggleGroup('poly')}>
-            <span className="caret">{openGroups.poly ? '▾' : '▸'}</span>
+            <span className="caret">{openGroups.poly ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>
             <Layers size={13} /> {t('moleculer.polyhedra')}
             <label className="panel-check" style={{ marginLeft: 'auto', fontSize: 11 }} onClick={(e) => e.stopPropagation()}>
               <input type="checkbox" checked={ui.showPolyhedra} onChange={onTogglePolyhedra} />

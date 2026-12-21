@@ -53,6 +53,7 @@ import {
   AlignCenter,
   AlignRight,
   List,
+  ChevronRight,
 } from 'lucide-react'
 import ShapeOverlay from './ShapeOverlay'
 import { BaselineAnchorsOverlay } from './BaselineAnchorsOverlay'
@@ -2329,7 +2330,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
       <button className="ctx-item" onClick={() => setAddSubmenuOpen((o) => !o)}>
         <span className="ctx-label">{t('graph.addShape')}</span>
         <span className="ctx-trail">
-          <span className="ctx-chevron">▸</span>
+          <span className="ctx-chevron"><ChevronRight size={12} /></span>
         </span>
       </button>
       {addSubmenuOpen && (

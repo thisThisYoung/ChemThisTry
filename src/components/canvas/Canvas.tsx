@@ -2585,6 +2585,11 @@ function CanvasNoteChunksPanel({
   const chunks = useProjectStore((s) => s.docs[docId]?.noteChunks)
   const setDocNoteChunks = useProjectStore((s) => s.setDocNoteChunks)
   const list = chunks ?? []
+  // Which chunks have their Data snapshot foldout expanded. The chevron on the
+  // summary switches ChevronRight → ChevronDown (same glyph pair the layer
+  // rows / Outliner use) — the browser's native filled disclosure triangle is
+  // hidden via .chunk-details CSS.
+  const [dataOpen, setDataOpen] = useState<Record<string, boolean>>({})
   const updateChunk = (id: string, patch: Partial<CanvasNoteChunk>) => {
     const next = list.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c))
     setDocNoteChunks(docId, next)
@@ -2679,10 +2684,17 @@ function CanvasNoteChunksPanel({
               boxSizing: 'border-box',
             }}
           />
-          {/* Data snapshot — collapsed by default; TSV / SMILES / source / abstract. */}
+          {/* Data snapshot — collapsed by default; TSV / SMILES / source / abstract.
+              Chevron disclosure (ChevronRight → ChevronDown) matches the Outliner
+              rows; the native filled triangle is suppressed in CSS. */}
           {c.data && (
-            <details style={{ marginTop: 4 }}>
+            <details
+              className="chunk-details"
+              style={{ marginTop: 4 }}
+              onToggle={(e) => setDataOpen((p) => ({ ...p, [c.id]: (e.target as HTMLDetailsElement).open }))}
+            >
               <summary style={{ fontSize: 11, color: 'var(--text-tertiary)', cursor: 'pointer', userSelect: 'none' }}>
+                {dataOpen[c.id] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 {t('canvas.chunks.data')}
               </summary>
               <pre

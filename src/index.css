@@ -1934,8 +1934,11 @@ select {
 .outliner-group-head .caret {
   font-size: var(--fs-xs);
   color: var(--text-tertiary);
-  width: 10px;
-  display: inline-block;
+  width: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
 }
 .outliner-list {
   display: flex;
@@ -3462,6 +3465,21 @@ button.primary:disabled {
   font-size: 10px;
   color: var(--text-tertiary);
   user-select: none;
+}
+/* #1371: plain disclosure for <details> — the native filled triangle is
+   replaced by a lucide ChevronRight/ChevronDown pair (same style as the
+   Outliner / layer rows), rendered inside the summary. */
+.chunk-details > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chunk-details > summary::-webkit-details-marker {
+  display: none;
+}
+.chunk-details > summary::-moz-list-marker {
+  display: none;
 }
 .ctx-submenu {
   position: absolute;

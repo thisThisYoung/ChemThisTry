@@ -18,6 +18,7 @@ import NewDocMenu from './NewDocMenu'
 import { getCreatableDocTypes } from '../../plugins/registry'
 import { getRegionAtPoint } from '../../store/regionStore'
 import { useDeleteConfirmStore } from '../../store/deleteConfirmStore'
+import { ChevronRight } from 'lucide-react'
 
 // Per-type colour shown in the tree comes from the shared DOC_TYPE_COLOR map
 // (see lib/docColors.ts) so it stays identical to the Relation Graph panel and
@@ -128,7 +129,7 @@ function CtxItem({
         {(shortcut || hasSub) && (
           <span className="ctx-trail">
             {shortcut && <span className="ctx-shortcut">{shortcut}</span>}
-            {hasSub && <span className="ctx-chevron">▸</span>}
+            {hasSub && <span className="ctx-chevron"><ChevronRight size={12} /></span>}
           </span>
         )}
       </button>
@@ -1869,8 +1870,8 @@ export default function ProjectExplorer() {
                         color: 'var(--text-primary)',
                       }}
                     >
-                      <span style={{ color: 'var(--text-tertiary)', width: 18, flexShrink: 0 }}>
-                        {folders[id] ? '▸' : '·'}
+                      <span style={{ color: 'var(--text-tertiary)', width: 18, flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+                        {folders[id] ? <ChevronRight size={12} /> : '·'}
                       </span>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nm}</span>
                     </div>
