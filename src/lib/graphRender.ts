@@ -677,20 +677,29 @@ export const CATEGORY_COLORS = [
 ]
 // Matplotlib char → ECharts symbol:
 //   o→circle  s→rect  ^→triangle  D→diamond；v/<>/d/p/h/P/X/* → path://
+//
+// IMPORTANT (#1369): ECharts STRETCHES a path:// symbol's bounding box to
+// symbolSize × symbolSize (probe-verified: a 4×10 path rendered as a full
+// square diamond — identical to the native one). Every path below therefore
+// carries two DEGENERATE zero-area anchor subpaths (`M0,0L0,0 M10,10L10,10`)
+// that pin the bounding box to exactly 10×10, so the stretch becomes a
+// uniform scale and the shape's proportions survive. Legend icons go through
+// the same strings, so chart and legend finally agree.
+const PATH_BOX_ANCHORS = 'M0,0L0,0M10,10L10,10'
 export const CATEGORY_SYMBOLS = [
   'circle',            // o
   'rect',              // s
   'triangle',          // ^
-  'path://M0,0L10,0L5,10Z',                                          // v  down triangle
-  'path://M10,0L10,10L0,5Z',                                         // <  left triangle
-  'path://M0,0L10,5L0,10Z',                                          // >  right triangle
+  `path://M0,0L10,0L5,10Z${PATH_BOX_ANCHORS}`,                                          // v  down triangle
+  `path://M10,0L10,10L0,5Z${PATH_BOX_ANCHORS}`,                                         // <  left triangle
+  `path://M0,0L10,5L0,10Z${PATH_BOX_ANCHORS}`,                                          // >  right triangle
   'diamond',           // D
-  'path://M5,0L7,5L5,10L3,5Z',                                       // d  thin diamond
-  'path://M5,0L9.76,3.45L7.94,9.05L2.06,9.05L0.24,3.45Z',            // p  pentagon
-  'path://M5,0L9.33,2.5L9.33,7.5L5,10L0.67,7.5L0.67,2.5Z',           // h  hexagon
-  'path://M3.5,0H6.5V3.5H10V6.5H6.5V10H3.5V6.5H0V3.5H3.5Z',          // P  filled plus
-  'path://M0.6,2.2L2.2,0.6L5,3.4L7.8,0.6L9.4,2.2L6.6,5L9.4,7.8L7.8,9.4L5,6.6L2.2,9.4L0.6,7.8L3.4,5Z', // X filled x
-  'path://M5,0L6.18,3.38L9.76,3.45L6.9,5.62L7.94,9.05L5,7L2.06,9.05L3.1,5.62L0.24,3.45L3.82,3.38Z',  // * star
+  `path://M5,0L7,5L5,10L3,5Z${PATH_BOX_ANCHORS}`,                                       // d  thin diamond
+  `path://M5,0L9.76,3.45L7.94,9.05L2.06,9.05L0.24,3.45Z${PATH_BOX_ANCHORS}`,            // p  pentagon
+  `path://M5,0L9.33,2.5L9.33,7.5L5,10L0.67,7.5L0.67,2.5Z${PATH_BOX_ANCHORS}`,           // h  hexagon
+  `path://M3.5,0H6.5V3.5H10V6.5H6.5V10H3.5V6.5H0V3.5H3.5Z${PATH_BOX_ANCHORS}`,          // P  filled plus
+  `path://M0.6,2.2L2.2,0.6L5,3.4L7.8,0.6L9.4,2.2L6.6,5L9.4,7.8L7.8,9.4L5,6.6L2.2,9.4L0.6,7.8L3.4,5Z${PATH_BOX_ANCHORS}`, // X filled x
+  `path://M5,0L6.18,3.38L9.76,3.45L6.9,5.62L7.94,9.05L5,7L2.06,9.05L3.1,5.62L0.24,3.45L3.82,3.38Z${PATH_BOX_ANCHORS}`,  // * star
 ] as const
 
 export const PALETTE = ['#E60000', '#0061FF', '#00A651', '#F2A900', '#93509C']
