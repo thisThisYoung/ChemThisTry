@@ -4525,8 +4525,11 @@ function FlowEditor({ docId }: { docId: string }) {
       sourceDocId: docId,
       sourceType: 'flow',
       linked: true,
+      // Inherit the diagram's plain-text abstraction as the target canvas
+      // 附加信息 chunk's data snapshot (same content the popover shows).
+      data: flowAbstractText(nodes, edges, t) || undefined,
     })
-  }, [nodes, edges, displayNodes, docId])
+  }, [nodes, edges, displayNodes, docId, t])
 
   // Mirrors the right-side Export dropdown used by Canvas / Graph / Moleculer /
   // Sketcher: file formats (PNG/SVG/PDF/EPS) plus "→ Canvas".
@@ -5641,12 +5644,16 @@ function FlowEditor({ docId }: { docId: string }) {
 }
 
 /**
- * "附加信息" panel for the Flow viewer: a plain-text abstraction of the diagram.
- * Lists every node (with its label + shape) and every connector (source → target,
- * with its label), so the structure can be skimmed / copied as text.
+ * Plain-text abstraction of the diagram: one line per node (label + shape) and
+ * one per connector (source → target, with its label). Shared by the Extra
+ * Info popover (FlowText) and the Export-to-Canvas payload, where it lands as
+ * the target canvas 附加信息 chunk's data snapshot.
  */
-function FlowText({ nodes, edges }: { nodes: FlowNode[]; edges: FlowEdge[] }) {
-  const t = useT()
+function flowAbstractText(
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  t: (k: string) => string,
+): string {
   const labelOf = (id: string) => nodes.find((n) => n.id === id)?.data?.label || id
   const lines: string[] = []
   nodes.forEach((n, i) => {
@@ -5658,7 +5665,17 @@ function FlowText({ nodes, edges }: { nodes: FlowNode[]; edges: FlowEdge[] }) {
     const l = e.data?.label ? ` (${e.data.label})` : ''
     lines.push(`${t('flow.edge')} ${i + 1}: ${labelOf(e.source)} → ${labelOf(e.target)}${l}`)
   })
-  const text = lines.join('\n')
+  return lines.join('\n')
+}
+
+/**
+ * "附加信息" panel for the Flow viewer: a plain-text abstraction of the diagram.
+ * Lists every node (with its label + shape) and every connector (source → target,
+ * with its label), so the structure can be skimmed / copied as text.
+ */
+function FlowText({ nodes, edges }: { nodes: FlowNode[]; edges: FlowEdge[] }) {
+  const t = useT()
+  const text = flowAbstractText(nodes, edges, t)
   const copy = () => {
     if (text && navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => {})
   }

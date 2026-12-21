@@ -82,6 +82,37 @@ export interface ProjectDoc {
    *  templates, manual page-break preference). Persisted separately from
    *  `mdText` so the prose stays a clean, portable Markdown string. */
   articleLayout?: ArticleLayout
+  /** Inherited "附加信息" blocks for `canvas` docs: one chunk per figure
+   *  exported to this canvas from another viewer (GraphViewer / Sketcher /
+   *  Moleculer / FlowViewer). Each block carries the source figure's 附加信息
+   *  text and data snapshot and can be edited / deleted / used to re-select
+   *  its figures on the canvas as a whole. See CanvasNoteChunk below. */
+  noteChunks?: CanvasNoteChunk[]
+}
+
+/** One block of inherited "附加信息" (Extra Info) on a `canvas` document. Every
+ *  figure exported to the canvas from another viewer lands as exactly ONE
+ *  chunk, so N imported figures produce N independently editable / deletable
+ *  blocks instead of one merged text blob. `note` is the source figure's
+ *  附加信息 text (image caption / declaration); `data` is its data snapshot
+ *  (chart data TSV, SMILES list, molecule source, flow abstraction). Legacy
+ *  canvases only have the free-form `note` string — chunks are optional and
+ *  always additive. */
+export interface CanvasNoteChunk {
+  id: string
+  /** Which viewer produced the exported figure. 'manual' = typed by hand. */
+  kind: 'graph' | 'sketch' | 'molecule' | 'flow' | 'manual'
+  /** Source document the figure came from (absent for anonymous exports). */
+  sourceDocId?: string
+  /** Display name of the source document, snapshotted at export time. */
+  sourceDocName?: string
+  /** 附加信息 text inherited from the source figure (image caption / note). */
+  note: string
+  /** Data snapshot inherited from the source figure (TSV / SMILES / source / text abstract). */
+  data?: string
+  /** Epoch-ms timestamps (creation and last in-place content update). */
+  createdAt: number
+  updatedAt: number
 }
 
 /** Page geometry for `article` docs. Kept separate from `mdText` (the prose

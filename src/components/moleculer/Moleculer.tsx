@@ -3973,7 +3973,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     const h = Math.max(100, Math.min(4096, exportHeight))
     const uri = captureImage(exportMode, w, h, true, moleculeMargin / 100, transparentExport)
     if (uri) {
-      requestExport('molecule', uri, { sourceDocId: docId, sourceType: 'moleculer', linked: true })
+      requestExport('molecule', uri, { sourceDocId: docId, sourceType: 'moleculer', linked: true, data: sourceText.trim() || undefined })
       setExportModalOpen(false)
     } else {
       notify('Export failed: could not generate image')

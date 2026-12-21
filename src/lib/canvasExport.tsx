@@ -29,6 +29,13 @@ export interface ExportMeta {
    * the text remains editable/queryable as metadata.
    */
   note?: string
+  /**
+   * Data snapshot of the source figure, inherited into the target canvas's
+   * "附加信息" as part of the per-figure chunk: chart data TSV (GraphViewer),
+   * SMILES list (Sketcher), molecule source text (Moleculer), plain-text
+   * abstraction (FlowViewer). Absent when the viewer has no such payload.
+   */
+  data?: string
 }
 
 interface QueuedExport {

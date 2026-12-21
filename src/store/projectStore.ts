@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { DocType, GraphBinding, MoleculeView, ProjectDoc, ProjectFolder, ThemeMode, PlotConfig, ExplorerSort, ArticleLayout } from '../types'
+import type { DocType, GraphBinding, MoleculeView, ProjectDoc, ProjectFolder, ThemeMode, PlotConfig, ExplorerSort, ArticleLayout, CanvasNoteChunk } from '../types'
 import { useDatasetStore } from './datasetStore'
 import type { Dataset } from './datasetStore'
 import { useWorkspaceStore } from './workspaceStore'
@@ -249,6 +249,10 @@ interface ProjectState {
   /** Persist the free-form auxiliary note (image declaration / figure note)
    *  for any doc type. Surfaced in the viewer's "附加信息" (Extra Info) popover. */
   setDocNote: (id: string, note: string) => void
+  /** Replace the whole `noteChunks` array of a `canvas` doc (inherited Extra
+   *  Info blocks written by Export-to-Canvas, edited/deleted in the popover).
+   *  Non-historic like setDocNote. Pass [] to clear all chunks. */
+  setDocNoteChunks: (id: string, chunks: CanvasNoteChunk[]) => void
   /** Persist a Markdown article's raw source text (`mdText`) for `article` docs.
    *  Called by both editor modes (debounced while typing); does NOT push an
    *  Undo/Redo entry because the editors manage their own history. */
@@ -836,6 +840,21 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       const changed = doc.note !== note
       return {
         docs: { ...s.docs, [id]: { ...doc, note, modified: changed ? true : doc.modified } },
+      }
+    }),
+  setDocNoteChunks: (id, chunks) =>
+    set((s) => {
+      const doc = s.docs[id]
+      if (!doc) return {}
+      const prev = doc.noteChunks ?? []
+      const changed =
+        prev.length !== chunks.length || prev.some((c, i) => c !== chunks[i])
+      if (!changed) return {}
+      return {
+        docs: {
+          ...s.docs,
+          [id]: { ...doc, noteChunks: chunks, modified: true },
+        },
       }
     }),
   setGraphPlot: (id, cfg) => {

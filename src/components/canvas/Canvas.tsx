@@ -52,7 +52,7 @@ if (!_ITextProto.__cttPendingPatched) {
   _ITextProto.__cttPendingPatched = true
 }
 
-import { useCanvasExportStore, moleculerLinkBus, type ExportKind, type ExportMeta, type ExportSourceType } from '../../lib/canvasExport'
+import { useCanvasExportStore, moleculerLinkBus, CanvasExportUI, type ExportKind, type ExportMeta, type ExportSourceType } from '../../lib/canvasExport'
 import { exportVector, svgToPngDataUrl, insertIntoPowerPoint, type VectorFormat } from '../../lib/vectorExport'
 import { requestArticlerInsert, useArticlerExportStore } from '../../lib/articlerExport'
 import { IS_WEB_BUILD } from '../../lib/webExport'
@@ -71,7 +71,7 @@ import { renderGraphToDataURL, renderGraphToSVGString } from '../../lib/graphRen
 import { latexToImage, formulaToTex } from '../../lib/latex'
 import { booleanPaths, type BooleanOp } from './booleanOps'
 import { viewerActions } from '../../lib/viewerActions'
-import type { PlotConfig } from '../../types'
+import type { PlotConfig, CanvasNoteChunk } from '../../types'
 import { useDatasetStore } from '../../store/datasetStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useWorkspaceStore } from '../../store/workspaceStore'
@@ -140,6 +140,7 @@ import {
   Folder,
   ChevronDown,
   ChevronRight,
+  Trash2,
 } from 'lucide-react'
 
 // A Fabric image that was exported from a viewer and (optionally) kept linked
@@ -2558,6 +2559,158 @@ function pasteboardColor(): string {
   return document.documentElement.getAttribute('data-theme') === 'dark' ? '#1a1c22' : '#f5f5f5'
 }
 
+// i18n label for a note-chunk kind ('graph' | 'sketch' | 'molecule' | 'flow' | 'manual').
+function chunkKindLabel(kind: CanvasNoteChunk['kind'], t: (k: string) => string): string {
+  return t(`canvas.chunks.kind.${kind}`)
+}
+
+/**
+ * "附加信息" popover section listing the inherited info chunks — ONE block per
+ * figure exported to this canvas from another viewer (GraphViewer / Sketcher /
+ * Moleculer / FlowViewer). Each block shows the source badge + name + time, an
+ * editable note textarea, a collapsible data snapshot (TSV / SMILES / source /
+ * text abstract), a "select its figures on the canvas" button, and a delete
+ * button — so a block can be operated on as a whole. Module-level (NOT inline):
+ * an inline-defined component changes identity every render and remounts the
+ * whole subtree, losing textarea focus on every keystroke (#1359 lesson).
+ */
+function CanvasNoteChunksPanel({
+  docId,
+  onSelectFigures,
+}: {
+  docId: string
+  onSelectFigures: (sourceDocId: string) => void
+}) {
+  const t = useT()
+  const chunks = useProjectStore((s) => s.docs[docId]?.noteChunks)
+  const setDocNoteChunks = useProjectStore((s) => s.setDocNoteChunks)
+  const list = chunks ?? []
+  const updateChunk = (id: string, patch: Partial<CanvasNoteChunk>) => {
+    const next = list.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c))
+    setDocNoteChunks(docId, next)
+  }
+  const removeChunk = (id: string) => {
+    setDocNoteChunks(docId, list.filter((c) => c.id !== id))
+  }
+  if (list.length === 0) {
+    return (
+      <div style={{ color: 'var(--text-tertiary)', fontSize: 11, lineHeight: 1.5, marginBottom: 8 }}>
+        {t('canvas.chunks.empty')}
+      </div>
+    )
+  }
+  return (
+    <div style={{ marginBottom: 8 }}>
+      {list.map((c) => (
+        <div
+          key={c.id}
+          style={{
+            border: '0.5px solid var(--border-tertiary)',
+            borderRadius: 8,
+            padding: '6px 8px',
+            marginBottom: 6,
+            background: 'var(--bg-secondary)',
+          }}
+        >
+          {/* Header: kind badge + source name + time + actions (select / delete). */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, minWidth: 0 }}>
+            <span
+              style={{
+                flex: '0 0 auto',
+                fontSize: 10,
+                fontWeight: 600,
+                color: 'var(--accent)',
+                border: '0.5px solid var(--accent)',
+                borderRadius: 4,
+                padding: '1px 5px',
+              }}
+            >
+              {chunkKindLabel(c.kind, t)}
+            </span>
+            <span
+              title={c.sourceDocName ?? c.sourceDocId ?? ''}
+              style={{ flex: '0 1 auto', minWidth: 0, fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            >
+              {c.sourceDocName ?? c.sourceDocId ?? t('canvas.chunks.anonymous')}
+            </span>
+            <span style={{ flex: '0 0 auto', fontSize: 10, color: 'var(--text-tertiary)' }}>
+              {new Date(c.createdAt).toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+            </span>
+            <span style={{ flex: 1 }} />
+            {c.sourceDocId && (
+              <button
+                type="button"
+                className="mini-btn"
+                title={t('canvas.chunks.selectFigures')}
+                onClick={() => onSelectFigures(c.sourceDocId!)}
+                style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 4px' }}
+              >
+                <Crosshair size={12} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="mini-btn"
+              title={t('canvas.chunks.delete')}
+              onClick={() => removeChunk(c.id)}
+              style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 4px' }}
+            >
+              <Trash2 size={12} />
+            </button>
+          </div>
+          {/* 附加信息 text — editable in place. */}
+          <textarea
+            value={c.note}
+            placeholder={t('canvas.chunks.notePlaceholder')}
+            onChange={(e) => updateChunk(c.id, { note: e.target.value })}
+            rows={2}
+            style={{
+              width: '100%',
+              resize: 'none',
+              overflowY: 'auto',
+              padding: '4px 6px',
+              borderRadius: 6,
+              border: '0.5px solid var(--border-tertiary)',
+              background: 'var(--bg-primary)',
+              color: 'var(--text-primary)',
+              fontSize: 12,
+              fontFamily: 'inherit',
+              lineHeight: 1.45,
+              boxSizing: 'border-box',
+            }}
+          />
+          {/* Data snapshot — collapsed by default; TSV / SMILES / source / abstract. */}
+          {c.data && (
+            <details style={{ marginTop: 4 }}>
+              <summary style={{ fontSize: 11, color: 'var(--text-tertiary)', cursor: 'pointer', userSelect: 'none' }}>
+                {t('canvas.chunks.data')}
+              </summary>
+              <pre
+                style={{
+                  margin: '4px 0 0',
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  border: '0.5px solid var(--border-tertiary)',
+                  background: 'var(--bg-primary)',
+                  color: 'var(--text-primary)',
+                  fontSize: 10,
+                  lineHeight: 1.4,
+                  maxHeight: 150,
+                  overflow: 'auto',
+                  whiteSpace: 'pre',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                }}
+              >
+                {c.data}
+              </pre>
+            </details>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function Canvas({ docId }: { docId: string }) {
   const t = useT()
   const tRef = useRef(t)
@@ -2566,6 +2719,32 @@ export default function Canvas({ docId }: { docId: string }) {
   const theme = useProjectStore((s) => s.theme)
   const docNote = useProjectStore((s) => s.docs[docId]?.note ?? '')
   const setDocNote = useProjectStore((s) => s.setDocNote)
+  // Select every canvas figure imported from the given source document (each
+  // figure carries ExportMeta.sourceDocId stamped at export time). One figure →
+  // active object; several → one ActiveSelection; none → toast hint. Used by
+  // the 附加信息 chunk panel's "select" button so an inherited info block can
+  // highlight its figures on the canvas as a whole.
+  const selectChunkFigures = useCallback((sourceDocId: string) => {
+    const fc = fcRef.current
+    if (!fc) return
+    const figs = fc
+      .getObjects()
+      .filter(
+        (o) =>
+          (o as { sourceDocId?: string }).sourceDocId === sourceDocId &&
+          (o as { name?: string }).name !== '__border',
+      )
+    if (figs.length === 0) {
+      useCanvasExportStore.getState().notify(t('canvas.chunks.noFigures'))
+      return
+    }
+    if (figs.length === 1) {
+      fc.setActiveObject(figs[0])
+    } else {
+      fc.setActiveObject(new ActiveSelection(figs, { canvas: fc }))
+    }
+    fc.requestRenderAll()
+  }, [])
   // Bumped to request the right-hand LaTeX field to grab focus (formula "edit
   // mode" on the second click). 0 = no focus request; >0 = focus.
   const [latexFocusTick, setLatexFocusTick] = useState(0)
@@ -4091,17 +4270,44 @@ export default function Canvas({ docId }: { docId: string }) {
           if (!fc) return
           if (isSvg) addSvg(d, q.opts)
           else addImage(d, q.kind, q.opts)
-          // A source figure's caption ("图片说明") is never drawn onto the canvas:
-          // it is kept in this canvas document's "附加信息" (note) field instead,
-          // so the picture stays clean while the text survives as metadata.
-          // Dedupe so re-exporting the same chart does not stack the same text.
-          const caption = q.opts?.note?.trim()
-          if (caption) {
-            const proj = useProjectStore.getState()
-            const prev = (proj.docs[docId]?.note ?? '').trim()
-            if (!prev.includes(caption)) {
-              proj.setDocNote(docId, prev ? `${prev}\n\n${caption}` : caption)
+          // A source figure's 附加信息 (caption / declaration) and data snapshot
+          // are never drawn onto the canvas: each export lands as ONE chunk in
+          // this canvas document's `noteChunks` array, so N imported figures
+          // produce N independently editable / deletable blocks (see the
+          // Extra Info popover). Re-exporting the SAME source with IDENTICAL
+          // content is a no-op (mirrors the old string-dedupe behaviour);
+          // re-exporting with CHANGED content updates that chunk in place so
+          // the block never stacks duplicates of itself.
+          const note = q.opts?.note?.trim() ?? ''
+          const data = q.opts?.data?.trim() ?? ''
+          if (!note && !data) return
+          const proj = useProjectStore.getState()
+          const kind: CanvasNoteChunk['kind'] =
+            q.kind === 'sketch' ? 'sketch'
+            : q.kind === 'molecule' ? 'molecule'
+            : q.kind === 'flow' ? 'flow'
+            : 'graph'
+          const srcId = q.opts?.sourceDocId
+          const chunks = proj.docs[docId]?.noteChunks ?? []
+          const idx = srcId ? chunks.findIndex((c) => c.kind === kind && c.sourceDocId === srcId) : -1
+          if (idx >= 0 && chunks[idx].note === note && (chunks[idx].data ?? '') === data) return
+          if (idx >= 0) {
+            const next = chunks.slice()
+            next[idx] = { ...next[idx], note, data: data || undefined, updatedAt: Date.now() }
+            proj.setDocNoteChunks(docId, next)
+          } else {
+            const srcName = srcId ? proj.docs[srcId]?.name : undefined
+            const chunk: CanvasNoteChunk = {
+              id: `chunk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+              kind,
+              sourceDocId: srcId,
+              sourceDocName: srcName,
+              note,
+              data: data || undefined,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
             }
+            proj.setDocNoteChunks(docId, [...chunks, chunk])
           }
         }
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
@@ -12923,6 +13129,9 @@ export default function Canvas({ docId }: { docId: string }) {
               {t('canvas.page')}
             </button>
             <ExtraInfoButton width={360}>
+              {/* Inherited info chunks — one block per figure exported to this
+                  canvas from another viewer. Editable / deletable as a whole. */}
+              <CanvasNoteChunksPanel docId={docId} onSelectFigures={selectChunkFigures} />
               <div className="panel-label" style={{ marginBottom: 4 }}>{t('canvas.imageNote')}</div>
               <textarea
                 value={docNote}
@@ -13317,6 +13526,10 @@ export default function Canvas({ docId }: { docId: string }) {
           </div>
         </>
       )}
+      {/* Export modal + toast portal. Canvas itself only ever notify()s (crop
+          rotate hint, image load errors, chunk select hints) — without this
+          portal every one of those toasts silently no-opped. */}
+      <CanvasExportUI />
     </ViewerFrame>
   )
 }

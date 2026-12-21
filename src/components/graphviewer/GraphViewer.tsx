@@ -1590,7 +1590,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
       if (dimension === '3d') {
         const png = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: bg })
         if (!png) { notify('Chart is empty'); return }
-        requestExport('graph', png, { sourceDocId: docId, sourceType: 'graph', linked: true, meta: pc, note: captionNote })
+        requestExport('graph', png, { sourceDocId: docId, sourceType: 'graph', linked: true, meta: pc, note: captionNote, data: chartDataText || undefined })
         return
       }
       const svgStr = await renderGraphToSVGString(pcCanvas, cw, ch, shapes)
@@ -1600,7 +1600,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
             .replace(/<rect[^>]*fill="#FFFFFF"[^>]*\/>/i, '')
             .replace(/<rect[^>]*fill="white"[^>]*\/>/i, '')
         : svgStr
-      requestExport('graph', patchedSvg, { sourceDocId: docId, sourceType: 'graph', linked: true, meta: pc, note: captionNote })
+      requestExport('graph', patchedSvg, { sourceDocId: docId, sourceType: 'graph', linked: true, meta: pc, note: captionNote, data: chartDataText || undefined })
       return
     }
     if (fmt === 'articler') {
@@ -1931,8 +1931,6 @@ export default function GraphViewer({ docId }: { docId: string }) {
       xMax: xMax.trim() ? Number(xMax) : (pinX ? pinX[1] : undefined),
       yMin: yMin.trim() ? Number(yMin) : (pinY0 ? pinY0[0] : undefined),
       yMax: yMax.trim() ? Number(yMax) : (pinY0 ? pinY0[1] : undefined),
-      yMin: yMin.trim() ? Number(yMin) : undefined,
-      yMax: yMax.trim() ? Number(yMax) : undefined,
       zMin: zMin.trim() ? Number(zMin) : undefined,
       zMax: zMax.trim() ? Number(zMax) : undefined,
       xBreak: parseBreak(xBreakFrom, xBreakTo),

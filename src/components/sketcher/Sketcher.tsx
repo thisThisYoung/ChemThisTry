@@ -4143,7 +4143,25 @@ export default function Sketcher({ docId }: { docId: string }) {
       // getSketchSvg already surfaced the specific reason (blank drawing,
       // empty render); don't overwrite it with a generic message.
       if (!svg) return
-      requestExport('sketch', svg, { sourceDocId: docId, sourceType: 'sketcher', linked: true })
+      // Inherit the sketch's data snapshot: SMILES of every structure (the
+      // same content the Extra Info popover shows), split on Ketcher's '.'
+      // fragment separator. Best-effort — a failure must not block the export.
+      let smiles: string | undefined
+      try {
+        const k = ketcherRef.current
+        if (k && typeof k.getSmiles === 'function') {
+          const raw = await k.getSmiles()
+          smiles =
+            String(raw || '')
+              .split('.')
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .join('\n') || undefined
+        }
+      } catch (e) {
+        console.warn('[Sketcher] export: SMILES snapshot failed', e)
+      }
+      requestExport('sketch', svg, { sourceDocId: docId, sourceType: 'sketcher', linked: true, data: smiles })
     } catch (e) {
       console.error('[Sketcher] export failed', e)
       notify('Export failed: ' + (e instanceof Error ? e.message : String(e)))
