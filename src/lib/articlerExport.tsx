@@ -133,6 +133,8 @@ export async function requestArticlerInsert(image: string, sourceDocId?: string 
   const activeDoc = activeTab ? useProjectStore.getState().docs[activeTab.docId] : undefined
   if (activeDoc && activeDoc.type === 'article') {
     insertImageIntoArticle(activeDoc.id, dataUrl, sourceDocId)
+    // Keep the Explorer cursor in sync with the tab that received the figure.
+    useProjectStore.getState().requestSelectDoc(activeDoc.id)
     store.notify('Figure inserted into the article')
     return
   }
@@ -155,9 +157,13 @@ export function ArticlerExportUI() {
     useArticlerExportStore.setState({ modalPending: null })
     if (ok) {
       // Open the target article so the result is immediately visible.
-      const doc = useProjectStore.getState().docs[id]
-      if (doc) useWorkspaceStore.getState().openDoc(doc)
-      notify('Figure inserted into the article')
+    const doc = useProjectStore.getState().docs[id]
+    if (doc) {
+      useWorkspaceStore.getState().openDoc(doc)
+      // Open the tab AND move the project tree cursor to the target article.
+      useProjectStore.getState().requestSelectDoc(id)
+    }
+    notify('Figure inserted into the article')
     } else {
       notify('Insert failed')
     }
@@ -165,7 +171,7 @@ export function ArticlerExportUI() {
 
   const createAndInsert = () => {
     const doc = useProjectStore.getState().addDoc('article')
-    useProjectStore.getState().requestSelectDoc(doc.id)
+    // selectArticle now requests the Explorer selection too.
     selectArticle(doc.id)
   }
 

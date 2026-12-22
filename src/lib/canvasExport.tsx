@@ -80,6 +80,10 @@ export const useCanvasExportStore = create<CanvasExportState>((set, get) => ({
     if (!pending) return
     const doc = useProjectStore.getState().docs[canvasId]
     if (doc) useWorkspaceStore.getState().openDoc(doc)
+    // Move the Explorer cursor onto the target canvas as well (selecting an
+    // existing canvas from the modal used to open the tab but leave the
+    // project tree pointing at the previous document).
+    useProjectStore.getState().requestSelectDoc(canvasId)
     const queued = { canvasId, kind: pending.kind, imageData: pending.imageData, opts: pending.opts }
     set({ modalPending: null })
     // Defer setting `queued` until after React commits AND StrictMode's
@@ -98,8 +102,9 @@ export const useCanvasExportStore = create<CanvasExportState>((set, get) => ({
   },
   createAndSelect: () => {
     const doc = useProjectStore.getState().addDoc('canvas')
+    // selectCanvas now requests the Explorer selection too — no duplicate
+    // requestSelectDoc needed here.
     get().selectCanvas(doc.id)
-    useProjectStore.getState().requestSelectDoc(doc.id)
   },
   clearQueued: () => set({ queued: null }),
   notify: (msg) => {
