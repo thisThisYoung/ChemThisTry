@@ -137,6 +137,7 @@ const da = {
   'menubar.undo': 'Fortryd (Ctrl+Z)',
   'menubar.redo': 'Annuller fortryd (Ctrl+Shift+Z)',
   'menubar.openProject': 'Åbn projekt (.ctt)',
+  'menubar.import': 'Importér…',
   'menubar.saveProject': 'Gem projekt (.ctt)',
   'menubar.splitPane': 'Opdel rude',
   'menubar.toggleTheme': 'Skift tema',

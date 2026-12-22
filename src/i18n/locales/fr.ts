@@ -137,6 +137,7 @@ const fr = {
   'menubar.undo': 'Annuler (Ctrl+Z)',
   'menubar.redo': 'Rétablir (Ctrl+Maj+Z)',
   'menubar.openProject': 'Ouvrir un projet (.ctt)',
+  'menubar.import': 'Importer…',
   'menubar.saveProject': 'Enregistrer le projet (.ctt)',
   'menubar.splitPane': 'Diviser le volet',
   'menubar.toggleTheme': 'Basculer le thème',

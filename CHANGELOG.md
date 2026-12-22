@@ -5,6 +5,14 @@
 
 ***
 
+## [未发布]
+
+### 新增 (Added)
+
+* **文件菜单「导入…」（Cmd/Ctrl+I）**：一个入口导入所有支持的文件格式——分子/晶体（.cif .pdb .xyz .mol .mol2 .sdf .pqr .mlcl .gjf .vesta .vasp .poscar .contcar）、结构式（.cdx .cdxml .smi .smiles .rxn .inchi .ket .cml）、数据表（.csv .tsv .tab .txt .dat .prn）、图片（.png .jpg .jpeg .gif .bmp .webp .svg .tif .tiff）、文章（.md .markdown）。按扩展名自动识别归属模块（Sketcher / Moleculer / 数据导入对话框 / 画布 / 文章），与拖拽打开共用同一套路由，无需手动选择类型。Web 与鸿蒙端同步支持（快捷键 / 隐藏文件选择器）。
+
+***
+
 ## [0.2.0] - 2026-12-09
 
 这一版把「源码构建与正式包一致」和「图文件自己带着数据」立成默认行为。从源码安装即可复现发布版的结构式渲染；导出的图可以被程序无损读回，不必再从图上猜数。

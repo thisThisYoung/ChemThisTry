@@ -4,9 +4,8 @@ import { I18nProvider } from './i18n'
 import MainLayout from './components/layout/MainLayout'
 import { useProjectStore } from './store/projectStore'
 import { useDatasetStore } from './store/datasetStore'
-import { setPendingDropFiles } from './lib/pendingDropImport'
 import { useWorkspaceStore } from './store/workspaceStore'
-import { useConsoleStore } from './store/consoleStore'
+import { importOsFiles } from './lib/importFiles'
 import { useUpdateStore } from './store/updateStore'
 import { setHistoryEnabled } from './store/historyStore'
 import { installMenuBridge } from './lib/menuActions'
@@ -18,11 +17,7 @@ import { usePreferencesStore } from './store/preferencesStore'
 import { preloadViewers } from './lib/preloadViewers'
 import { installPluginHost, loadPlugins } from './plugins'
 import { saveProject } from './lib/projectIO'
-import { useCanvasExportStore } from './lib/canvasExport'
 import { ArticlerExportUI } from './lib/articlerExport'
-import { extractVestaStructure } from './components/moleculer/symmetry'
-import { setPendingSketchImport } from './lib/sketcherDrop'
-import { sanitizeDocName } from './lib/sanitize'
 import StartScreen from './components/StartScreen'
 import StartWizard from './components/StartWizard'
 import UpdateNotifier from './components/UpdateNotifier'
@@ -348,193 +343,13 @@ export default function App() {
   // dataTransfer and carry no `Files`, so the `hasFiles` guard leaves them to
   // their own handlers.
   useEffect(() => {
-    const MOLECULE_EXTS = ['.cif', '.pdb', '.xyz', '.mol', '.mol2', '.sdf', '.pqr', '.mlcl', '.vesta', '.vasp', '.poscar', '.contcar', '.gjf']
-    const DATA_EXTS = ['.csv', '.tsv', '.tab', '.txt', '.dat', '.prn']
-    const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg', '.tif', '.tiff']
-    // Chemical-structure sketches: chemistry-drawing formats (.cdx/.cdxml), SMILES (.smi/.smiles),
-    // reaction (.rxn), InChI (.inchi), Ketcher (.ket) and CML (.cml). These are
-    // opened in the Sketcher (2D structure editor) — mirroring its Import dialog.
-    const SKETCHER_EXTS = ['.cdx', '.cdxml', '.smi', '.smiles', '.rxn', '.inchi', '.ket', '.cml']
+    // Extension-based routing lives in src/lib/importFiles.ts so the
+    // File ▸ Import… menu action and the web build reuse the exact same
+    // routing as drag-and-drop (one implementation, identical behavior).
+    const openDroppedFiles = importOsFiles
+
     const hasFiles = (e: DragEvent) =>
       !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')
-
-    // A bare "POSCAR" / "CONTCAR" file has no extension, but is still a valid
-    // VASP structure — detect it by base name as well.
-    const moleculeFormat = (lower: string, base: string): string => {
-      if (lower.endsWith('.cif')) return 'cif'
-      if (lower.endsWith('.xyz')) return 'xyz'
-      if (lower.endsWith('.mol') || lower.endsWith('.mol2')) return 'mol'
-      if (lower.endsWith('.sdf')) return 'sdf'
-      if (lower.endsWith('.pqr')) return 'pqr'
-      if (lower.endsWith('.mlcl')) return 'mlcl'
-      if (lower.endsWith('.gjf')) return 'gjf'
-      if (lower.endsWith('.vesta')) return 'vesta'
-      if (lower.endsWith('.vasp') || lower.endsWith('.poscar') || lower.endsWith('.contcar')) return 'poscar'
-      if (base === 'poscar' || base === 'contcar') return 'poscar'
-      return 'pdb'
-    }
-    const isMoleculeFile = (lower: string): boolean => {
-      if (MOLECULE_EXTS.some((ext) => lower.endsWith(ext))) return true
-      const base = lower.replace(/\.[^.]+$/, '')
-      return base === 'poscar' || base === 'contcar'
-    }
-
-    const openDroppedFiles = async (files: File[]) => {
-      const p = useProjectStore.getState()
-      const w = useWorkspaceStore.getState()
-      // Data files (.csv/.tsv/…) are collected and routed to DataViewer's
-      // import dialog after the loop (see routeDataFiles).
-      const dataFiles: File[] = []
-      for (const file of files) {
-        const name = file.name
-        const lower = name.toLowerCase()
-        const base = lower.replace(/\.[^.]+$/, '')
-
-        // Images: read as a data URL directly in the renderer (the drag
-        // gesture is the user's explicit consent to open this file) and open
-        // it in a Canvas via the existing export-queue mechanism. If the user
-        // is currently focused on a Canvas, the picture is dropped INTO that
-        // canvas; otherwise a fresh Canvas is created for it.
-        if (IMAGE_EXTS.some((ext) => lower.endsWith(ext))) {
-          try {
-            // SVG is imported as vectors (kind 'svg') so Fabric's native SVG
-            // parser handles viewBox/sizing; other images are read straight
-            // through FileReader as a data URL.
-            const isSvg = lower.endsWith('.svg')
-            const payload = isSvg
-              ? await file.text()
-              : await new Promise<string>((resolve, reject) => {
-                  const reader = new FileReader()
-                  reader.onload = () => resolve(reader.result as string)
-                  reader.onerror = () => reject(reader.error)
-                  reader.readAsDataURL(file)
-                })
-            // Is the active tab a Canvas? If so, import into it.
-            const activePane = w.panes.find((pn) => pn.id === w.activePaneId)
-            const activeTab = activePane?.tabs.find((t) => t.id === activePane!.activeTabId)
-            const activeDoc = activeTab ? p.docs[activeTab.docId] : undefined
-            const exportStore = useCanvasExportStore.getState()
-            exportStore.open(isSvg ? 'svg' : 'plot', payload)
-            if (activeDoc && activeDoc.type === 'canvas') {
-              exportStore.selectCanvas(activeDoc.id)
-            } else {
-              exportStore.createAndSelect()
-            }
-          } catch {
-            useConsoleStore.getState().log(`[Drop] Failed to read image: ${name}`)
-          }
-          continue
-        }
-
-        // Chemical-structure sketches: .cdx / SMILES / RXN / InChI / KET / CML.
-        // Routed into the Sketcher (2D structure editor). If the user is focused
-        // on a Sketcher tab, the structure is imported into that doc; otherwise a
-        // fresh Sketcher doc is created for it.
-        if (SKETCHER_EXTS.some((ext) => lower.endsWith(ext))) {
-          try {
-            const isCdx = lower.endsWith('.cdx')
-            // Binary .cdx: read as a DataURL and strip the "data:…;base64,"
-            // prefix to bare base64 — the exact form Ketcher's Open dialog expects.
-            let content: string
-            if (isCdx) {
-              const dataUrl = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader()
-                reader.onload = () => resolve(reader.result as string)
-                reader.onerror = () => reject(reader.error)
-                reader.readAsDataURL(file)
-              })
-              content = dataUrl.slice(dataUrl.indexOf(',') + 1)
-            } else {
-              content = await file.text()
-            }
-            if (!content) continue
-            const activePane = w.panes.find((pn) => pn.id === w.activePaneId)
-            const activeTab = activePane?.tabs.find((t) => t.id === activePane!.activeTabId)
-            const activeDoc = activeTab ? p.docs[activeTab.docId] : undefined
-            let targetDoc = activeDoc && activeDoc.type === 'sketch' ? activeDoc : null
-            if (!targetDoc) {
-              targetDoc = p.addDoc('sketch', sanitizeDocName(`Sketch - ${name}`))
-              w.openDoc(targetDoc)
-            }
-            p.requestSelectDoc(targetDoc.id)
-            setPendingSketchImport({ docId: targetDoc.id, content, fileName: name })
-            useConsoleStore.getState().log(`[Drop] Routed ${name} to Sketcher`)
-          } catch {
-            useConsoleStore.getState().log(`[Drop] Failed to read structure file: ${name}`)
-          }
-          continue
-        }
-
-        let format: string = moleculeFormat(lower, base)
-        let text: string
-
-        // .vesta is a ZIP archive (binary) — unzip and extract the embedded
-        // POSCAR/CIF structure, then load that (format overrides to 'poscar'/'cif').
-        let bonds: Array<{ i: number; j: number; order?: number }> | undefined
-        if (format === 'vesta') {
-          const buf = new Uint8Array(await file.arrayBuffer())
-          const ex = extractVestaStructure(buf)
-          if (!ex) {
-            useConsoleStore.getState().log(`[Drop] Could not extract a structure from crystal-structure file: ${name}`)
-            continue
-          }
-          text = ex.text
-          format = ex.format
-          bonds = ex.bonds
-        } else {
-          text = await file.text()
-          if (!text) continue
-        }
-
-        if (isMoleculeFile(lower)) {
-          const doc = p.addDoc('molecule', sanitizeDocName(`Molecule - ${name}`))
-          p.setMolecule(doc.id, { text, format, bonds })
-          w.openDoc(doc)
-          p.requestSelectDoc(doc.id)
-          continue
-        }
-        if (DATA_EXTS.some((ext) => lower.endsWith(ext))) {
-          dataFiles.push(file)
-          continue
-        }
-        // Markdown articles (.md / .markdown): imported into the Articler
-        // editor as a new `article` doc. The raw Markdown is stored in
-        // `doc.mdText` (embedded in the .ctt project), exactly like any other
-        // first-party document type.
-        if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
-          const text = await file.text()
-          const base = name.replace(/\.(md|markdown)$/i, '')
-          const doc = p.addDoc('article', sanitizeDocName(base))
-          p.setArticleText(doc.id, text)
-          w.openDoc(doc)
-          p.requestSelectDoc(doc.id)
-          useConsoleStore.getState().log(`[Drop] Imported ${name} as Article`)
-          continue
-        }
-        useConsoleStore.getState().log(`[Drop] Unsupported file type skipped: ${name}`)
-      }
-
-      // Data files: open DataViewer's import dialog (preview + delimiter
-      // settings) instead of silently importing. The dialog lives inside
-      // DataViewer, which is only mounted on a sheet tab — if the active tab
-      // is not a sheet, create a target sheet named after the first file (a
-      // single dropped file then imports straight into it; several files go
-      // through the batch path and this mount sheet is cleaned up after).
-      if (dataFiles.length > 0) {
-        const activePane = w.panes.find((pn) => pn.id === w.activePaneId)
-        const activeTab = activePane?.tabs.find((t) => t.id === activePane!.activeTabId)
-        const activeDoc = activeTab ? p.docs[activeTab.docId] : undefined
-        let tempDocId: string | undefined
-        if (!activeDoc || activeDoc.type !== 'sheet') {
-          const doc = p.addDoc('sheet', sanitizeDocName(`Data - ${dataFiles[0].name}`))
-          w.openDoc(doc)
-          p.requestSelectDoc(doc.id)
-          tempDocId = doc.id
-        }
-        setPendingDropFiles(dataFiles, tempDocId)
-        useConsoleStore.getState().log(`[Drop] Routed ${dataFiles.length} data file(s) to the import dialog`)
-      }
-    }
 
     let dragDepth = 0
     const onDragEnter = (e: DragEvent) => {

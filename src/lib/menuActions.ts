@@ -11,8 +11,44 @@ import { useStartStore } from './startStore'
 import { runCommand } from '../plugins/registry'
 import { dispatchSelectAllForActiveViewer } from './selectAll'
 import { sanitizeDocName } from './sanitize'
+import { importOsFiles, IMPORT_ACCEPT } from './importFiles'
 
 let installed = false
+
+/**
+ * Open a transient <input type="file"> picker (web / HarmonyOS fallback for
+ * the native open dialog) and resolve with the picked File objects. Accepts
+ * every format the import router understands.
+ */
+function pickFilesViaInput(): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.multiple = true
+    input.accept = IMPORT_ACCEPT
+    input.style.display = 'none'
+    input.addEventListener('change', () => {
+      const files = Array.from(input.files ?? [])
+      input.remove()
+      resolve(files)
+    })
+    // Cancel (no 'change' event fired): resolve empty when the input goes
+    // away without a selection — listen for the window regaining focus.
+    const onFocus = (): void => {
+      setTimeout(() => {
+        if (!input.files || input.files.length === 0) {
+          input.remove()
+          window.removeEventListener('focus', onFocus)
+          resolve([])
+        }
+      }, 400)
+      window.removeEventListener('focus', onFocus)
+    }
+    window.addEventListener('focus', onFocus)
+    document.body.appendChild(input)
+    input.click()
+  })
+}
 
 /**
  * Listen for native-menu commands forwarded from the main process and
@@ -49,6 +85,39 @@ export function dispatchMenuAction(action: string): void {
     case 'open':
       void openProject()
       break
+    case 'import-file': {
+      // File ▸ Import… (Cmd/Ctrl+I): one picker for every supported format.
+      // The picked file(s) run through the SAME extension router as
+      // drag-and-drop (importOsFiles), so the owning module is chosen
+      // automatically — no manual type selection needed.
+      void (async () => {
+        const isWeb = (window as unknown as { __CTT_IS_WEB__?: boolean }).__CTT_IS_WEB__ === true
+        try {
+          if (isWeb || !window.electron) {
+            // Web / HarmonyOS: a hidden <input type="file"> picker (the web
+            // bridge's invoke() cannot open native dialogs). Same File list
+            // then goes through the shared router.
+            const picked = await pickFilesViaInput()
+            if (picked.length > 0) await importOsFiles(picked)
+            return
+          }
+          const res = (await window.electron.ipcRenderer.invoke('file:pickForImport')) as
+            | Array<{ path: string; name: string; base64: string }>
+            | null
+          if (!res || res.length === 0) return
+          const files = res.map((r) => {
+            const bin = atob(r.base64)
+            const bytes = new Uint8Array(bin.length)
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+            return new File([bytes], r.name)
+          })
+          await importOsFiles(files)
+        } catch (e) {
+          console.error('[menu] import-file failed', e)
+        }
+      })()
+      break
+    }
     case 'import-molecule': {
       // Open a structure file (CIF/PDB/MOL/SDF/XYZ/MLCL) via the native
       // dialog and load it into a fresh Molecule document.

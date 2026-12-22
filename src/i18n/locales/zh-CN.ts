@@ -236,6 +236,7 @@ const zhCN = {
   'menubar.undo': '撤销 (Ctrl+Z)',
   'menubar.redo': '重做 (Ctrl+Shift+Z)',
   'menubar.openProject': '打开项目 (.ctt)',
+  'menubar.import': '导入…',
   'menubar.saveProject': '保存项目 (.ctt)',
   'menubar.splitPane': '拆分窗格',
   'menubar.toggleTheme': '切换主题',

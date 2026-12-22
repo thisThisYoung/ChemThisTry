@@ -137,6 +137,7 @@ const es = {
   'menubar.undo': 'Deshacer (Ctrl+Z)',
   'menubar.redo': 'Rehacer (Ctrl+Mayús+Z)',
   'menubar.openProject': 'Abrir proyecto (.ctt)',
+  'menubar.import': 'Importar…',
   'menubar.saveProject': 'Guardar proyecto (.ctt)',
   'menubar.splitPane': 'Dividir panel',
   'menubar.toggleTheme': 'Alternar tema',

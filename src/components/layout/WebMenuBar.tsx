@@ -176,6 +176,10 @@ export default function WebMenuBar() {
     { kind: 'submenu', label: t('appmenu.new'), items: newItems },
     { kind: 'separator' },
     { kind: 'action', label: t('menubar.openProject'), action: 'open' },
+    // Import… works on every platform: desktop goes through the native
+    // dialog, web/HarmonyOS through a hidden <input type="file"> — both run
+    // the picked file(s) through the same extension router as drag-and-drop.
+    { kind: 'action', label: t('menubar.import'), action: 'import-file' },
   ]
   if (native) {
     fileItems.push({ kind: 'action', label: t('appmenu.importMolecule'), action: 'import-molecule' })

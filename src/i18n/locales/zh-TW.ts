@@ -137,6 +137,7 @@ const zhTW = {
   'menubar.undo': '復原 (Ctrl+Z)',
   'menubar.redo': '重做 (Ctrl+Shift+Z)',
   'menubar.openProject': '開啟專案 (.ctt)',
+  'menubar.import': '匯入…',
   'menubar.saveProject': '儲存專案 (.ctt)',
   'menubar.splitPane': '分割窗格',
   'menubar.toggleTheme': '切換主題',

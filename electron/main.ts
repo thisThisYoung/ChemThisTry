@@ -268,6 +268,15 @@ function buildAppMenu(): Menu {
       accelerator: 'CmdOrCtrl+O',
       click: () => sendAction('open'),
     },
+    // Generic Import… : one native dialog covering every supported format;
+    // the renderer routes the picked file(s) by extension to the owning
+    // module (Sketcher / Moleculer / DataViewer / Canvas / Articler) — the
+    // exact same routing drag-and-drop uses (src/lib/importFiles.ts).
+    {
+      label: L('menubar.import', 'Import…'),
+      accelerator: 'CmdOrCtrl+I',
+      click: () => sendAction('import-file'),
+    },
     { label: L('appmenu.importMolecule', 'Import Molecule…'), click: () => sendAction('import-molecule') },
     { type: 'separator' },
     { label: L('menubar.saveProject', 'Save'), accelerator: 'CmdOrCtrl+S', click: () => sendAction('save') },
@@ -722,6 +731,39 @@ app.whenReady().then(() => {
     } catch (err) {
       return { path: filePaths[0], error: (err as Error)?.message ?? String(err) }
     }
+  })
+
+  // Generic Import… file picker: one native dialog covering every format the
+  // renderer's extension router (src/lib/importFiles.ts) understands. The
+  // picked file's bytes come back as base64 (binary-safe: images, .cdx and
+  // .vesta are binary) plus its name — the renderer rebuilds a File object
+  // and runs it through the same router as drag-and-drop. No per-module
+  // dialogs, no manual type choice needed.
+  ipcMain.handle('file:pickForImport', async () => {
+    if (!mainWindow) return null
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'All Supported', extensions: ['cif', 'pdb', 'xyz', 'mol', 'mol2', 'sdf', 'pqr', 'mlcl', 'gjf', 'vesta', 'vasp', 'poscar', 'contcar', 'cdx', 'cdxml', 'smi', 'smiles', 'rxn', 'inchi', 'ket', 'cml', 'csv', 'tsv', 'tab', 'txt', 'dat', 'prn', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'tif', 'tiff', 'md', 'markdown'] },
+        { name: 'Molecule / Crystal', extensions: ['cif', 'pdb', 'xyz', 'mol', 'mol2', 'sdf', 'pqr', 'mlcl', 'gjf', 'vesta', 'vasp', 'poscar', 'contcar'] },
+        { name: 'Structure Sketch', extensions: ['cdx', 'cdxml', 'smi', 'smiles', 'rxn', 'inchi', 'ket', 'cml'] },
+        { name: 'Data', extensions: ['csv', 'tsv', 'tab', 'txt', 'dat', 'prn'] },
+        { name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'tif', 'tiff'] },
+        { name: 'Article', extensions: ['md', 'markdown'] },
+        { name: 'All', extensions: ['*'] },
+      ],
+    })
+    if (canceled || filePaths.length === 0) return null
+    const picked: Array<{ path: string; name: string; base64: string }> = []
+    for (const p of filePaths) {
+      try {
+        const buf = await fs.readFile(p)
+        picked.push({ path: p, name: path.basename(p), base64: buf.toString('base64') })
+      } catch (err) {
+        console.error('[import] failed to read', p, err)
+      }
+    }
+    return picked
   })
 
   // Generic "save exported figure" writer. The renderer passes base64 so the

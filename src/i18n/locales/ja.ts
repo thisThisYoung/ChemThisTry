@@ -137,6 +137,7 @@ const ja = {
   'menubar.undo': '元に戻す (Ctrl+Z)',
   'menubar.redo': 'やり直す (Ctrl+Shift+Z)',
   'menubar.openProject': 'プロジェクトを開く (.ctt)',
+  'menubar.import': 'インポート…',
   'menubar.saveProject': 'プロジェクトを保存 (.ctt)',
   'menubar.splitPane': 'ペインを分割',
   'menubar.toggleTheme': 'テーマを切り替え',

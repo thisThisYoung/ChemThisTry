@@ -63,6 +63,7 @@ export const NATIVE_MENU_KEYS: readonly string[] = [
   'menubar.canvas',
   'menubar.flow',
   'menubar.openProject',
+  'menubar.import',
   'appmenu.importMolecule',
   'menubar.saveProject',
   'appmenu.saveAs',

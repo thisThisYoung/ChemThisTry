@@ -236,6 +236,7 @@ const en = {
   'menubar.undo': 'Undo (Ctrl+Z)',
   'menubar.redo': 'Redo (Ctrl+Shift+Z)',
   'menubar.openProject': 'Open project (.ctt)',
+  'menubar.import': 'Import…',
   'menubar.saveProject': 'Save project (.ctt)',
   'menubar.splitPane': 'Split pane',
   'menubar.toggleTheme': 'Toggle theme',
