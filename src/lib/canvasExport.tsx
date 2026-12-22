@@ -36,6 +36,13 @@ export interface ExportMeta {
    * abstraction (FlowViewer). Absent when the viewer has no such payload.
    */
   data?: string
+  /**
+   * Id of the 附加信息 chunk created for THIS import (#1373: every import is
+   * its own chunk). Stamped onto the inserted figure object so the chunk's
+   * "select" button highlights exactly the figure(s) this import added, even
+   * when the same source document was imported multiple times.
+   */
+  noteChunkId?: string
 }
 
 interface QueuedExport {

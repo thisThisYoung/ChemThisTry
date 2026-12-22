@@ -8,6 +8,7 @@ import { eventBus } from '../../lib/eventBus'
 import { useCanvasExport } from '../../lib/canvasExport'
 import { requestArticlerInsert } from '../../lib/articlerExport'
 import { buildGraphOption, leastSquares, renderGraphToSVGString, renderGraphToPngDataURL, placeLegendLatexImages, PALETTE, mergeMultiSheet, normalizeBaseline, autoBaselineAnchors, snapSeriesPoint } from '../../lib/graphRender'
+import { chartDataTsv } from '../../lib/chartDataText'
 import { exportVector, exportRasterToPdf, saveBase64, insertIntoPowerPoint, type VectorFormat } from '../../lib/vectorExport'
 import { IS_WEB_BUILD } from '../../lib/webExport'
 import type { PlotConfig, FitOverlay, SeriesStyle, AxisBreak, PlotTheme, BarOptions, YAxisSettings, GvShape, GvShapeType, GvCharStyle, BaselineOverlay, BaselineModel, BaselinePoint, DerivOverlay, TangentOverlay } from '../../types'
@@ -1808,59 +1809,24 @@ export default function GraphViewer({ docId }: { docId: string }) {
   const dataset: Dataset | undefined = datasets[datasetId]
 
   // Read-only TSV preview of the underlying data bound to this chart, shown in
-  // the "Extra Info" popover (in addition to the image caption).
-  const chartDataText = useMemo(() => {
-    if (!dataset) return ''
-    // Only emit the columns actually plotted in the chart: the X axis plus the
-    // currently-visible Y series, plus the Z column (3D / heatmap) and any error
-    // columns. Series hidden via the eye toggle in the Outliner are excluded, so
-    // the "chart data" matches what is drawn — not the whole linked data sheet.
-    const visibleY = yIds.filter((id) => layerVis[`s:${id}`] !== false)
-    const wanted: string[] = []
-    const seen = new Set<string>()
-    const pushId = (id?: string) => {
-      if (id && !seen.has(id) && dataset.columns.some((c) => c.id === id)) {
-        seen.add(id)
-        wanted.push(id)
-      }
-    }
-    pushId(xId)
-    visibleY.forEach(pushId)
-    if (dimension === '3d' || chartType === 'heatmap') pushId(zId)
-    Object.values(errCols).forEach(pushId)
-    const cols = wanted.map((id) => dataset.columns.find((c) => c.id === id)!).filter(Boolean)
-    if (!cols.length) return ''
-    // Three-band header, mirroring the DataViewer's Title / Unit / Label header
-    // rows. A preview that carried only the title row looked like the unit and
-    // label rows were missing entirely.
-    const lines = [
-      cols.map((c) => c.name).join('\t'),
-      cols.map((c) => c.unit ?? '').join('\t'),
-      cols.map((c) => c.label ?? '').join('\t'),
-    ]
-    // Respect the chosen X-axis range: the preview is documented as "matches
-    // what is drawn", and rows outside [xMin, xMax] are not drawn. Only filter
-    // VALUE X columns — for a CATEGORY X axis, xMin/xMax mean 1-based row
-    // indices, not values.
-    const xColObj = dataset.columns.find((c) => c.id === xId)
-    const xIsValue = (xColObj?.type ?? 'number') === 'number'
-    const xLoRaw = xIsValue && xMin.trim() ? Number(xMin) : NaN
-    const xHiRaw = xIsValue && xMax.trim() ? Number(xMax) : NaN
-    const xLo = Number.isFinite(xLoRaw) ? xLoRaw : undefined
-    const xHi = Number.isFinite(xHiRaw) ? xHiRaw : undefined
-    const xIdx = cols.findIndex((c) => c.id === xId)
-    const rowCount = cols.reduce((m, c) => Math.max(m, c.values.length), 0)
-    for (let r = 0; r < rowCount; r++) {
-      if (xIdx >= 0 && (xLo !== undefined || xHi !== undefined)) {
-        const xv = Number(cols[xIdx].values[r])
-        if (!Number.isFinite(xv)) continue
-        if (xLo !== undefined && xv < xLo) continue
-        if (xHi !== undefined && xv > xHi) continue
-      }
-      lines.push(cols.map((c) => String(c.values[r] ?? '')).join('\t'))
-    }
-    return lines.join('\n')
-  }, [dataset, xId, yIds, zId, errCols, dimension, chartType, layerVis, xMin, xMax])
+  // the "Extra Info" popover (in addition to the image caption). The builder
+  // lives in lib/chartDataText.ts so the canvas-side 附加信息 chunk sync can
+  // rebuild the exact same snapshot from the persisted plot config (#1373).
+  const chartDataText = useMemo(
+    () =>
+      chartDataTsv(dataset, {
+        xCol: xId,
+        yCols: yIds,
+        zCol: dimension === '3d' || chartType === 'heatmap' ? zId : undefined,
+        errorCols: errCols,
+        layerVis,
+        dimension,
+        chartType,
+        xMin,
+        xMax,
+      }),
+    [dataset, xId, yIds, zId, errCols, dimension, chartType, layerVis, xMin, xMax],
+  )
 
 
   useEffect(() => {

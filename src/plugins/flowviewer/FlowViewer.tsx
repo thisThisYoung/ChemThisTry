@@ -5643,35 +5643,14 @@ function FlowEditor({ docId }: { docId: string }) {
   )
 }
 
-/**
- * Plain-text abstraction of the diagram: one line per node (label + shape) and
- * one per connector (source → target, with its label). Shared by the Extra
- * Info popover (FlowText) and the Export-to-Canvas payload, where it lands as
- * the target canvas 附加信息 chunk's data snapshot.
- */
-function flowAbstractText(
-  nodes: FlowNode[],
-  edges: FlowEdge[],
-  t: (k: string) => string,
-): string {
-  const labelOf = (id: string) => nodes.find((n) => n.id === id)?.data?.label || id
-  const lines: string[] = []
-  nodes.forEach((n, i) => {
-    const label = n.data?.label || ''
-    const shape = n.data?.shape || ''
-    lines.push(`${t('flow.node')} ${i + 1}: ${label}${shape ? ` [${shape}]` : ''}`)
-  })
-  edges.forEach((e, i) => {
-    const l = e.data?.label ? ` (${e.data.label})` : ''
-    lines.push(`${t('flow.edge')} ${i + 1}: ${labelOf(e.source)} → ${labelOf(e.target)}${l}`)
-  })
-  return lines.join('\n')
-}
+import { flowAbstractText } from '../../lib/flowText'
 
 /**
  * "附加信息" panel for the Flow viewer: a plain-text abstraction of the diagram.
  * Lists every node (with its label + shape) and every connector (source → target,
- * with its label), so the structure can be skimmed / copied as text.
+ * with its label), so the structure can be skimmed / copied as text. The text
+ * builder lives in lib/flowText.ts so the canvas-side 附加信息 chunk sync can
+ * rebuild the same abstraction (#1373).
  */
 function FlowText({ nodes, edges }: { nodes: FlowNode[]; edges: FlowEdge[] }) {
   const t = useT()

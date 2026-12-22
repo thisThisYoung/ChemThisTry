@@ -53,6 +53,8 @@ if (!_ITextProto.__cttPendingPatched) {
 }
 
 import { useCanvasExportStore, moleculerLinkBus, CanvasExportUI, type ExportKind, type ExportMeta, type ExportSourceType } from '../../lib/canvasExport'
+import { chartDataTsv } from '../../lib/chartDataText'
+import { flowAbstractText, parseFlowLite } from '../../lib/flowText'
 import { exportVector, svgToPngDataUrl, insertIntoPowerPoint, type VectorFormat } from '../../lib/vectorExport'
 import { requestArticlerInsert, useArticlerExportStore } from '../../lib/articlerExport'
 import { IS_WEB_BUILD } from '../../lib/webExport'
@@ -150,6 +152,8 @@ type LinkedImage = FabricImage & {
   sourceType?: ExportSourceType
   linked?: boolean
   graphMeta?: PlotConfig
+  /** 附加信息 chunk created for the import that added this figure (#1373). */
+  noteChunkId?: string
 }
 
 // ECharts/zrender hardcodes `dominant-baseline:central` on every <text>, and its
@@ -2579,7 +2583,7 @@ function CanvasNoteChunksPanel({
   onSelectFigures,
 }: {
   docId: string
-  onSelectFigures: (sourceDocId: string) => void
+  onSelectFigures: (chunkId: string, sourceDocId?: string) => void
 }) {
   const t = useT()
   const chunks = useProjectStore((s) => s.docs[docId]?.noteChunks)
@@ -2592,6 +2596,12 @@ function CanvasNoteChunksPanel({
   const [dataOpen, setDataOpen] = useState<Record<string, boolean>>({})
   const updateChunk = (id: string, patch: Partial<CanvasNoteChunk>) => {
     const next = list.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c))
+    setDocNoteChunks(docId, next)
+  }
+  const editChunkNote = (id: string, note: string) => {
+    // A manual note edit stops the note from following the source doc on sync
+    // (#1373) — the user's text wins; the data snapshot keeps syncing.
+    const next = list.map((c) => (c.id === id ? { ...c, note, noteEdited: true, updatedAt: Date.now() } : c))
     setDocNoteChunks(docId, next)
   }
   const removeChunk = (id: string) => {
@@ -2647,7 +2657,7 @@ function CanvasNoteChunksPanel({
                 type="button"
                 className="mini-btn"
                 title={t('canvas.chunks.selectFigures')}
-                onClick={() => onSelectFigures(c.sourceDocId!)}
+                onClick={() => onSelectFigures(c.id, c.sourceDocId!)}
                 style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 4px' }}
               >
                 <Crosshair size={12} />
@@ -2663,11 +2673,11 @@ function CanvasNoteChunksPanel({
               <Trash2 size={12} />
             </button>
           </div>
-          {/* 附加信息 text — editable in place. */}
+          {/* 附加信息 text — editable in place (manual edit stops note sync). */}
           <textarea
             value={c.note}
             placeholder={t('canvas.chunks.notePlaceholder')}
-            onChange={(e) => updateChunk(c.id, { note: e.target.value })}
+            onChange={(e) => editChunkNote(c.id, e.target.value)}
             rows={2}
             style={{
               width: '100%',
@@ -2731,20 +2741,22 @@ export default function Canvas({ docId }: { docId: string }) {
   const theme = useProjectStore((s) => s.theme)
   const docNote = useProjectStore((s) => s.docs[docId]?.note ?? '')
   const setDocNote = useProjectStore((s) => s.setDocNote)
-  // Select every canvas figure imported from the given source document (each
-  // figure carries ExportMeta.sourceDocId stamped at export time). One figure →
-  // active object; several → one ActiveSelection; none → toast hint. Used by
-  // the 附加信息 chunk panel's "select" button so an inherited info block can
-  // highlight its figures on the canvas as a whole.
-  const selectChunkFigures = useCallback((sourceDocId: string) => {
+  // Select the canvas figure(s) an inherited info chunk belongs to. Preferred
+  // match: the noteChunkId stamped onto the figure at import time (#1373 —
+  // exact, works even when the same source doc was imported multiple times).
+  // Fallback for legacy chunks/figures without the stamp: match sourceDocId.
+  // One figure → active object; several → one ActiveSelection; none → toast.
+  const selectChunkFigures = useCallback((chunkId: string, sourceDocId?: string) => {
     const fc = fcRef.current
     if (!fc) return
     const figs = fc
       .getObjects()
       .filter(
         (o) =>
-          (o as { sourceDocId?: string }).sourceDocId === sourceDocId &&
-          (o as { name?: string }).name !== '__border',
+          (o as { name?: string }).name !== '__border' &&
+          ((o as { noteChunkId?: string }).noteChunkId
+            ? (o as { noteChunkId?: string }).noteChunkId === chunkId
+            : !!sourceDocId && (o as { sourceDocId?: string }).sourceDocId === sourceDocId),
       )
     if (figs.length === 0) {
       useCanvasExportStore.getState().notify(t('canvas.chunks.noFigures'))
@@ -2757,6 +2769,55 @@ export default function Canvas({ docId }: { docId: string }) {
     }
     fc.requestRenderAll()
   }, [])
+
+  // ── 附加信息 chunk sync (#1373) ────────────────────────────────────────────
+  // Keep inherited info chunks in step with their source documents: renaming
+  // the source updates the chunk header; editing a graph's dataset (note /
+  // values) rebuilds the chunk's note + TSV snapshot (SAME builder as the
+  // export — lib/chartDataText.ts, so export and re-sync never diverge);
+  // editing a flow doc rebuilds its text abstraction; editing a molecule
+  // rebuilds its source text. Sketch SMILES need a live Ketcher instance, so
+  // those snapshots stay at export time. Only chunks with a sourceDocId sync.
+  const syncNoteChunks = useCallback((changedDatasets?: Set<string>) => {
+    const proj = useProjectStore.getState()
+    const chunks = proj.docs[docId]?.noteChunks
+    if (!chunks || chunks.length === 0) return
+    const datasets = useDatasetStore.getState().datasets
+    const t = tRef.current
+    let next: CanvasNoteChunk[] | null = null
+    const upd = (i: number, patch: Partial<CanvasNoteChunk>) => {
+      if (!next) next = chunks.slice()
+      next[i] = { ...next[i], ...patch, updatedAt: Date.now() }
+    }
+    chunks.forEach((c, i) => {
+      if (!c.sourceDocId) return
+      const src = proj.docs[c.sourceDocId]
+      if (!src) return
+      if (c.sourceDocName !== src.name) upd(i, { sourceDocName: src.name })
+      if (c.kind === 'graph') {
+        // Current config: the persisted plotConfig, falling back to the
+        // DataViewer binding for graphs never opened in the GraphViewer.
+        const cfg = (src.plotConfig ?? (src.binding ? { ...src.binding } : undefined)) as Partial<PlotConfig> | undefined
+        const dsId = cfg?.datasetId
+        if (dsId && (!changedDatasets || changedDatasets.has(dsId))) {
+          const ds = datasets[dsId]
+          // Manual note edits win: a chunk flagged noteEdited keeps its text.
+          const note = c.noteEdited ? c.note : (ds?.note ?? '').trim()
+          const data = chartDataTsv(ds, cfg)
+          if (note !== c.note) upd(i, { note })
+          if (data !== (c.data ?? '')) upd(i, { data: data || undefined })
+        }
+      } else if (c.kind === 'molecule') {
+        const txt = (src.molecule?.text ?? '').trim()
+        if (txt && txt !== (c.data ?? '')) upd(i, { data: txt })
+      } else if (c.kind === 'flow') {
+        const model = parseFlowLite(src.flow)
+        const txt = flowAbstractText(model.nodes, model.edges, t)
+        if (txt && txt !== (c.data ?? '')) upd(i, { data: txt })
+      }
+    })
+    if (next) useProjectStore.getState().setDocNoteChunks(docId, next)
+  }, [docId])
   // Bumped to request the right-hand LaTeX field to grab focus (formula "edit
   // mode" on the second click). 0 = no focus request; >0 = focus.
   const [latexFocusTick, setLatexFocusTick] = useState(0)
@@ -4064,6 +4125,7 @@ export default function Canvas({ docId }: { docId: string }) {
           fabricImg.sourceDocId = opts.sourceDocId
           fabricImg.sourceType = opts.sourceType
           fabricImg.linked = true
+          fabricImg.noteChunkId = opts.noteChunkId
         }
         // Place at the image's ORIGINAL pixel size — do NOT downscale to a
         // fraction of the page. A previous half-page cap silently shrank every
@@ -4124,10 +4186,12 @@ export default function Canvas({ docId }: { docId: string }) {
             sourceType?: ExportSourceType
             linked?: boolean
             graphMeta?: unknown
+            noteChunkId?: string
           }
           linked.sourceDocId = opts.sourceDocId
           linked.sourceType = opts.sourceType
           linked.linked = true
+          linked.noteChunkId = opts.noteChunkId
           // Keep the full plot config on the object so the canvas can re-render
           // the figure when its source dataset changes (same as addImage does
           // for the raster PNG path). GraphViewer relies on this for live refresh.
@@ -4198,15 +4262,18 @@ export default function Canvas({ docId }: { docId: string }) {
             sourceDocId?: string
             sourceType?: ExportSourceType
             linked?: boolean
+            noteChunkId?: string
           }
           const linked = fresh as unknown as {
             sourceDocId?: string
             sourceType?: ExportSourceType
             linked?: boolean
+            noteChunkId?: string
           }
           linked.sourceDocId = src.sourceDocId
           linked.sourceType = src.sourceType
           linked.linked = src.linked
+          linked.noteChunkId = src.noteChunkId
           fresh.set({
             left: o.left,
             top: o.top,
@@ -4280,47 +4347,39 @@ export default function Canvas({ docId }: { docId: string }) {
         const run = () => {
           const fc = fcRef.current
           if (!fc) return
-          if (isSvg) addSvg(d, q.opts)
-          else addImage(d, q.kind, q.opts)
           // A source figure's 附加信息 (caption / declaration) and data snapshot
-          // are never drawn onto the canvas: each export lands as ONE chunk in
-          // this canvas document's `noteChunks` array, so N imported figures
-          // produce N independently editable / deletable blocks (see the
-          // Extra Info popover). Re-exporting the SAME source with IDENTICAL
-          // content is a no-op (mirrors the old string-dedupe behaviour);
-          // re-exporting with CHANGED content updates that chunk in place so
-          // the block never stacks duplicates of itself.
+          // are never drawn onto the canvas: EVERY import lands as its OWN chunk
+          // in this canvas document's `noteChunks` array (#1373 — no dedupe, no
+          // merge: N exports of the same source produce N blocks). The chunk id
+          // is stamped onto the inserted figure (noteChunkId) so the chunk's
+          // "select" button highlights exactly the figure(s) this import added.
           const note = q.opts?.note?.trim() ?? ''
           const data = q.opts?.data?.trim() ?? ''
-          if (!note && !data) return
-          const proj = useProjectStore.getState()
-          const kind: CanvasNoteChunk['kind'] =
-            q.kind === 'sketch' ? 'sketch'
-            : q.kind === 'molecule' ? 'molecule'
-            : q.kind === 'flow' ? 'flow'
-            : 'graph'
-          const srcId = q.opts?.sourceDocId
-          const chunks = proj.docs[docId]?.noteChunks ?? []
-          const idx = srcId ? chunks.findIndex((c) => c.kind === kind && c.sourceDocId === srcId) : -1
-          if (idx >= 0 && chunks[idx].note === note && (chunks[idx].data ?? '') === data) return
-          if (idx >= 0) {
-            const next = chunks.slice()
-            next[idx] = { ...next[idx], note, data: data || undefined, updatedAt: Date.now() }
-            proj.setDocNoteChunks(docId, next)
-          } else {
-            const srcName = srcId ? proj.docs[srcId]?.name : undefined
+          let chunkId: string | undefined
+          if (note || data) {
+            const proj = useProjectStore.getState()
+            const kind: CanvasNoteChunk['kind'] =
+              q.kind === 'sketch' ? 'sketch'
+              : q.kind === 'molecule' ? 'molecule'
+              : q.kind === 'flow' ? 'flow'
+              : 'graph'
+            const srcId = q.opts?.sourceDocId
+            chunkId = `chunk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
             const chunk: CanvasNoteChunk = {
-              id: `chunk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+              id: chunkId,
               kind,
               sourceDocId: srcId,
-              sourceDocName: srcName,
+              sourceDocName: srcId ? proj.docs[srcId]?.name : undefined,
               note,
               data: data || undefined,
               createdAt: Date.now(),
               updatedAt: Date.now(),
             }
-            proj.setDocNoteChunks(docId, [...chunks, chunk])
+            proj.setDocNoteChunks(docId, [...(proj.docs[docId]?.noteChunks ?? []), chunk])
           }
+          const opts: ExportMeta | undefined = chunkId ? { ...q.opts, noteChunkId: chunkId } : q.opts
+          if (isSvg) addSvg(d, opts)
+          else addImage(d, q.kind, opts)
         }
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
         else setTimeout(run, 0)
@@ -4339,13 +4398,30 @@ export default function Canvas({ docId }: { docId: string }) {
       ids.forEach((id) => {
         if (state.datasets[id] !== prevDs[id]) changed.add(id)
       })
-      if (changed.size > 0) graphRefreshRef.current?.(changed)
+      if (changed.size > 0) {
+        graphRefreshRef.current?.(changed)
+        // 附加信息 chunk sync (#1373): rebuild graph chunks bound to the
+        // changed datasets (note + TSV snapshot).
+        syncNoteChunks(changed)
+      }
     })
 
     // Re-render any linked Sketcher figure when its source structure changes
     // (the user edited the molecule in Ketcher). The sidecar redraws the same
     // molecule so the canvas object stays in sync without reopening Ketcher.
     const unsubProj = useProjectStore.subscribe((state, prev) => {
+      // 附加信息 chunk sync (#1373): any source-doc change (rename, molecule
+      // text, flow model, plot config …) refreshes the inherited chunks. Runs
+      // BEFORE the fabric guard — chunk sync is store-only, needs no canvas.
+      const syncPrevDocs = prev?.docs
+      if (syncPrevDocs) {
+        for (const id of Object.keys(state.docs)) {
+          if (state.docs[id] !== syncPrevDocs[id]) {
+            syncNoteChunks()
+            break
+          }
+        }
+      }
       const fc = fcRef.current
       if (!fc || loadingRef.current) return
       const prevDocs = (prev as { docs?: Record<string, { structure?: string }> })?.docs ?? {}
@@ -5686,6 +5762,9 @@ export default function Canvas({ docId }: { docId: string }) {
           tryConsume()
           // Sync any exported graphs against the latest dataset on open.
           graphRefreshRef.current?.()
+          // 附加信息 chunk sync (#1373): refresh inherited chunks from their
+          // source docs when the canvas is opened.
+          syncNoteChunks()
           // Seed the undo stack with the freshly-loaded canvas so the first
           // user edit can be undone back to this exact state (undo pops this
           // frame after dropping post-operation duplicates).
@@ -5701,12 +5780,15 @@ export default function Canvas({ docId }: { docId: string }) {
           canvas.backgroundColor = pasteboardColor()
           tryConsume()
           graphRefreshRef.current?.()
+          syncNoteChunks()
         })
     } else {
       loadingRef.current = false
       addPage()
       attachEvents()
       tryConsume()
+      // 附加信息 chunk sync (#1373): refresh inherited chunks on open.
+      syncNoteChunks()
       // Empty canvas still seeds the stack so the first edit is undoable.
       canvasHist.current.past.push(snapshot())
     }
@@ -6177,12 +6259,14 @@ export default function Canvas({ docId }: { docId: string }) {
         sourceType?: ExportSourceType
         linked?: boolean
         graphMeta?: PlotConfig
+        noteChunkId?: string
       }
       const dst = fresh as unknown as typeof src
       dst.sourceDocId = src.sourceDocId
       dst.sourceType = src.sourceType
       dst.linked = src.linked
       dst.graphMeta = src.graphMeta
+      dst.noteChunkId = src.noteChunkId
       fresh.set({ left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle })
       fresh.setCoords()
       live.remove(o)
@@ -10570,6 +10654,7 @@ export default function Canvas({ docId }: { docId: string }) {
     o.linked = false
     o.sourceDocId = undefined
     o.sourceType = undefined
+    o.noteChunkId = undefined
     o.set({ stroke: '', strokeWidth: 0, strokeDashArray: undefined })
     fc.renderAll()
     pushHist()
@@ -10593,6 +10678,7 @@ export default function Canvas({ docId }: { docId: string }) {
     o.linked = false
     o.sourceDocId = undefined
     o.sourceType = undefined
+    o.noteChunkId = undefined
     o.set({ stroke: '', strokeWidth: 0, strokeDashArray: undefined })
     // 2) Ungroup the vector Group into individually editable objects (no-op for
     //    a rasterised image — which a Sketcher export never is, but be safe).

@@ -113,6 +113,10 @@ export interface CanvasNoteChunk {
   /** Epoch-ms timestamps (creation and last in-place content update). */
   createdAt: number
   updatedAt: number
+  /** Set when the user edits the note text by hand — the note then stops
+   *  following the source document on sync (#1373); the data snapshot keeps
+   *  syncing. Cleared only when the chunk is re-created. */
+  noteEdited?: boolean
 }
 
 /** Page geometry for `article` docs. Kept separate from `mdText` (the prose

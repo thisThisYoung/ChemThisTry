@@ -137,8 +137,19 @@ export function ExtraInfoButton({
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return
     const r = btnRef.current.getBoundingClientRect()
-    // Popup bottom lands at r.top - 6; leave an 8px gap to the viewport top.
-    setPopMax(Math.max(200, Math.min(r.top - 14, 680)))
+    // Top boundary: the viewer's main area (.viewer-main — the container the
+    // status bar lives in, below the toolbar) when findable — the popover must
+    // not climb over the toolbar/tab strip above the workspace — falling back
+    // to the viewport top. The status bar does not always sit at the window
+    // bottom (a bottom dock may sit below it), so the anchor position, not a
+    // static vh cap, decides how much room there really is.
+    const container =
+      (btnRef.current.closest('.viewer-main') as HTMLElement | null) ??
+      (btnRef.current.closest('.viewer-frame') as HTMLElement | null)
+    const containerTop = container ? container.getBoundingClientRect().top : 0
+    const boundary = Math.max(containerTop, 0)
+    // Popup bottom lands at r.top - 6; leave an 8px gap to the boundary.
+    setPopMax(Math.max(200, Math.min(r.top - boundary - 14, 680)))
   }, [open])
   const popupStyle: React.CSSProperties = {
     position: 'absolute',
