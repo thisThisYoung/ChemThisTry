@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ZoomIn, ZoomOut, Maximize2, Info } from 'lucide-react'
 import { useUiLayoutStore } from '../../store/uiLayoutStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
@@ -124,6 +124,22 @@ export function ExtraInfoButton({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  // The popover anchors UPWARD (bottom: calc(100% + 6px)), so its content grows
+  // past the viewport top when it gets tall (e.g. many inherited 附加信息
+  // chunks on a canvas). Cap the height to the space actually available between
+  // the viewport top and the anchor button, measured at open time (a static
+  // vh cap is not enough — the status bar does not always sit at the window
+  // bottom, e.g. above a bottom dock). Content then scrolls internally;
+  // `overscroll-behavior: contain` keeps the wheel from chaining to the
+  // canvas/document behind the popover.
+  const [popMax, setPopMax] = useState(680)
+  useLayoutEffect(() => {
+    if (!open || !btnRef.current) return
+    const r = btnRef.current.getBoundingClientRect()
+    // Popup bottom lands at r.top - 6; leave an 8px gap to the viewport top.
+    setPopMax(Math.max(200, Math.min(r.top - 14, 680)))
+  }, [open])
   const popupStyle: React.CSSProperties = {
     position: 'absolute',
     bottom: 'calc(100% + 6px)',
@@ -136,12 +152,16 @@ export function ExtraInfoButton({
     boxShadow: '0 6px 22px rgba(0,0,0,0.22)',
     fontSize: 12,
     boxSizing: 'border-box',
+    maxHeight: popMax,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
   }
   if (align === 'right') popupStyle.right = 0
   else popupStyle.left = 0
   return (
     <div style={{ position: 'relative', flex: '0 0 auto' }}>
       <button
+        ref={btnRef}
         type="button"
         title={t('viewer.extraInfo')}
         onClick={() => setOpen((v) => !v)}
@@ -171,6 +191,7 @@ export function ExtraInfoButton({
             onContextMenu={(e) => { e.preventDefault(); setOpen(false) }}
           />
           <div
+            data-extra-info-pop
             style={popupStyle}
             onMouseDown={(e) => e.stopPropagation()}
           >
