@@ -45,6 +45,15 @@ responses to stdout. Each request carries an "id" (echoed back) and a "cmd":
     response: {"id": "<str>", "ok": true, "svg": "<svg>"}
            or {"id": "<str>", "ok": true, "data": "<base64>"}
 
+  decodeDfig (read dFIG payload hidden in a figure file):
+    request : {"id": "<str>", "cmd": "decodeDfig", "data": "<base64 bytes>",
+               "name": "<file name>"}
+    response: {"id": "<str>", "ok": true, "payload": <dict|null>,
+               "points": [{...}], "errors": [], "warnings": []}
+    (payload=null means the file carries no dFIG data. All containers are
+     auto-detected by pydfig.decode_any: PNG dDat / SVG metadata / .dfigz.
+     PDF is handled by pydfig.decode_pdf.)
+
   ping (capability probe):
     request : {"id": "<str>", "cmd": "ping"}
     response: {"id": "<str>", "ok": true, "rdkit": bool, "cairosvg": bool,
@@ -618,6 +627,52 @@ def embed_dfig(req: dict) -> dict:
     return {"data": base64.b64encode(out).decode("ascii")}
 
 
+def decode_dfig(req: dict) -> dict:
+    """Read a dFIG payload from SVG/PNG/PDF bytes via pydfig.
+
+    Returns payload=None when the figure carries no dFIG data (an ordinary
+    image), plus validation errors/warnings. `points` holds the redundancy
+    channel (per-element data-* attributes) when present.
+    """
+    try:
+        from pydfig import decode_any, decode_pdf, extract_datapoints
+        from pydfig.schema import validate, warnings_for
+    except ImportError:
+        raise RuntimeError(
+            "pydfig not found in the Python environment. Run scripts/setup_sidecar.sh "
+            "or `pip install` the repo's python/pydfig package."
+        )
+    import os
+    import tempfile
+    raw = base64.b64decode(req.get("data") or "")
+    name = (req.get("name") or "").lower()
+    if name.endswith(".pdf") or raw[:4] == b"%PDF":
+        payload = decode_pdf(raw)
+        points = []
+    else:
+        # decode_any dispatches .dfigz by file extension and tries to open
+        # non-PNG strings as paths, so hand it a real temp file (preserving
+        # the original extension) rather than in-memory bytes/text.
+        ext = os.path.splitext(name)[1][:12] or ".bin"
+        fd, tmppath = tempfile.mkstemp(prefix="ctt_dfig_", suffix=ext)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(raw)
+            payload = decode_any(tmppath)
+            try:
+                points = extract_datapoints(raw.decode("utf-8", "replace")) if payload else []
+            except Exception:
+                points = []
+        finally:
+            try:
+                os.unlink(tmppath)
+            except OSError:
+                pass
+    errors = validate(payload) if payload else []
+    warnings = warnings_for(payload) if payload else []
+    return {"payload": payload, "points": points, "errors": errors, "warnings": warnings}
+
+
 def ping() -> dict:
     caps = {
         "python": sys.version.split()[0],
@@ -686,6 +741,9 @@ def handle(req: dict) -> dict:
     if cmd == "embedDfig":
         embedded = embed_dfig(req)
         return {"id": rid, "ok": True, "error": None, **embedded}
+    if cmd == "decodeDfig":
+        decoded = decode_dfig(req)
+        return {"id": rid, "ok": True, "error": None, **decoded}
     if cmd == "ping":
         caps = ping()
         return {"id": rid, "ok": True, "error": None, **caps}

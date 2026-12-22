@@ -138,6 +138,7 @@ const fr = {
   'menubar.redo': 'Rétablir (Ctrl+Maj+Z)',
   'menubar.openProject': 'Ouvrir un projet (.ctt)',
   'menubar.import': 'Importer…',
+  'menubar.extractData': 'Extraire les données',
   'menubar.saveProject': 'Enregistrer le projet (.ctt)',
   'menubar.splitPane': 'Diviser le volet',
   'menubar.toggleTheme': 'Basculer le thème',
@@ -1576,6 +1577,9 @@ const fr = {
   'sketcher.tool.calculatedValues': 'Valeurs calculées',
   'sketcher.tool.explicitHydrogens': 'Hydrogènes explicites',
 
+  'dfigExtract.title': 'Extraire les données intégrées',
+  'dfigExtract.empty': 'Aucune donnée intégrée dans cette figure',
+  'dfigExtract.openAll': 'Tout ouvrir',
 } as const
 
 export default fr

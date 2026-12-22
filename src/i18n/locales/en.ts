@@ -237,6 +237,7 @@ const en = {
   'menubar.redo': 'Redo (Ctrl+Shift+Z)',
   'menubar.openProject': 'Open project (.ctt)',
   'menubar.import': 'Import…',
+  'menubar.extractData': 'Extract Data',
   'menubar.saveProject': 'Save project (.ctt)',
   'menubar.splitPane': 'Split pane',
   'menubar.toggleTheme': 'Toggle theme',
@@ -1675,6 +1676,9 @@ const en = {
   'sketcher.check.failed': 'Check failed',
   'sketcher.check.noIssues': '✓ No issues found in the structure',
 
+  'dfigExtract.title': 'Extract Embedded Data',
+  'dfigExtract.empty': 'No embedded data found in this figure',
+  'dfigExtract.openAll': 'Open all',
 } as const
 
 export default en

@@ -180,6 +180,7 @@ export default function WebMenuBar() {
     // dialog, web/HarmonyOS through a hidden <input type="file"> — both run
     // the picked file(s) through the same extension router as drag-and-drop.
     { kind: 'action', label: t('menubar.import'), action: 'import-file' },
+    { kind: 'action', label: t('menubar.extractData'), action: 'extract-data' },
   ]
   fileItems.push(
     { kind: 'separator' },

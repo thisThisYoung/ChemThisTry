@@ -12,6 +12,8 @@ import { runCommand } from '../plugins/registry'
 import { dispatchSelectAllForActiveViewer } from './selectAll'
 import { sanitizeDocName } from './sanitize'
 import { importOsFiles, IMPORT_ACCEPT } from './importFiles'
+import { useDfigExtractStore } from './dfigExtract'
+import type { DfigDecodeResult } from './dfigDecode'
 
 let installed = false
 
@@ -20,12 +22,12 @@ let installed = false
  * the native open dialog) and resolve with the picked File objects. Accepts
  * every format the import router understands.
  */
-function pickFilesViaInput(): Promise<File[]> {
+function pickFilesViaInput(accept = IMPORT_ACCEPT): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
-    input.accept = IMPORT_ACCEPT
+    input.accept = accept
     input.style.display = 'none'
     input.addEventListener('change', () => {
       const files = Array.from(input.files ?? [])
@@ -113,6 +115,59 @@ export function dispatchMenuAction(action: string): void {
           await importOsFiles(files)
         } catch (e) {
           console.error('[menu] import-file failed', e)
+        }
+      })()
+      break
+    }
+    case 'extract-data': {
+      // File ▸ Extract Data: pick a figure file, ask the sidecar to decode its
+      // dFIG payload, then show the preview list with per-item "open as".
+      void (async () => {
+        const isWeb = (window as unknown as { __CTT_IS_WEB__?: boolean }).__CTT_IS_WEB__ === true
+        try {
+          let name = 'figure'
+          let base64: string | null = null
+          if (isWeb || !window.electron) {
+            // Web/HarmonyOS: hidden <input> picker (no native dialogs). Read
+            // the first file as base64 and hand it to the same IPC-shaped
+            // payload — the web bridge forwards chem:decodeDfig to the
+            // backend when available.
+            const files = await pickFilesViaInput('.svg,.png,.pdf,.dfigz')
+            const file = files[0]
+            if (!file) return
+            name = file.name
+            base64 = await new Promise<string | null>((resolve) => {
+              const reader = new FileReader()
+              reader.onload = () => {
+                const url = String(reader.result)
+                resolve(url.includes(',') ? url.slice(url.indexOf(',') + 1) : null)
+              }
+              reader.onerror = () => resolve(null)
+              reader.readAsDataURL(file)
+            })
+          } else {
+            const picked = (await window.electron.ipcRenderer.invoke('file:pickForExtract')) as { name: string; base64: string } | null
+            if (!picked) return
+            name = picked.name
+            base64 = picked.base64
+          }
+          if (!base64) return
+          const res = (await window.electron.ipcRenderer.invoke('chem:decodeDfig', { data: base64, name })) as
+            | ({ ok: true } & DfigDecodeResult)
+            | { ok: false; error: string }
+          if (!res?.ok) {
+            console.error('[menu] extract-data failed', (res as any)?.error)
+            return
+          }
+          const { payload, points, errors, warnings } = res as { ok: true } & DfigDecodeResult
+          if (!payload) {
+            // No embedded data — show the dialog with an explicit empty state.
+            useDfigExtractStore.getState().show({ payload: null, points: [], errors: [], warnings: [] }, name)
+            return
+          }
+          useDfigExtractStore.getState().show({ payload, points, errors, warnings }, name)
+        } catch (e) {
+          console.error('[menu] extract-data failed', e)
         }
       })()
       break

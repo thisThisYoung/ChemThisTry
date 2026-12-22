@@ -138,6 +138,7 @@ const zhTW = {
   'menubar.redo': '重做 (Ctrl+Shift+Z)',
   'menubar.openProject': '開啟專案 (.ctt)',
   'menubar.import': '匯入…',
+  'menubar.extractData': '擷取資料',
   'menubar.saveProject': '儲存專案 (.ctt)',
   'menubar.splitPane': '分割窗格',
   'menubar.toggleTheme': '切換主題',
@@ -1587,6 +1588,9 @@ const zhTW = {
   'sketcher.check.failed': '檢查失敗',
   'sketcher.check.noIssues': '✓ 結構沒有發現問題',
 
+  'dfigExtract.title': '擷取圖中嵌入的資料',
+  'dfigExtract.empty': '此圖中沒有找到嵌入資料',
+  'dfigExtract.openAll': '全部開啟',
 } as const
 
 export default zhTW

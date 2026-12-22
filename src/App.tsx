@@ -18,6 +18,7 @@ import { preloadViewers } from './lib/preloadViewers'
 import { installPluginHost, loadPlugins } from './plugins'
 import { saveProject } from './lib/projectIO'
 import { ArticlerExportUI } from './lib/articlerExport'
+import { DfigExtractUI } from './lib/dfigExtract'
 import StartScreen from './components/StartScreen'
 import StartWizard from './components/StartWizard'
 import UpdateNotifier from './components/UpdateNotifier'
@@ -414,6 +415,8 @@ export default function App() {
             Moleculer / Canvas / FlowViewer figure insertion). Renders nothing
             until a viewer calls requestArticlerInsert(). */}
         <ArticlerExportUI />
+        {/* File ▸ Extract Data: dFIG payload preview + "open as" routing. */}
+        <DfigExtractUI />
       </I18nProvider>
       {dropActive && (
         <div

@@ -426,6 +426,22 @@ export async function embedDfig(
   return { data: msg.data }
 }
 
+/** Read a dFIG payload embedded in a figure file (SVG / PNG / PDF / .dfigz). */
+export async function decodeDfig(body: { data: string; name: string }): Promise<{
+  payload: Record<string, unknown> | null
+  points: Array<Record<string, unknown>>
+  errors: string[]
+  warnings: string[]
+}> {
+  const msg = await request({ cmd: 'decodeDfig', ...body }, 30000)
+  return {
+    payload: (msg.payload as Record<string, unknown> | null) ?? null,
+    points: (msg.points as Array<Record<string, unknown>>) ?? [],
+    errors: (msg.errors as string[]) ?? [],
+    warnings: (msg.warnings as string[]) ?? [],
+  }
+}
+
 /** Probe the sidecar for available capabilities (rdkit / cairosvg / scipy / pydfig / python). */
 export async function pingSidecar(): Promise<SidecarCaps> {
   try {

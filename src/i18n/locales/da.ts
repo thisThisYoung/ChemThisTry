@@ -138,6 +138,7 @@ const da = {
   'menubar.redo': 'Annuller fortryd (Ctrl+Shift+Z)',
   'menubar.openProject': 'Åbn projekt (.ctt)',
   'menubar.import': 'Importér…',
+  'menubar.extractData': 'Udtræk data',
   'menubar.saveProject': 'Gem projekt (.ctt)',
   'menubar.splitPane': 'Opdel rude',
   'menubar.toggleTheme': 'Skift tema',
@@ -1576,6 +1577,9 @@ const da = {
   'sketcher.tool.calculatedValues': 'Beregnede værdier',
   'sketcher.tool.explicitHydrogens': 'Eksplicitte hydrogenatomer',
 
+  'dfigExtract.title': 'Udtræk indlejrede data',
+  'dfigExtract.empty': 'Ingen indlejrede data i denne figur',
+  'dfigExtract.openAll': 'Åbn alle',
 } as const
 
 export default da

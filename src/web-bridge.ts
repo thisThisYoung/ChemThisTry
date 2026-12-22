@@ -466,7 +466,7 @@ function setupLifecycleAndShortcuts(): void {
     let action: string | null = null
     if (key === 's') action = e.shiftKey ? 'saveAs' : 'save'
     else if (key === 'o') action = 'open'
-    else if (key === 'i') action = 'import-file'
+    else if (key === 'i') action = e.shiftKey ? 'extract-data' : 'import-file'
     if (action) {
       e.preventDefault()
       emit('menu:action', [action])

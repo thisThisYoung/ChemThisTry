@@ -64,6 +64,7 @@ export const NATIVE_MENU_KEYS: readonly string[] = [
   'menubar.flow',
   'menubar.openProject',
   'menubar.import',
+  'menubar.extractData',
   'menubar.saveProject',
   'appmenu.saveAs',
   'appmenu.closeTab',

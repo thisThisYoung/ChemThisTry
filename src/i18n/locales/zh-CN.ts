@@ -237,6 +237,7 @@ const zhCN = {
   'menubar.redo': '重做 (Ctrl+Shift+Z)',
   'menubar.openProject': '打开项目 (.ctt)',
   'menubar.import': '导入…',
+  'menubar.extractData': '提取数据',
   'menubar.saveProject': '保存项目 (.ctt)',
   'menubar.splitPane': '拆分窗格',
   'menubar.toggleTheme': '切换主题',
@@ -1742,6 +1743,9 @@ const zhCN = {
   'Ignore chiral flag while loading from molfiles. By default all the stereo will be ABS': '从 Mol 文件加载时忽略手性标记；默认所有立体化学标记为 ABS',
   '% of length': '占键长的百分比',
 
+  'dfigExtract.title': '提取图中嵌入的数据',
+  'dfigExtract.empty': '此图中没有找到嵌入数据',
+  'dfigExtract.openAll': '全部打开',
 } as const
 
 export default zhCN

@@ -138,6 +138,7 @@ const ja = {
   'menubar.redo': 'やり直す (Ctrl+Shift+Z)',
   'menubar.openProject': 'プロジェクトを開く (.ctt)',
   'menubar.import': 'インポート…',
+  'menubar.extractData': 'データ抽出',
   'menubar.saveProject': 'プロジェクトを保存 (.ctt)',
   'menubar.splitPane': 'ペインを分割',
   'menubar.toggleTheme': 'テーマを切り替え',
@@ -1576,6 +1577,9 @@ const ja = {
   'sketcher.tool.calculatedValues': '計算値',
   'sketcher.tool.explicitHydrogens': '明示的水素',
 
+  'dfigExtract.title': '図に埋め込まれたデータを抽出',
+  'dfigExtract.empty': 'この図には埋め込みデータがありません',
+  'dfigExtract.openAll': 'すべて開く',
 } as const
 
 export default ja

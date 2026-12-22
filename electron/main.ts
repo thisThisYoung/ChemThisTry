@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, nativeTheme, dialog, Menu, protocol, net, 
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
-import { optimize3d, convertVector, pingSidecar, fitCurve, exportStruct, molToSvg, embedDfig } from './chemSidecar'
+import { optimize3d, convertVector, pingSidecar, fitCurve, exportStruct, molToSvg, embedDfig, decodeDfig } from './chemSidecar'
 import { writeProject, readProject, type ProjectData } from './projectDb'
 import { insertPngIntoSlide } from './pptInsert'
 import { setupAutoUpdater, registerUpdateIpc } from './update'
@@ -274,6 +274,13 @@ function buildAppMenu(): Menu {
       label: L('menubar.import', 'Import…'),
       accelerator: 'CmdOrCtrl+I',
       click: () => sendAction('import-file'),
+    },
+    // Extract Data reads a dFIG payload hidden in a figure and lets the user
+    // open each embedded piece (curves / structures / context) as a document.
+    {
+      label: L('menubar.extractData', 'Extract Data'),
+      accelerator: 'CmdOrCtrl+Shift+I',
+      click: () => sendAction('extract-data'),
     },
     { type: 'separator' },
     { label: L('menubar.saveProject', 'Save'), accelerator: 'CmdOrCtrl+S', click: () => sendAction('save') },
@@ -734,6 +741,22 @@ app.whenReady().then(() => {
     return picked
   })
 
+  // Pick a figure file for File ▸ Extract Data. Only dFIG-capable containers
+  // are listed; bytes come back as base64 for the sidecar decoder.
+  ipcMain.handle('file:pickForExtract', async () => {
+    if (!mainWindow) return null
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'],
+      filters: [
+        { name: 'dFIG Figures', extensions: ['svg', 'png', 'pdf', 'dfigz'] },
+        { name: 'All', extensions: ['*'] },
+      ],
+    })
+    if (canceled || filePaths.length === 0) return null
+    const buf = await fs.readFile(filePaths[0])
+    return { name: path.basename(filePaths[0]), base64: buf.toString('base64') }
+  })
+
   // Generic "save exported figure" writer. The renderer passes base64 so the
   // channel is binary-safe for PDF/EPS as well as text SVG. `filters` lets the
   // caller drive the native save dialog's file-type list.
@@ -878,6 +901,20 @@ app.whenReady().then(() => {
       try {
         const embedded = await embedDfig(payload as { carrier: 'svg' | 'png' | 'pdf'; svg?: string; data?: string })
         return { ok: true, ...embedded }
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message ?? String(err) }
+      }
+    }
+  )
+
+  // Extract a dFIG payload hidden in an exported figure (SVG / PNG / PDF).
+  // The renderer sends the picked file as base64; the sidecar auto-detects
+  // the container and returns the payload + validation notes.
+  ipcMain.handle(
+    'chem:decodeDfig',
+    async (_e, payload: { data: string; name: string }) => {
+      try {
+        return { ok: true, ...(await decodeDfig(payload)) }
       } catch (err) {
         return { ok: false, error: (err as Error)?.message ?? String(err) }
       }
