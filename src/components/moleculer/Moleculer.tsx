@@ -8,7 +8,7 @@ import { isTouchWeb, webShareOrOpen, showInAppPreview } from '../../lib/webExpor
 import { useProjectStore } from '../../store/projectStore'
 import { useConsoleStore } from '../../store/consoleStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
-import { parseCif, assignAtomsToSites, computeOrbits, buildCrystal, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, type CellParams, type BuiltCrystal } from './symmetry'
+import { parseCif, assignAtomsToSites, computeOrbits, buildCrystal, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, type CellParams, type BuiltCrystal } from './symmetry'
 import type { MoleculeView } from '../../types'
 import { optimize3D, exportStructure } from '../../lib/rdkitUtils'
 import { exportFormatRegistry } from '../../plugins/registry'
@@ -917,6 +917,11 @@ export default function Moleculer({ docId }: { docId: string }) {
   // Extra-info source editor: which format to parse the edited text as.
   // null = follow the currently loaded model's format; an explicit choice overrides it.
   const [srcFormat, setSrcFormat] = useState<string | null>(null)
+  // Structured unit-cell inputs shown above the raw source editor when the
+  // loaded format actually carries a cell (CIF / POSCAR). Editing these only
+  // replaces the 6 cell fields in the source; everything else stays verbatim.
+  const [cellInputs, setCellInputs] = useState<CellParams | null>(null)
+  const [sourceError, setSourceError] = useState('')
   // Live debug overlays: world-coordinate under the cursor, and the on-screen
   // direction of the X/Y/Z axes (so the placement-offset bug is easy to see).
   const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
@@ -1736,9 +1741,20 @@ export default function Moleculer({ docId }: { docId: string }) {
     return varZ <= 2.0
   }
 
-  const loadModel = async (text: string, format: string, skipHistory = false, bonds?: Array<{ i: number; j: number; order?: number }>) => {
+  const loadModel = async (
+    text: string,
+    format: string,
+    skipHistory = false,
+    bonds?: Array<{ i: number; j: number; order?: number }>,
+    preserveExtras = false,
+  ): Promise<boolean> => {
     const v = viewerRef.current
-    if (!v) return
+    if (!v) return false
+    const prevSaved = { ...savedModel.current }
+    const prevSelection = [...selectedRef.current]
+    const prevBondSelection = [...selectedBondsRef.current]
+    const prevFrame = trajRef.current.current
+    const prevCount = trajRef.current.count
     // Drop any selection from a previously loaded molecule — serials no longer
     // match and a stale selection would otherwise surface 3Dmol's built-in
     // (orange) bond rendering on import (follow-ups #99/#101 "yellow lines").
@@ -1747,10 +1763,13 @@ export default function Moleculer({ docId }: { docId: string }) {
     savedModel.current = { text, format, bonds }
     // A fresh structure replaces the previous molecule: stop any running
     // animation and drop the old charge-density volume (it no longer
-    // corresponds to the new geometry).
-    if (viewerRef.current && viewerRef.current.isAnimated?.()) viewerRef.current.stopAnimate()
-    setTraj((p) => ({ ...p, count: 1, current: 0, playing: false }))
-    if (volDataRef.current) removeVolumeData()
+    // corresponds to the new geometry). In-source edits (cell / text Apply)
+    // preserve the volume, manual bonds and trajectory frame instead.
+    if (!preserveExtras) {
+      if (viewerRef.current && viewerRef.current.isAnimated?.()) viewerRef.current.stopAnimate()
+      setTraj((p) => ({ ...p, count: 1, current: 0, playing: false }))
+      if (volDataRef.current) removeVolumeData()
+    }
     try {
       v.clear()
       // For CIF we generate the unit-cell contents OURSELVES via buildCrystal()
@@ -1969,17 +1988,39 @@ export default function Moleculer({ docId }: { docId: string }) {
     v.render()
     setStatus('ready')
     setSourceText(text)
-    // Restore a frame saved in the persisted MoleculeView, if any. Done after
-    // the scene is built so the viewer, its bonds and the indicator all land
-    // on the right frame together.
+    setSrcFormat(null)
+    setCellInputs(cellOfText(text, format))
+    setSourceError('')
+    // Restore a frame saved in the persisted MoleculeView, or the frame the
+    // user was on before an in-source edit. Done after the scene is built so
+    // the viewer, its bonds and the indicator all land on the right frame.
+    if (preserveExtras && prevCount > 1 && trajRef.current.count > 1 && pendingFrameRef.current == null) {
+      pendingFrameRef.current = Math.min(prevFrame, trajRef.current.count - 1)
+    }
     if (pendingFrameRef.current != null && traj.count > 1) {
       const fr = pendingFrameRef.current
       pendingFrameRef.current = null
       applyFrame(fr)
     }
     persistView(skipHistory)
+    return true
     } catch (err) {
       console.error('[Moleculer] loadModel failed:', text.slice(0, 80), err)
+      const msg = (err as Error)?.message ?? String(err)
+      savedModel.current = prevSaved
+      selectedRef.current = new Set(prevSelection)
+      selectedBondsRef.current = new Set(prevBondSelection)
+      if (prevSaved.text && prevSaved.text !== text) {
+        try { await loadModel(prevSaved.text, prevSaved.format, true, prevSaved.bonds, true) } catch { /* keep last good scene */ }
+      }
+      // Recovery reloads the last good text internally — keep the user's failed
+      // draft in the textarea so they can fix the typo instead of retyping.
+      if (preserveExtras) setSourceText(text)
+      const errMsg = `${t('moleculer.source.applyFailed')}: ${msg}`
+      setSourceError(errMsg)
+      setStatus('error')
+      notify?.(errMsg)
+      return false
     }
   }
 
@@ -4089,6 +4130,57 @@ export default function Moleculer({ docId }: { docId: string }) {
     </>
   )
 
+  // ---- Extra-info source editor actions --------------------------------
+  const activeSrcFormat = srcFormat ?? savedModel.current.format
+  const cellSupported = activeSrcFormat === 'cif' || activeSrcFormat === 'poscar'
+    || activeSrcFormat === 'vasp' || activeSrcFormat === 'contcar'
+
+  // Apply raw source text without clobbering the user's draft on failure.
+  const applySourceSafe = async () => {
+    const raw = sourceText.trim()
+    if (!raw) return
+    setSourceError('')
+    // Catch obvious garbage before 3Dmol throws a low-level parsing error.
+    const obviouslyBroken = (activeSrcFormat === 'cif' && !/_atom_site/.test(raw))
+      || ((activeSrcFormat === 'poscar' || activeSrcFormat === 'vasp') && raw.split(/\r?\n/).length < 8)
+    if (obviouslyBroken) {
+      const msg = t('moleculer.source.applyFailed')
+      setSourceError(msg)
+      notify?.(msg)
+      return
+    }
+    try {
+      await loadModel(sourceText, activeSrcFormat, false, savedModel.current.bonds, true)
+    } catch (err) {
+      const msg = (err as Error)?.message ?? String(err)
+      const errMsg = `${t('moleculer.source.applyFailed')}: ${msg}`
+      setSourceError(errMsg)
+      notify?.(errMsg)
+    }
+  }
+
+  // Apply the 6 structured cell fields by editing ONLY those values in the
+  // source text, then running the same loadModel path (preserving extras).
+  const onApplyCell = async () => {
+    if (!cellInputs || !cellSupported) return
+    if (!isValidCell(cellInputs)) {
+      const msg = t('moleculer.cell.invalid')
+      setSourceError(msg)
+      notify?.(msg)
+      return
+    }
+    const next = replaceCellInText(sourceText || savedModel.current.text, activeSrcFormat, cellInputs)
+    if (!next) {
+      const msg = t('moleculer.cell.invalid')
+      setSourceError(msg)
+      notify?.(msg)
+      return
+    }
+    setSourceError('')
+    setSourceText(next)
+    await loadModel(next, activeSrcFormat, false, savedModel.current.bonds, true)
+  }
+
   // ---- Top toolbar ------------------------------------------------------
   const toolbar = (
     <>
@@ -4855,11 +4947,55 @@ export default function Moleculer({ docId }: { docId: string }) {
       <ViewerStatusBar
         left={
           <ExtraInfoButton width={480}>
+            {cellSupported && cellInputs && (
+              <div style={{ marginBottom: 10, paddingBottom: 8, borderBottom: '0.5px solid var(--border-tertiary)' }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.cellParams')}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                  {([
+                    ['a', 'Å'], ['b', 'Å'], ['c', 'Å'],
+                    ['alpha', '°'], ['beta', '°'], ['gamma', '°'],
+                  ] as Array<[keyof CellParams, string]>).map(([field, unit]) => (
+                    <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-secondary)' }}>
+                      <span style={{ minWidth: 26 }}>{field === 'alpha' ? 'α' : field === 'beta' ? 'β' : field === 'gamma' ? 'γ' : field}</span>
+                      <input
+                        type="number"
+                        step="any"
+                        data-testid={`cell-${field}`}
+                        value={cellInputs[field]}
+                        onChange={(e) => {
+                          const val = Number(e.target.value)
+                          setCellInputs((p) => p ? { ...p, [field]: val } : p)
+                        }}
+                        style={{
+                          width: '100%', minWidth: 0, padding: '2px 4px', borderRadius: 4,
+                          border: '0.5px solid var(--border-tertiary)',
+                          background: 'var(--bg-secondary)', color: 'var(--text-primary)',
+                          fontSize: 11,
+                        }}
+                      />
+                      <span style={{ color: 'var(--text-tertiary)' }}>{unit}</span>
+                    </label>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
+                  <button type="button" data-testid="cell-apply" onClick={() => void onApplyCell()}>
+                    {t('moleculer.cell.apply')}
+                  </button>
+                </div>
+              </div>
+            )}
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.source')}</div>
             <textarea
               spellCheck={false}
               value={sourceText}
-              onChange={(e) => setSourceText(e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value
+                setSourceText(v)
+                if (cellSupported) {
+                  const c = cellOfText(v, activeSrcFormat)
+                  if (c) setCellInputs(c)
+                }
+              }}
               style={{
                 width: '100%',
                 minHeight: 240,
@@ -4879,12 +5015,17 @@ export default function Moleculer({ docId }: { docId: string }) {
               }}
               placeholder={t('moleculer.noSource')}
             />
+            {sourceError && (
+              <div data-testid="source-error" style={{ fontSize: 11, color: 'var(--danger, #d62728)', marginTop: 6, lineHeight: 1.4 }}>
+                {sourceError}
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
               <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
-                {((srcFormat ?? savedModel.current.format) || '?').toUpperCase()} · {sourceText ? sourceText.split('\n').length : 0} lines
+                {(activeSrcFormat || '?').toUpperCase()} · {sourceText ? sourceText.split('\n').length : 0} lines
               </span>
               <select
-                value={srcFormat ?? savedModel.current.format}
+                value={activeSrcFormat}
                 onChange={(e) => setSrcFormat(e.target.value)}
                 title={t('moleculer.formatHint')}
                 style={{ fontSize: 11, padding: '2px 4px', borderRadius: 4, border: '0.5px solid var(--border-tertiary)' }}
@@ -4896,6 +5037,9 @@ export default function Moleculer({ docId }: { docId: string }) {
                 <option value="sdf">SDF</option>
                 <option value="pqr">PQR</option>
                 <option value="mol2">MOL2</option>
+                <option value="poscar">POSCAR</option>
+                <option value="extxyz">Extended XYZ</option>
+                <option value="gjf">GJF</option>
               </select>
               <div style={{ flex: 1 }} />
               <button
@@ -4903,8 +5047,9 @@ export default function Moleculer({ docId }: { docId: string }) {
                 onClick={() => navigator.clipboard?.writeText(sourceText)}
               >{t('dataviewer.copy')}</button>
               <button
+                data-testid="source-apply"
                 disabled={!sourceText}
-                onClick={() => loadModel(sourceText, srcFormat ?? savedModel.current.format)}
+                onClick={() => void applySourceSafe()}
               >{t('moleculer.apply')}</button>
             </div>
           </ExtraInfoButton>

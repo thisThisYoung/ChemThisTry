@@ -437,6 +437,107 @@ export function cellFromCif(text: string): CellParams | null {
   }
 }
 
+// Validate a user-edited unit cell: positive lengths, physically possible
+// angles, and a non-degenerate cell volume (same volume factor as
+// fracToCartMatrix / writeVasp).
+export function isValidCell(cell: CellParams): boolean {
+  const { a, b, c, alpha, beta, gamma } = cell
+  if (![a, b, c, alpha, beta, gamma].every(Number.isFinite)) return false
+  if (a <= 0 || b <= 0 || c <= 0) return false
+  if (alpha <= 0 || alpha >= 180 || beta <= 0 || beta >= 180 || gamma <= 0 || gamma >= 180) return false
+  const r = Math.PI / 180
+  const ca = Math.cos(alpha * r), cb = Math.cos(beta * r), cg = Math.cos(gamma * r)
+  return 1 - ca * ca - cb * cb - cg * cg + 2 * ca * cb * cg > 1e-6
+}
+
+const CELL_FIELDS: Array<[keyof CellParams, string]> = [
+  ['a', '_cell_length_a'], ['b', '_cell_length_b'], ['c', '_cell_length_c'],
+  ['alpha', '_cell_angle_alpha'], ['beta', '_cell_angle_beta'], ['gamma', '_cell_angle_gamma'],
+]
+
+function replaceCifCell(text: string, cell: CellParams): string | null {
+  let out = text
+  for (const [field, key] of CELL_FIELDS) {
+    const num = field === 'alpha' || field === 'beta' || field === 'gamma'
+      ? cell[field].toFixed(4) : cell[field].toFixed(6)
+    const re = new RegExp(`^(\\s*${key}\\s+)(\\S+)`, 'm')
+    if (re.test(out)) {
+      out = out.replace(re, `$1${num}`)
+    } else if (field === 'alpha' || field === 'beta' || field === 'gamma') {
+      // CIF allows omitted angles (implicitly 90°): insert the first one after
+      // _cell_length_c (or the data_ header) so the requested angle is kept.
+      const anchor = /^(\s*_cell_length_c\s+\S+.*)$/m
+      if (anchor.test(out)) out = out.replace(anchor, `$1\n${key}    ${num}`)
+      else if (/^data_/m.test(out)) out = out.replace(/^(data_.*)$/m, `$1\n${key}    ${num}`)
+      else return null
+    } else {
+      return null
+    }
+  }
+  const parsed = cellFromCif(out)
+  if (!parsed) return null
+  const close = (x: number, y: number) => Math.abs(x - y) < 1e-3
+  if (CELL_FIELDS.some(([f]) => !close(parsed[f], cell[f]))) return null
+  return out
+}
+
+function replaceVaspCell(text: string, cell: CellParams): string | null {
+  const lines = text.split(/\r?\n/)
+  let i = 0
+  while (i < lines.length && lines[i].trim() === '') i++
+  if (i >= lines.length) return null
+  i++ // comment line
+  while (i < lines.length && lines[i].trim() === '') i++
+  if (i >= lines.length) return null
+  const scaleTok = lines[i].trim().split(/\s+/)
+  let scale = 1
+  let perVec: number[] | null = null
+  if (scaleTok.length >= 3) {
+    const nums = scaleTok.map(Number)
+    if (nums.every((n) => Number.isFinite(n) && n > 0)) perVec = nums
+  } else {
+    const n = Number(scaleTok[0])
+    if (Number.isFinite(n) && n !== 0) scale = n
+  }
+  i++
+  const vecIdx: number[] = []
+  for (let k = 0; k < 3; k++) {
+    while (i < lines.length && lines[i].trim() === '') i++
+    if (i >= lines.length) return null
+    vecIdx.push(i++)
+  }
+  const vecs = cellToVectors(cell)
+  for (let k = 0; k < 3; k++) {
+    const s = perVec ? perVec[k] : scale
+    const orig = lines[vecIdx[k]]
+    const comment = orig.includes('#') ? ' ' + orig.slice(orig.indexOf('#')) : ''
+    lines[vecIdx[k]] = vecs[k].map((x) => (x / s).toFixed(10)).join(' ') + comment
+  }
+  const out = lines.join('\n')
+  const parsed = parseVasp(out)
+  if (!parsed) return null
+  const close = (x: number, y: number) => Math.abs(x - y) < 1e-3
+  if (!CELL_FIELDS.some(([f]) => !close(parsed.cell[f], cell[f]))) return null
+  return out
+}
+
+/** Read the unit cell from a structure source text, when the format has one. */
+export function cellOfText(text: string, format: string): CellParams | null {
+  if (format === 'cif') return cellFromCif(text)
+  if (format === 'poscar' || format === 'vasp' || format === 'contcar') return parseVasp(text)?.cell ?? null
+  return null
+}
+
+/** Replace ONLY the cell parameters in a CIF / POSCAR source, keeping all
+ *  symmetry operations, atom sites and comments byte-for-byte intact.
+ *  Returns null for unsupported formats or invalid cell values. */
+export function replaceCellInText(text: string, format: string, cell: CellParams): string | null {
+  if (!isValidCell(cell)) return null
+  if (format === 'cif') return replaceCifCell(text, cell)
+  if (format === 'poscar' || format === 'vasp' || format === 'contcar') return replaceVaspCell(text, cell)
+  return null
+}
+
 export interface BuiltAtom {
   elem: string
   x: number
