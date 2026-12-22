@@ -152,7 +152,6 @@ const ja = {
   'appmenu.plugins': 'プラグイン',
   'appmenu.new': '新規',
   'appmenu.newProject': '新規プロジェクト…',
-  'appmenu.importMolecule': '分子をインポート…',
   'appmenu.saveAs': '名前を付けて保存…',
   'appmenu.closeTab': 'タブを閉じる',
   'appmenu.preferences': '環境設定',

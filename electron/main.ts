@@ -7,8 +7,6 @@ import { writeProject, readProject, type ProjectData } from './projectDb'
 import { insertPngIntoSlide } from './pptInsert'
 import { setupAutoUpdater, registerUpdateIpc } from './update'
 import { registerAgentIpc, maybeForceStartAgentServer, stopAgentServer } from './agentServer'
-import { extractVestaStructure } from '../src/components/moleculer/symmetry'
-
 // Dev-only escape hatch for sandboxed/CI shells (e.g. some remote or
 // containerized dev environments) where Electron's GPU process cannot
 // initialize — it crashes with "GPU process isn't usable. Goodbye." and the
@@ -277,7 +275,6 @@ function buildAppMenu(): Menu {
       accelerator: 'CmdOrCtrl+I',
       click: () => sendAction('import-file'),
     },
-    { label: L('appmenu.importMolecule', 'Import Molecule…'), click: () => sendAction('import-molecule') },
     { type: 'separator' },
     { label: L('menubar.saveProject', 'Save'), accelerator: 'CmdOrCtrl+S', click: () => sendAction('save') },
     {
@@ -642,35 +639,6 @@ app.whenReady().then(() => {
     if (canceled || !filePath) return null
     await fs.writeFile(filePath, payload.content, 'utf-8')
     return filePath
-  })
-
-  // Open a .mlcl / .cif / .pdb / .xyz / .vasp / .poscar / .contcar / .vesta file
-  // for the Moleculer viewer.
-  ipcMain.handle('molecule:openFile', async () => {
-    if (!mainWindow) return null
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-      properties: ['openFile'],
-      filters: [
-        { name: 'ChemThisTry Molecule', extensions: ['mlcl'] },
-        {
-          name: 'Structure',
-          extensions: ['cif', 'pdb', 'xyz', 'mol', 'mol2', 'sdf', 'vesta', 'vasp', 'poscar', 'contcar'],
-        },
-        { name: 'All', extensions: ['*'] },
-      ],
-    })
-    if (canceled || filePaths.length === 0) return null
-    const lower = filePaths[0].toLowerCase()
-    // .vesta is a ZIP archive — unzip and return the embedded POSCAR/CIF text
-    // plus its detected format so the renderer can parse it directly.
-    if (lower.endsWith('.vesta')) {
-      const buf = await fs.readFile(filePaths[0])
-      const ex = extractVestaStructure(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength))
-      if (!ex) return null
-      return { path: filePaths[0], text: ex.text, format: ex.format, bonds: ex.bonds }
-    }
-    const text = await fs.readFile(filePaths[0], 'utf-8')
-    return { path: filePaths[0], text }
   })
 
   // Real 3D embedding + MMFF/UFF minimization via the native Python RDKit

@@ -14,8 +14,7 @@
  *   • chem:fit                 → POST /api/fit          (scipy curve_fit)
  *   • chem:convertVector       → POST /api/convertVector(cairosvg EPS/PDF/PNG)
  *   • project:save/load/...    → browser localStorage (IndexedDB-ready)
- *   • export:saveFile          → browser download
- *   • molecule:openFile / plugin:openFile → <input type=file> picker
+ *   • export:saveFile / molecule:saveFile → file download
  *   • menu:action / app:* / theme:changed → in-browser event bus + shortcuts
  *
  * All chemistry/science work is delegated to the FastAPI backend (server/),
@@ -417,12 +416,6 @@ async function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
         defaultName: defaultName ?? 'molecule',
         base64: contentToBase64(content ?? ''),
       })
-    }
-
-    case 'molecule:openFile': {
-      const r = await pickTextFile('.mlcl,.cif,.pdb,.xyz,.mol,.mol2,.sdf,.vesta,.vasp,.poscar,.contcar')
-      if (!r) return null
-      return { path: r.name, text: r.text, format: detectStructureFormat(r.name) }
     }
 
     case 'plugin:openFile': {

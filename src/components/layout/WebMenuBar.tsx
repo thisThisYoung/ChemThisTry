@@ -181,9 +181,6 @@ export default function WebMenuBar() {
     // the picked file(s) through the same extension router as drag-and-drop.
     { kind: 'action', label: t('menubar.import'), action: 'import-file' },
   ]
-  if (native) {
-    fileItems.push({ kind: 'action', label: t('appmenu.importMolecule'), action: 'import-molecule' })
-  }
   fileItems.push(
     { kind: 'separator' },
     { kind: 'action', label: t('menubar.saveProject'), action: 'save' },

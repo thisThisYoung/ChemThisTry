@@ -251,7 +251,6 @@ const en = {
   'appmenu.plugins': 'Plugins',
   'appmenu.new': 'New',
   'appmenu.newProject': 'New Project…',
-  'appmenu.importMolecule': 'Import Molecule…',
   'appmenu.saveAs': 'Save As…',
   'appmenu.closeTab': 'Close Tab',
   'appmenu.preferences': 'Preferences',

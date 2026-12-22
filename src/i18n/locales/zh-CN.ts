@@ -251,7 +251,6 @@ const zhCN = {
   'appmenu.plugins': '插件',
   'appmenu.new': '新建',
   'appmenu.newProject': '新建工程…',
-  'appmenu.importMolecule': '导入分子…',
   'appmenu.saveAs': '另存为…',
   'appmenu.closeTab': '关闭标签页',
   'appmenu.preferences': '偏好设置',

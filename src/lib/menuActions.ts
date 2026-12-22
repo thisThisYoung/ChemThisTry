@@ -62,10 +62,9 @@ function pickFilesViaInput(): Promise<File[]> {
  * This is the single source of truth for "what does action X do". It is used
  * both by the Electron native-menu bridge (see `installMenuBridge`) and by the
  * renderer-side dropdown menu (`WebMenuBar`) so desktop and web/HarmonyOS share
- * identical behavior. Actions that inherently require a native host (e.g.
- * `import-molecule`, which opens a native file dialog) guard themselves and
- * simply no-op when `window.electron` is unavailable — callers on web/HarmonyOS
- * should also omit those items from the menu (see `WebMenuBar`).
+ * identical behavior. Actions that inherently require a native host guard
+ * themselves and simply no-op when `window.electron` is unavailable — callers
+ * on web/HarmonyOS should also omit those items from the menu (see `WebMenuBar`).
  */
 export function dispatchMenuAction(action: string): void {
   const project = useProjectStore.getState()
@@ -114,41 +113,6 @@ export function dispatchMenuAction(action: string): void {
           await importOsFiles(files)
         } catch (e) {
           console.error('[menu] import-file failed', e)
-        }
-      })()
-      break
-    }
-    case 'import-molecule': {
-      // Open a structure file (CIF/PDB/MOL/SDF/XYZ/MLCL) via the native
-      // dialog and load it into a fresh Molecule document.
-      void (async () => {
-        if (!window.electron) return
-        try {
-          const res = (await window.electron.ipcRenderer.invoke(
-            'molecule:openFile',
-          )) as { path: string; text: string; format?: string; bonds?: Array<{ i: number; j: number; order?: number }> } | null
-          if (!res || !res.text) return
-          const name = res.path.split(/[\\/]/).pop() ?? 'molecule'
-          const lower = name.toLowerCase()
-          const base = lower.replace(/\.[^.]+$/, '')
-          let format = res.format ?? 'pdb'
-          if (!res.format) {
-            if (lower.endsWith('.cif')) format = 'cif'
-            else if (lower.endsWith('.xyz')) format = 'xyz'
-            else if (lower.endsWith('.mol') || lower.endsWith('.mol2')) format = 'mol'
-            else if (lower.endsWith('.sdf')) format = 'sdf'
-            else if (lower.endsWith('.pqr')) format = 'pqr'
-            else if (lower.endsWith('.mlcl')) format = 'mlcl'
-            else if (lower.endsWith('.vasp') || lower.endsWith('.poscar') || lower.endsWith('.contcar')) format = 'poscar'
-            else if (base === 'poscar' || base === 'contcar') format = 'poscar'
-            else if (lower.endsWith('.vesta')) format = 'poscar'
-          }
-          const doc = project.addDoc('molecule', sanitizeDocName(`Molecule - ${name}`))
-          project.setMolecule(doc.id, { text: res.text, format, bonds: res.bonds })
-          workspace.openDoc(doc)
-          project.requestSelectDoc(doc.id)
-        } catch (e) {
-          console.error('[menu] import-molecule failed', e)
         }
       })()
       break

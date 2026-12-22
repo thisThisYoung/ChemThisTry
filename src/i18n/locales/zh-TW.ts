@@ -152,7 +152,6 @@ const zhTW = {
   'appmenu.plugins': '外掛',
   'appmenu.new': '新增',
   'appmenu.newProject': '新建工程…',
-  'appmenu.importMolecule': '匯入分子…',
   'appmenu.saveAs': '另存為…',
   'appmenu.closeTab': '關閉分頁',
   'appmenu.preferences': '偏好設定',

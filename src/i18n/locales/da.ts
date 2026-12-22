@@ -152,7 +152,6 @@ const da = {
   'appmenu.plugins': 'Plugins',
   'appmenu.new': 'Ny',
   'appmenu.newProject': 'Nyt projekt…',
-  'appmenu.importMolecule': 'Importer molekyle…',
   'appmenu.saveAs': 'Gem som…',
   'appmenu.closeTab': 'Luk fane',
   'appmenu.preferences': 'Præferencer',

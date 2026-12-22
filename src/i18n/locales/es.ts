@@ -152,7 +152,6 @@ const es = {
   'appmenu.plugins': 'Complementos',
   'appmenu.new': 'Nuevo',
   'appmenu.newProject': 'Nuevo proyecto…',
-  'appmenu.importMolecule': 'Importar molécula…',
   'appmenu.saveAs': 'Guardar como…',
   'appmenu.closeTab': 'Cerrar pestaña',
   'appmenu.preferences': 'Preferencias',

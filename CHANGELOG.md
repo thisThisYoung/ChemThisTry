@@ -11,6 +11,8 @@
 
 * **文件菜单「导入…」（Cmd/Ctrl+I）**：一个入口导入所有支持的文件格式——分子/晶体（.cif .pdb .xyz .mol .mol2 .sdf .pqr .mlcl .gjf .vesta .vasp .poscar .contcar）、结构式（.cdx .cdxml .smi .smiles .rxn .inchi .ket .cml）、数据表（.csv .tsv .tab .txt .dat .prn）、图片（.png .jpg .jpeg .gif .bmp .webp .svg .tif .tiff）、文章（.md .markdown）。按扩展名自动识别归属模块（Sketcher / Moleculer / 数据导入对话框 / 画布 / 文章），与拖拽打开共用同一套路由，无需手动选择类型。Web 与鸿蒙端同步支持（快捷键 / 隐藏文件选择器）。
 
+* **菜单精简**：随「导入…」上线，文件菜单中原「导入分子…」移除——结构文件由「导入…」按扩展名自动路由到 Moleculer，行为与拖拽打开一致。
+
 ***
 
 ## [0.2.0] - 2026-12-09
