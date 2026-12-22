@@ -637,7 +637,7 @@ const fr = {
   'canvas.alignBottom': 'Aligner en bas',
   'canvas.textAlign': 'Alignement du texte',
   'canvas.page': 'Page',
-  'canvas.imageNote': 'Déclaration de figure',
+  'canvas.imageNote': 'Légende de la figure',
   'canvas.imageNotePlaceholder': 'Décrivez cette figure/image ; elle accompagne l\'image exportée (PNG/SVG/PDF)…',
   'canvas.chunks.empty': 'Aucune information héritée pour le moment. Les figures exportées vers ce canevas (graphique / structure / molécule / flux) deviennent des blocs modifiables.',
   'canvas.chunks.kind.graph': 'Graphique',

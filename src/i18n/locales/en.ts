@@ -739,7 +739,7 @@ const en = {
   'canvas.alignBottom': 'Align bottom',
   'canvas.textAlign': 'Text alignment',
   'canvas.page': 'Page',
-  'canvas.imageNote': 'Image declaration',
+  'canvas.imageNote': 'Image caption',
   'canvas.imageNotePlaceholder': 'Describe this figure/image; it travels with the exported PNG/SVG/PDF…',
   'canvas.chunks.empty': 'No inherited info yet. Figures exported to this canvas from a graph/sketch/molecule/flow viewer land here as editable info blocks.',
   'canvas.chunks.kind.graph': 'Chart',
