@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ZoomIn, ZoomOut, Maximize2, Info } from 'lucide-react'
+import { ZoomIn, ZoomOut, Maximize2, Info, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useUiLayoutStore } from '../../store/uiLayoutStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
 import { useResizeDrag } from '../../lib/useResizeDrag'
@@ -364,7 +364,9 @@ export function ToolButton({
           aria-label={title}
           onTouchStart={(e) => e.stopPropagation()}
           onClick={handleCaretClick}
-        />
+        >
+          <ChevronDown className="tool-btn-caret-icon" size={9} strokeWidth={2.5} aria-hidden />
+        </span>
       )}
     </button>
   )
@@ -429,7 +431,7 @@ export default function ViewerFrame({
           title={t('viewer.collapsePanel')}
           onClick={() => setPnOpen(false)}
         >
-          ›
+          <ChevronRight size={14} strokeWidth={2} aria-hidden />
         </button>
         <div className="viewer-panel-inner">{panel}</div>
       </div>
@@ -440,7 +442,7 @@ export default function ViewerFrame({
           title={t('viewer.expandPanel')}
           onClick={() => setPnOpen(true)}
       >
-        ‹
+        <ChevronLeft size={14} strokeWidth={2} aria-hidden />
       </button>
     )
   ) : null
@@ -464,7 +466,7 @@ export default function ViewerFrame({
                 title={t('viewer.collapseToolbox')}
                 onClick={() => setTbOpen(false)}
               >
-                ‹
+                <ChevronLeft size={14} strokeWidth={2} aria-hidden />
               </button>
             </div>
           ) : (
@@ -474,7 +476,7 @@ export default function ViewerFrame({
               title={t('viewer.expandToolbox')}
               onClick={() => setTbOpen(true)}
             >
-              ›
+              <ChevronRight size={14} strokeWidth={2} aria-hidden />
             </button>
           ))}
         <div className="viewer-main">{children}</div>

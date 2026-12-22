@@ -385,7 +385,7 @@ const en = {
   'dataviewer.logY': 'Log Y axis',
   'graph.breakX': 'X axis break',
   'graph.breakY': 'Y axis break',
-  'dataviewer.plotGraph': 'Plot ▸ Graph',
+  'dataviewer.plotGraph': 'Plot › Graph',
   'dataviewer.chartType': 'Chart Type',
   'dataviewer.addFormulaCol': 'Add Formula Column',
   'dataviewer.columnName': 'Column name',

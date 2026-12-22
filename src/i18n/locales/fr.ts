@@ -286,7 +286,7 @@ const fr = {
   'dataviewer.logY': 'Axe Y logarithmique',
   'graph.breakX': 'Rupture axe X',
   'graph.breakY': 'Rupture axe Y',
-  'dataviewer.plotGraph': 'Tracer ▸ Graphique',
+  'dataviewer.plotGraph': 'Tracer › Graphique',
   'dataviewer.chartType': 'Type de graphique',
   'dataviewer.addFormulaCol': 'Ajouter une colonne calculée',
   'dataviewer.columnName': 'Nom de la colonne',

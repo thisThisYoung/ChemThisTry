@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { Terminal, Bot, ChevronDown, Send, Square, Trash2, History, ImagePlus } from 'lucide-react'
+import { Terminal, Bot, ChevronDown, ChevronUp, Send, Square, Trash2, History, ImagePlus } from 'lucide-react'
 import { useFocusStore } from '../../store/focusStore'
 import { useConsoleStore } from '../../store/consoleStore'
 import { agentChat, type ChatMessage, readImageFile } from '../../lib/agentChat'
@@ -356,8 +356,8 @@ export default function ConsolePanel() {
   const historyBlock = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 4 }}>
       <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
-          ▼ {t('console.undoStack')} ({past.length})
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 2 }}>
+          <ChevronDown size={13} strokeWidth={2} aria-hidden /> {t('console.undoStack')} ({past.length})
         </div>
         {past.length === 0 ? (
           <div style={{ fontSize: 11, color: 'var(--text-tertiary)', paddingLeft: 8 }}>{t('console.empty')}</div>
@@ -382,8 +382,8 @@ export default function ConsolePanel() {
         )}
       </div>
       <div>
-        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
-          ▲ {t('console.redoStack')} ({future.length})
+        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 2 }}>
+          <ChevronUp size={13} strokeWidth={2} aria-hidden /> {t('console.redoStack')} ({future.length})
         </div>
         {future.length === 0 ? (
           <div style={{ fontSize: 11, color: 'var(--text-tertiary)', paddingLeft: 8 }}>{t('console.empty')}</div>

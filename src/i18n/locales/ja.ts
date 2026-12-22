@@ -286,7 +286,7 @@ const ja = {
   'dataviewer.logY': 'Y軸対数',
   'graph.breakX': 'X軸ブレーク',
   'graph.breakY': 'Y軸ブレーク',
-  'dataviewer.plotGraph': 'プロット ▸ グラフ',
+  'dataviewer.plotGraph': 'プロット › グラフ',
   'dataviewer.chartType': 'グラフ種類',
   'dataviewer.addFormulaCol': '計算列を追加',
   'dataviewer.columnName': '列名',

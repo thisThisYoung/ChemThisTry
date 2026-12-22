@@ -606,23 +606,19 @@ select {
   padding: 0;
   position: relative;
 }
-/* Small caret hinting the fragment button opens a sub-level (element
-   periodic-table modal / ring-fragment menu). Mirrors .tool-btn-caret. */
-.frag-icon-btn::after {
-  content: '';
+/* Thin-line chevron hinting the fragment button opens a sub-level
+   (element periodic-table modal / ring-fragment menu). Mirrors
+   .tool-btn-caret-icon — no CSS border triangle anywhere in the UI. */
+.frag-icon-caret {
   position: absolute;
   right: 1px;
   bottom: 1px;
-  width: 0;
-  height: 0;
-  border-left: 3px solid transparent;
-  border-right: 3px solid transparent;
-  border-top: 3.5px solid var(--text-tertiary);
+  color: var(--text-tertiary);
   opacity: 0.75;
   pointer-events: none;
 }
-.frag-icon-btn.active::after {
-  border-top-color: var(--accent);
+.frag-icon-btn.active .frag-icon-caret {
+  color: var(--accent);
 }
 .frag-icon-btn:hover {
   background: var(--bg-tertiary);
@@ -1287,20 +1283,17 @@ select {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.tool-btn-caret::before {
-  content: '';
+/* Thin-line chevron (lucide) — replaces the old CSS border-top filled
+   triangle so every disclosure arrow in the app shares one visual language. */
+.tool-btn-caret-icon {
   position: absolute;
   right: 2px;
   bottom: 2px;
-  width: 0;
-  height: 0;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 4.5px solid var(--text-tertiary);
+  color: var(--text-tertiary);
   opacity: 0.85;
 }
-.tool-btn.active .tool-btn-caret::before {
-  border-top-color: var(--accent);
+.tool-btn.active .tool-btn-caret-icon {
+  color: var(--accent);
 }
 .tool-group-popup {
   position: absolute;
@@ -2825,7 +2818,7 @@ body.ctt-header-box-selecting .col-hdr-val {
 }
 .cell-ctx-menu .ctx-sub-trigger .ctx-sub-caret {
   color: var(--text-tertiary);
-  font-size: 10px;
+  flex: 0 0 auto;
 }
 .cell-ctx-menu .ctx-sub:hover .ctx-sub-trigger {
   background: var(--bg-tertiary);
@@ -5547,8 +5540,8 @@ body dialog[data-testid="info-modal-window"] > footer {
   background: var(--border-tertiary);
 }
 .web-menu .wm-caret {
-  font-size: 10px;
   opacity: 0.7;
+  flex: 0 0 auto;
 }
 .web-menu .wm-flyout {
   position: absolute;

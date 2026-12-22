@@ -386,7 +386,7 @@ const zhCN = {
   'dataviewer.logY': '对数 Y 轴',
   'graph.breakX': 'X 轴断裂',
   'graph.breakY': 'Y 轴断裂',
-  'dataviewer.plotGraph': '绘图 ▸ 图表',
+  'dataviewer.plotGraph': '绘图 › 图表',
   'dataviewer.chartType': '图表类型',
   'dataviewer.addFormulaCol': '添加公式列',
   'dataviewer.columnName': '列名',

@@ -25,7 +25,7 @@ import { cellRange, type HeaderBand, type CellAnchor, BAND_ORDER, HEADER_ROW, is
 import { isFormulaPointing, getFormulaPointingHandle } from './formulaPointing'
 import { MixedTex } from './Tex'
 import { isLatexText } from '../../lib/latex'
-import { MousePointer2, Upload, Download, Sigma, Columns3, Rows3, ArrowDownUp, Filter, Eraser, Trash2, FileText, Search } from 'lucide-react'
+import { MousePointer2, Upload, Download, Sigma, Columns3, Rows3, ArrowDownUp, Filter, Eraser, Trash2, FileText, Search, ChevronRight } from 'lucide-react'
 import { evaluateFormula, indexToColLetters, remapCellFormulaRefs } from '../../lib/columnExpr'
 import { listTemplates, applyTemplate } from '../../lib/plotTemplates'
 import { peekPendingDropFiles, takePendingDropFiles, onPendingDropFiles } from '../../lib/pendingDropImport'
@@ -4655,7 +4655,7 @@ export default function DataViewer({ docId }: { docId: string }) {
             <div className="ctx-sub">
               <div className="ctx-sub-trigger" role="menuitem" tabIndex={-1}>
                 <span>{t('dataviewer.insert')}</span>
-                <span className="ctx-sub-caret">▸</span>
+                <ChevronRight className="ctx-sub-caret" size={12} strokeWidth={2} aria-hidden />
               </div>
               <div className="ctx-sub-menu" role="menu">
                 <button type="button" onClick={() => ctxInsertColAt('left')}>
@@ -4683,7 +4683,7 @@ export default function DataViewer({ docId }: { docId: string }) {
             <div className="ctx-sub">
               <div className="ctx-sub-trigger" role="menuitem" tabIndex={-1}>
                 <span>{t('dataviewer.delete')}</span>
-                <span className="ctx-sub-caret">▸</span>
+                <ChevronRight className="ctx-sub-caret" size={12} strokeWidth={2} aria-hidden />
               </div>
               <div className="ctx-sub-menu" role="menu">
                 {!cellCtx?.headerBand && (

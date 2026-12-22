@@ -286,7 +286,7 @@ const es = {
   'dataviewer.logY': 'Eje Y logarítmico',
   'graph.breakX': 'Corte eje X',
   'graph.breakY': 'Corte eje Y',
-  'dataviewer.plotGraph': 'Graficar ▸ Gráfico',
+  'dataviewer.plotGraph': 'Graficar › Gráfico',
   'dataviewer.chartType': 'Tipo de gráfico',
   'dataviewer.addFormulaCol': 'Agregar columna de fórmula',
   'dataviewer.columnName': 'Nombre de columna',

@@ -286,7 +286,7 @@ const zhTW = {
   'dataviewer.logY': '對數 Y 軸',
   'graph.breakX': 'X 軸斷裂',
   'graph.breakY': 'Y 軸斷裂',
-  'dataviewer.plotGraph': '繪圖 ▸ 圖表',
+  'dataviewer.plotGraph': '繪圖 › 圖表',
   'dataviewer.chartType': '圖表類型',
   'dataviewer.addFormulaCol': '新增公式欄',
   'dataviewer.columnName': '欄名稱',

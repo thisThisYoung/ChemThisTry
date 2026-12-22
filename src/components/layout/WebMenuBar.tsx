@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Minus, Square, X } from 'lucide-react'
+import { Minus, Square, X, ChevronRight } from 'lucide-react'
 import { dispatchMenuAction } from '../../lib/menuActions'
 import { useHistoryStore } from '../../store/historyStore'
 import { useFocusStore } from '../../store/focusStore'
@@ -410,7 +410,7 @@ function SubMenuItem({
       onClick={() => setOpen((o) => !o)}
     >
       <span>{item.label}</span>
-      <span className="wm-caret">▸</span>
+      <ChevronRight className="wm-caret" size={12} strokeWidth={2} aria-hidden />
       {open && (
         <div className="wm-flyout">
           <MenuList items={item.items} onClose={onClose} />

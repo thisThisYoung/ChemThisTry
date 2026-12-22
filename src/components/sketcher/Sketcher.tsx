@@ -43,7 +43,7 @@ import {
 // export but may be absent from this version's .d.ts typings, so we read it off
 // the namespace with `any` to avoid a type error.
 import * as KetcherCore from 'ketcher-core'
-import { Settings, GripVertical, Eye, EyeOff, Lock, Unlock, X, FileInput, FolderOpen } from 'lucide-react'
+import { Settings, GripVertical, Eye, EyeOff, Lock, Unlock, X, FileInput, FolderOpen, ChevronDown } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
 // WORKAROUND — make `ketcherProvider.getKetcher` resilient.
@@ -5719,7 +5719,7 @@ export default function Sketcher({ docId }: { docId: string }) {
           style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28 }}
         >
           <Icon name="copy" title={t('sketcher.tool.copy')} />
-          <span style={{ marginLeft: 1, fontSize: 8, lineHeight: 1, transform: 'translateY(3px)' }}>▼</span>
+          <ChevronDown size={11} strokeWidth={2} aria-hidden style={{ marginLeft: 1, flex: '0 0 auto' }} />
         </button>
         {copyOpen && (
           <div className="tb-copy-menu" role="menu">

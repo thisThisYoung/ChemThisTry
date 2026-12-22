@@ -286,7 +286,7 @@ const da = {
   'dataviewer.logY': 'Log Y-akse',
   'graph.breakX': 'X-akse brud',
   'graph.breakY': 'Y-akse brud',
-  'dataviewer.plotGraph': 'Plot ▸ Graf',
+  'dataviewer.plotGraph': 'Plot › Graf',
   'dataviewer.chartType': 'Diagramtype',
   'dataviewer.addFormulaCol': 'Tilføj formelkolonne',
   'dataviewer.columnName': 'Kolonnenavn',

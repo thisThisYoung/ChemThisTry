@@ -29,6 +29,7 @@ import {
   Axis3d,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
 } from 'lucide-react'
 import { PeriodicTableModal, RingIcon, FragTemplate, cpk } from './fragments'
 import { AngleIcon, DihedralIcon, AddHIcon, DeleteAtomIcon } from './measureIcons'
@@ -4046,6 +4047,7 @@ export default function Moleculer({ docId }: { docId: string }) {
           onClick={() => { setElementModalOpen((o) => !o); setFragMenu(null) }}
         >
           <Atom size={18} />
+          <ChevronDown className="frag-icon-caret" size={8} strokeWidth={2.5} aria-hidden />
         </button>
         <button
           className={`frag-icon-btn${fragMenu === 'ring' ? ' active' : ''}`}
@@ -4053,6 +4055,7 @@ export default function Moleculer({ docId }: { docId: string }) {
           onClick={() => { setFragMenu(fragMenu === 'ring' ? null : 'ring'); setElementModalOpen(false) }}
         >
           {selectedRing ? <RingIcon {...ringIconProps(selectedRing)} size={18} /> : <Hexagon size={18} />}
+          <ChevronDown className="frag-icon-caret" size={8} strokeWidth={2.5} aria-hidden />
         </button>
         {elementModalOpen && (
           <PeriodicTableModal
@@ -4820,13 +4823,13 @@ export default function Moleculer({ docId }: { docId: string }) {
             ⏮
           </button>
           <button type="button" className="panel-btn" title={t('moleculer.timeline.prev')} onClick={() => setTrajFrame(traj.current - 1)}>
-            ◀
+            <ChevronLeft size={14} strokeWidth={2} aria-hidden />
           </button>
           <span style={{ minWidth: 92, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
             {t('moleculer.frameCount').replace('{current}', String(traj.current + 1)).replace('{total}', String(traj.count))}
           </span>
           <button type="button" className="panel-btn" title={t('moleculer.timeline.next')} onClick={() => setTrajFrame(traj.current + 1)}>
-            ▶
+            <ChevronRight size={14} strokeWidth={2} aria-hidden />
           </button>
           <button type="button" className="panel-btn" title={t('moleculer.timeline.last')} onClick={() => setTrajFrame(traj.count - 1)}>
             ⏭
