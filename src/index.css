@@ -1118,7 +1118,10 @@ select {
   gap: 6px;
   min-width: 0;
 }
-.sketcher-toolbox .tool-btn svg,
+/* The group flyout caret is a lucide disclosure (9px, like every other
+   viewer), NOT a Ketcher glyph — keep its own size instead of letting the
+   18px Ketcher-icon rule below scale it up. */
+.sketcher-toolbox .tool-btn svg:not(.tool-btn-caret-icon),
 .sketcher-topbar .icon-btn svg {
   width: 18px;
   height: 18px;
