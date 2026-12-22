@@ -321,7 +321,7 @@ select {
   white-space: nowrap;
 }
 .gv-select-caret {
-  font-size: 12px;
+  /* lucide ChevronDown (thin-line) — icon color follows currentColor. */
   color: var(--text-tertiary);
   margin-left: 2px;
   flex: 0 0 auto;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { ChevronDown } from 'lucide-react'
 
 export interface SelectOption {
   value: string
@@ -201,7 +202,7 @@ export function Select({ value, options, onChange, minWidth, title, style, class
         disabled={disabled}
       >
         <span className="gv-select-value">{current?.label ?? value}</span>
-        <span className="gv-select-caret" aria-hidden>▾</span>
+        <ChevronDown className="gv-select-caret" size={12} strokeWidth={2} aria-hidden />
       </button>
       {open && createPortal(pop, document.body)}
     </div>
