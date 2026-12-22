@@ -2589,10 +2589,13 @@ function CanvasNoteChunksPanel({
   const chunks = useProjectStore((s) => s.docs[docId]?.noteChunks)
   const setDocNoteChunks = useProjectStore((s) => s.setDocNoteChunks)
   const list = chunks ?? []
-  // Which chunks have their Data snapshot foldout expanded. The chevron on the
-  // summary switches ChevronRight → ChevronDown (same glyph pair the layer
-  // rows / Outliner use) — the browser's native filled disclosure triangle is
-  // hidden via .chunk-details CSS.
+  // Foldout state per chunk: which chunks have their note / data section
+  // expanded. Note defaults to expanded (it is the chunk's primary text),
+  // data defaults to collapsed. The chevron on each summary switches
+  // ChevronRight → ChevronDown (same glyph pair the layer rows / Outliner
+  // use) — the browser's native filled disclosure triangle is hidden via
+  // .chunk-details CSS.
+  const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({})
   const [dataOpen, setDataOpen] = useState<Record<string, boolean>>({})
   const updateChunk = (id: string, patch: Partial<CanvasNoteChunk>) => {
     const next = list.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c))
@@ -2673,30 +2676,42 @@ function CanvasNoteChunksPanel({
               <Trash2 size={12} />
             </button>
           </div>
-          {/* 附加信息 text — editable in place (manual edit stops note sync). */}
-          <textarea
-            value={c.note}
-            placeholder={t('canvas.chunks.notePlaceholder')}
-            onChange={(e) => editChunkNote(c.id, e.target.value)}
-            rows={2}
-            style={{
-              width: '100%',
-              resize: 'none',
-              overflowY: 'auto',
-              padding: '4px 6px',
-              borderRadius: 6,
-              border: '0.5px solid var(--border-tertiary)',
-              background: 'var(--bg-primary)',
-              color: 'var(--text-primary)',
-              fontSize: 12,
-              fontFamily: 'inherit',
-              lineHeight: 1.45,
-              boxSizing: 'border-box',
-            }}
-          />
-          {/* Data snapshot — collapsed by default; TSV / SMILES / source / abstract.
-              Chevron disclosure (ChevronRight → ChevronDown) matches the Outliner
-              rows; the native filled triangle is suppressed in CSS. */}
+          {/* 附加信息 text — collapsible like the data foldout, expanded by
+              default. Editing in place (manual edit stops note sync). */}
+          <details
+            className="chunk-details"
+            open={noteOpen[c.id] ?? true}
+            onToggle={(e) => setNoteOpen((p) => ({ ...p, [c.id]: (e.target as HTMLDetailsElement).open }))}
+          >
+            <summary style={{ fontSize: 11, color: 'var(--text-tertiary)', cursor: 'pointer', userSelect: 'none' }}>
+              {noteOpen[c.id] ?? true ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              {t('canvas.chunks.note')}
+            </summary>
+            <textarea
+              value={c.note}
+              placeholder={t('canvas.chunks.notePlaceholder')}
+              onChange={(e) => editChunkNote(c.id, e.target.value)}
+              rows={2}
+              style={{
+                width: '100%',
+                resize: 'none',
+                overflowY: 'auto',
+                margin: '4px 0 0',
+                padding: '4px 6px',
+                borderRadius: 6,
+                border: '0.5px solid var(--border-tertiary)',
+                background: 'var(--bg-primary)',
+                color: 'var(--text-primary)',
+                fontSize: 12,
+                fontFamily: 'inherit',
+                lineHeight: 1.45,
+                boxSizing: 'border-box',
+              }}
+            />
+          </details>
+          {/* Data — collapsible, collapsed by default; TSV / SMILES / source /
+              abstract. Chevron disclosure (ChevronRight → ChevronDown) matches
+              the Outliner rows; the native filled triangle is suppressed in CSS. */}
           {c.data && (
             <details
               className="chunk-details"
