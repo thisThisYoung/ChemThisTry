@@ -1819,13 +1819,17 @@ export default function GraphViewer({ docId }: { docId: string }) {
         yCols: yIds,
         zCol: dimension === '3d' || chartType === 'heatmap' ? zId : undefined,
         errorCols: errCols,
+        // X error column + per-series label columns are plotted content too —
+        // the preview must reflect them, same as the canvas-side sync (#1374).
+        xErrorCol: bindingExtrasRef.current.xErrorCol,
+        labelCols: Object.keys(labelColsUi).length > 0 ? labelColsUi : bindingExtrasRef.current.labelCols,
         layerVis,
         dimension,
         chartType,
         xMin,
         xMax,
       }),
-    [dataset, xId, yIds, zId, errCols, dimension, chartType, layerVis, xMin, xMax],
+    [dataset, xId, yIds, zId, errCols, labelColsUi, dimension, chartType, layerVis, xMin, xMax],
   )
 
 
