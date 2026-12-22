@@ -42,6 +42,11 @@ export function chartDataTsv(dataset: Dataset | undefined, pc: Partial<PlotConfi
   visibleY.forEach(pushId)
   if (dimension === '3d' || chartType === 'heatmap') pushId(pc?.zCol)
   Object.values(errCols).forEach(pushId)
+  // X error column and per-series label (category) columns — both are plotted
+  // content (error whiskers / point labels), so changing either in the
+  // GraphViewer must change the snapshot too (#1374).
+  pushId(pc?.xErrorCol)
+  Object.values(pc?.labelCols ?? {}).forEach(pushId)
   const cols = wanted.map((id) => dataset.columns.find((c) => c.id === id)!).filter(Boolean)
   if (!cols.length) return ''
   // Three-band header, mirroring the DataViewer's Title / Unit / Label header
