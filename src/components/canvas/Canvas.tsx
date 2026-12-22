@@ -2803,7 +2803,7 @@ export default function Canvas({ docId }: { docId: string }) {
           const ds = datasets[dsId]
           // Manual note edits win: a chunk flagged noteEdited keeps its text.
           const note = c.noteEdited ? c.note : (ds?.note ?? '').trim()
-          const data = chartDataTsv(ds, cfg)
+          const data = chartDataTsv(ds, cfg, tRef.current)
           if (note !== c.note) upd(i, { note })
           if (data !== (c.data ?? '')) upd(i, { data: data || undefined })
         }

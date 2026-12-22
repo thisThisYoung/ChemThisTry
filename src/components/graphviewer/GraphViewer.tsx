@@ -1828,8 +1828,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
         chartType,
         xMin,
         xMax,
-      }),
-    [dataset, xId, yIds, zId, errCols, labelColsUi, dimension, chartType, layerVis, xMin, xMax],
+      }, t),
+    [dataset, xId, yIds, zId, errCols, labelColsUi, dimension, chartType, layerVis, xMin, xMax, t],
   )
 
 

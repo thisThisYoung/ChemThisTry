@@ -1,12 +1,27 @@
 import type { Dataset } from '../store/datasetStore'
 import type { PlotConfig } from '../types'
 
+/** English fallbacks for the role band when the caller has no t at hand. */
+const DEFAULT_ROLES: Record<string, string> = {
+  'chartData.role.x': 'X axis',
+  'chartData.role.y': 'Y',
+  'chartData.role.z': 'Z',
+  'chartData.role.yErr': 'Y error',
+  'chartData.role.xErr': 'X error',
+  'chartData.role.label': 'Label',
+}
+
 /**
  * TSV snapshot of the data actually drawn by a chart: the X column plus the
  * currently-visible Y series (eye toggle), plus the Z column (3D / heatmap)
  * and any error columns, with the DataViewer's three-band header (Title /
- * Unit / Label). Rows outside the configured X range are dropped for VALUE X
- * columns (category X ranges are 1-based row indices, not filterable values).
+ * Unit / Label) EXTENDED by a fourth "role" band (#1374 design): each column
+ * is tagged with its plotting role — X轴 / Y / Z / Y误差(系列) / X误差 / 标签(系列)
+ * — so the snapshot records not just the values but ALSO what each column
+ * means in the figure. Changing the error-bar or label-column assignment in
+ * the GraphViewer therefore changes the snapshot (columns and role tags).
+ * Rows outside the configured X range are dropped for VALUE X columns
+ * (category X ranges are 1-based row indices, not filterable values).
  *
  * Single source of truth shared by:
  *   - GraphViewer's "Extra Info" popover preview (chartDataText memo), and
@@ -15,8 +30,15 @@ import type { PlotConfig } from '../types'
  * Keeping both on this one function guarantees the exported snapshot and the
  * re-synced snapshot never diverge in format.
  */
-export function chartDataTsv(dataset: Dataset | undefined, pc: Partial<PlotConfig> | undefined): string {
+export function chartDataTsv(
+  dataset: Dataset | undefined,
+  pc: Partial<PlotConfig> | undefined,
+  t?: (k: string) => string,
+): string {
   if (!dataset) return ''
+  // Role tags (locale-aware when the caller passes t; English fallback).
+  const tr = t ?? ((k: string) => DEFAULT_ROLES[k] ?? k)
+  const roleName = (k: string) => tr(`chartData.role.${k}`)
   const xId = pc?.xCol ?? ''
   const yIds = pc?.yCols ?? []
   const layerVis = pc?.layerVis ?? {}
@@ -50,12 +72,28 @@ export function chartDataTsv(dataset: Dataset | undefined, pc: Partial<PlotConfi
   const cols = wanted.map((id) => dataset.columns.find((c) => c.id === id)!).filter(Boolean)
   if (!cols.length) return ''
   // Three-band header, mirroring the DataViewer's Title / Unit / Label header
-  // rows. A preview that carried only the title row looked like the unit and
-  // label rows were missing entirely.
+  // rows, plus a fourth ROLE band (see doc comment): what each column means
+  // in the figure. A preview that carried only the title row looked like the
+  // unit and label rows were missing entirely.
+  const colName = (id: string) => dataset.columns.find((c) => c.id === id)?.name ?? id
+  const roleByCol = new Map<string, Set<string>>()
+  const addRole = (id: string | undefined, role: string) => {
+    if (!id) return
+    let set = roleByCol.get(id)
+    if (!set) { set = new Set(); roleByCol.set(id, set) }
+    set.add(role)
+  }
+  addRole(xId, roleName('x'))
+  visibleY.forEach((id) => addRole(id, roleName('y')))
+  if (dimension === '3d' || chartType === 'heatmap') addRole(pc?.zCol ?? '', roleName('z'))
+  for (const [yId, eId] of Object.entries(errCols)) addRole(eId, `${roleName('yErr')}(${colName(yId)})`)
+  if (pc?.xErrorCol) addRole(pc.xErrorCol, roleName('xErr'))
+  for (const [yId, lId] of Object.entries(pc?.labelCols ?? {})) addRole(lId, `${roleName('label')}(${colName(yId)})`)
   const lines = [
     cols.map((c) => c.name).join('\t'),
     cols.map((c) => c.unit ?? '').join('\t'),
     cols.map((c) => c.label ?? '').join('\t'),
+    cols.map((c) => [...(roleByCol.get(c.id) ?? [])].join('/')).join('\t'),
   ]
   // Respect the chosen X-axis range: the preview is documented as "matches
   // what is drawn", and rows outside [xMin, xMax] are not drawn. Only filter
