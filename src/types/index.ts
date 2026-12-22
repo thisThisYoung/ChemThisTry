@@ -178,6 +178,12 @@ export interface MoleculeView {
   /** Edge-outline width (3Dmol outline `width` param; default 0.1). */
   outlineWidth: number
   selected: number[]
+  /** Display-time supercell replication (a×b×c), default [1,1,1]. */
+  supercell?: [number, number, number]
+  /** ORTEP thermal ellipsoids from CIF anisotropic displacement parameters. */
+  showThermalEllipsoids?: boolean
+  /** Ellipsoid probability contour (0.3 / 0.5 / 0.9). */
+  ellipsoidProbability?: number
   /** Opaque camera state from 3Dmol.getView(). Survives tab switches + reload. */
   camera?: Record<string, unknown>
   /** Active frame of a multi-frame document (0-based). Omitted for single

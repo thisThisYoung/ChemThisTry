@@ -8,7 +8,7 @@ import { isTouchWeb, webShareOrOpen, showInAppPreview } from '../../lib/webExpor
 import { useProjectStore } from '../../store/projectStore'
 import { useConsoleStore } from '../../store/consoleStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
-import { parseCif, assignAtomsToSites, computeOrbits, buildCrystal, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, type CellParams, type BuiltCrystal } from './symmetry'
+import { parseCif, assignAtomsToSites, computeOrbits, orbitDetails, formatSymop, cartToFrac, cellFromCif, buildCrystal, replicateCrystal, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, transformLattice, ellipsoidAxes, ellipsoidGeometry, type CellParams, type BuiltCrystal, type Matrix3, type AnisoU } from './symmetry'
 import type { MoleculeView } from '../../types'
 import { optimize3D, exportStructure } from '../../lib/rdkitUtils'
 import { exportFormatRegistry } from '../../plugins/registry'
@@ -242,6 +242,20 @@ type Measurement = {
 
 // View state kept in a single ref so the (once-registered) mouse/pick handlers
 // and the 3Dmol apply logic always read fresh values without stale closures.
+interface AtomSiteInfo {
+  siteLabel: string
+  wyckoff: string
+  wyckoffEstimated: boolean
+  multiplicity: number
+  siteSymmetryOrder: number
+  symop: string
+  translation: [number, number, number]
+  frac: [number, number, number]
+  uiso?: number
+  occupancy?: number
+  aniso?: AnisoU
+}
+
 interface ViewState {
   style: StyleKey
   atomScale: number
@@ -267,6 +281,10 @@ interface ViewState {
   renderStyle: RenderStyleKey
   outlineColor: string
   outlineWidth: number
+  /** Display-time supercell replication (a×b×c), default [1,1,1]. */
+  supercell: [number, number, number]
+  showThermalEllipsoids: boolean
+  ellipsoidProbability: number
 }
 
 const MEASURE_NEED: Record<MeasureMode, number> = { select: 0, distance: 2, angle: 3, dihedral: 4, addH: 1, deleteAtom: 1, fragment: 0 }
@@ -801,6 +819,9 @@ export default function Moleculer({ docId }: { docId: string }) {
     renderStyle: 'standard',
     outlineColor: '#000000',
     outlineWidth: 0.1,
+    supercell: [1, 1, 1],
+    showThermalEllipsoids: false,
+    ellipsoidProbability: 0.5,
   })
   const viewRef = useRef<ViewState>(ui)
   const setView = (patch: Partial<ViewState>) => {
@@ -834,6 +855,8 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [pendingCount, setPendingCount] = useState(0)
   const [activeAtom, setActiveAtom] = useState<number | null>(null)
   const [symResult, setSymResult] = useState<import('../../lib/pointGroup').SymmetryResult | null>(null)
+  const [siteInfo, setSiteInfo] = useState<Map<number, AtomSiteInfo> | null>(null)
+  const [anisoCount, setAnisoCount] = useState(0)
   // Relative zoom readout for the bottom status bar. 3Dmol has no absolute zoom
   // percentage, so we track a factor where 100% == the fitted view (zoomTo).
   // Button clicks and pinch-zoom multiply it; Reset/Fit refit and return to 100%.
@@ -922,6 +945,9 @@ export default function Moleculer({ docId }: { docId: string }) {
   // replaces the 6 cell fields in the source; everything else stays verbatim.
   const [cellInputs, setCellInputs] = useState<CellParams | null>(null)
   const [sourceError, setSourceError] = useState('')
+  const [supercellDraft, setSupercellDraft] = useState<[number, number, number]>([1, 1, 1])
+  const [matrixDraft, setMatrixDraft] = useState<Matrix3>([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+  useEffect(() => { setSupercellDraft(ui.supercell) }, [ui.supercell])
   // Live debug overlays: world-coordinate under the cursor, and the on-screen
   // direction of the X/Y/Z axes (so the placement-offset bug is easy to see).
   const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
@@ -1118,6 +1144,16 @@ export default function Moleculer({ docId }: { docId: string }) {
     // Pre-compute stick/line hidden once (avoid recreating objects in loop)
     const hideBond = { hidden: true }
     const origSet = origSerialsRef.current
+    // ORTEP: hide the isotropic ball on sites that carry anisotropic U_ij/β_ij
+    // so the thermal ellipsoid drawn in rebuildScene is the sole representation.
+    const anisoLabels = new Set<string>()
+    if (s.showThermalEllipsoids && savedModel.current.format === 'cif') {
+      try {
+        for (const site of parseCif(savedModel.current.text).sites) {
+          if (site.aniso) anisoLabels.add(site.label)
+        }
+      } catch { /* ignore malformed CIF */ }
+    }
     for (const a of matoms) {
       const serial = a.serial as number
       const ov = s.atomOverrides[serial]
@@ -1139,6 +1175,8 @@ export default function Moleculer({ docId }: { docId: string }) {
         if (!s.showBoundaryAtoms) sphere.hidden = true
         else delete sphere.hidden
       }
+      const siteLabel = serialLabelRef.current.get(serial)
+      if (anisoLabels.size > 0 && siteLabel && anisoLabels.has(siteLabel)) sphere.hidden = true
       v.setStyle({ serial }, { sphere, stick: hideBond, line: hideBond })
     }
     applyHighlights(v)
@@ -1291,6 +1329,55 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
   }
 
+  // ORTEP thermal ellipsoids: deform a unit-sphere mesh along the principal
+  // axes of the Cartesian displacement tensor U_cart = M·U_frac·Mᵀ for every
+  // site carrying _atom_site_aniso_U_ij / beta_ij. Rebuilt on every scene
+  // rebuild because removeAllShapes() clears GLShapes.
+  const drawThermalEllipsoids = (v: any) => {
+    const s = viewRef.current
+    const txt = savedModel.current.text
+    if (!s.showThermalEllipsoids || savedModel.current.format !== 'cif' || !txt) {
+      setAnisoCount(0)
+      return
+    }
+    setAnisoCount(0)
+    try {
+      const cell = cellFromCif(txt)
+      if (!cell) return
+      const parsed = parseCif(txt)
+      const anisoByLabel = new Map<string, AnisoU>()
+      for (const site of parsed.sites) if (site.aniso) anisoByLabel.set(site.label, site.aniso)
+      setAnisoCount(anisoByLabel.size)
+      if (anisoByLabel.size === 0) return
+      const ellCache = new Map<string, ReturnType<typeof ellipsoidAxes>>()
+      const matoms: any[] = modelRef.current?.atoms || []
+      const orig = origSerialsRef.current
+      for (const a of matoms) {
+        const serial = a.serial as number
+        if (orig.size > 0 && !orig.has(serial) && !s.showBoundaryAtoms) continue
+        if (s.atomOverrides[serial]?.visible === false) continue
+        const label = serialLabelRef.current.get(serial)
+        const aniso = label ? anisoByLabel.get(label) : undefined
+        if (!aniso || !label) continue
+        let ell = ellCache.get(label)
+        if (ell === undefined) {
+          ell = ellipsoidAxes(aniso, cell, s.ellipsoidProbability)
+          if (ell) ellCache.set(label, ell)
+        }
+        if (!ell) continue
+        const mesh = ellipsoidGeometry(ell, [a.x ?? 0, a.y ?? 0, a.z ?? 0], 12)
+        try {
+          const shape = v.addShape({ color: atomColorOf(s, serial, (a.elem as string) || 'X'), opacity: 0.82 })
+          shape.addCustom({ vertexArr: mesh.vertexArr, faceArr: mesh.faceArr })
+        } catch (e) {
+          console.warn('[Moleculer] thermal ellipsoid draw failed', e)
+        }
+      }
+    } catch (e) {
+      console.warn('[Moleculer] thermal ellipsoids failed', e)
+    }
+  }
+
   const rebuildScene = (v: any = viewerRef.current) => {
     if (!v) return
     v.removeAllShapes()
@@ -1357,6 +1444,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     // bottom-left corner of the viewport (see the .mol-axes overlay). It is
     // screen-fixed, not world-anchored, so it always reads the same way.
     if (s.showPolyhedra) drawPolyhedra(v)
+    drawThermalEllipsoids(v)
     for (const m of measurementsRef.current) drawMeasurement(v, m)
     if (s.showBonds !== false) drawBonds(v)
     drawSelectionOverlay(v)
@@ -1415,10 +1503,37 @@ export default function Moleculer({ docId }: { docId: string }) {
               a: c.a, b: c.b, c: c.c,
               alpha: c.alpha ?? 90, beta: c.beta ?? 90, gamma: c.gamma ?? 90,
             }
-            const asg = assignAtomsToSites(matoms4group, parsed, cell)
+            // Site assignments must use the BASE cell (not the displayed
+            // supercell): space-group operations are expressed in the
+            // conventional cell, and integer translations in assignAtomsToSites
+            // handle atoms belonging to any replicated blocks.
+            const baseCell = cellFromCif(txt) ?? cell
+            const asg = assignAtomsToSites(matoms4group, parsed, baseCell)
             // Only trust the symmetry path if it accounts for EVERY atom
             // (otherwise some atoms would be orphaned). Otherwise fall back.
             if (asg.size > 0 && asg.size === matoms4group.length) {
+              const details = orbitDetails(parsed)
+              const infoMap = new Map<number, AtomSiteInfo>()
+              for (const [serial, a] of asg) {
+                const d = details.find((x) => x.orbitIndex === a.siteIndex)
+                const atom = matoms4group.find((x: any) => x.serial === serial)
+                if (!d || !atom) continue
+                const f = cartToFrac([atom.x, atom.y, atom.z], baseCell)
+                infoMap.set(serial, {
+                  siteLabel: d.label,
+                  wyckoff: d.wyckoff,
+                  wyckoffEstimated: d.wyckoffEstimated,
+                  multiplicity: d.multiplicity,
+                  siteSymmetryOrder: d.siteSymmetryOrder,
+                  symop: formatSymop(parsed.symops[a.symopIndex] ?? parsed.symops[0]),
+                  translation: a.translation,
+                  frac: [((f[0] % 1) + 1) % 1, ((f[1] % 1) + 1) % 1, ((f[2] % 1) + 1) % 1],
+                  uiso: d.uiso,
+                  occupancy: d.occupancy,
+                  aniso: parsed.sites.find((site) => site.label === d.label)?.aniso,
+                })
+              }
+              setSiteInfo(infoMap.size > 0 ? infoMap : null)
               const bySite = new Map<number, number[]>()
               for (const [serial, a] of asg) {
                 if (!bySite.has(a.siteIndex)) bySite.set(a.siteIndex, [])
@@ -1458,6 +1573,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     } catch (e) {
       console.warn('[Moleculer] symmetry grouping failed, using clustering', e)
     }
+    if (!symGroups) setSiteInfo(null)
     let gx = 1, gy = 1, gz = 1
     if (matoms4group.length > 0) {
       const uc2 = cellRef.current ?? (modelRef.current as any)?.getCrystData?.() ?? (modelRef.current as any)?.modelData?.cryst ?? null
@@ -1646,6 +1762,9 @@ export default function Moleculer({ docId }: { docId: string }) {
       renderStyle: v.renderStyle,
       outlineColor: v.outlineColor,
       outlineWidth: v.outlineWidth,
+      supercell: v.supercell,
+      showThermalEllipsoids: v.showThermalEllipsoids,
+      ellipsoidProbability: v.ellipsoidProbability,
       selected: [...selectedRef.current],
       selectedBonds: [...selectedBondsRef.current],
       measurements: measurementsRef.current,
@@ -1816,6 +1935,12 @@ export default function Moleculer({ docId }: { docId: string }) {
         // expansion. Parse to atoms + cell and feed 3Dmol a plain XYZ doc,
         // exactly like the CIF path, so the unit-cell box renders correctly.
         try { built = parseVasp(text) } catch { built = null }
+      }
+      // Display-time supercell replication: the source text is untouched, only
+      // the rendered model + cell box + exported atoms reflect the expansion.
+      const reps = viewRef.current.supercell ?? [1, 1, 1]
+      if (built && (reps[0] !== 1 || reps[1] !== 1 || reps[2] !== 1)) {
+        try { built = replicateCrystal(built, reps as [number, number, number]) } catch { /* keep 1×1×1 */ }
       }
       // Multi-model PDB / multi-step XYZ are text multi-frame formats 3Dmol
       // loads frame-by-frame via addModelsAsFrames().
@@ -2339,6 +2464,9 @@ export default function Moleculer({ docId }: { docId: string }) {
       renderStyle: view.renderStyle === 'outline' ? 'outline' : 'standard',
       outlineColor: view.outlineColor ?? '#000000',
       outlineWidth: view.outlineWidth ?? 0.1,
+      supercell: view.supercell ?? [1, 1, 1],
+      showThermalEllipsoids: view.showThermalEllipsoids ?? false,
+      ellipsoidProbability: view.ellipsoidProbability ?? 0.5,
     }
     viewRef.current = next
     setUi(next)
@@ -3179,6 +3307,18 @@ export default function Moleculer({ docId }: { docId: string }) {
     persistView()
   }
   const onTogglePolyhedra = () => { const next = !ui.showPolyhedra; setView({ showPolyhedra: next }); rebuildScene(); persistView() }
+  const onToggleThermalEllipsoids = () => {
+    const next = !ui.showThermalEllipsoids
+    setView({ showThermalEllipsoids: next })
+    applyAllStyles(viewerRef.current)
+    rebuildScene()
+    persistView()
+  }
+  const onEllipsoidProbability = (p: number) => {
+    setView({ ellipsoidProbability: p })
+    rebuildScene()
+    persistView()
+  }
   const onToggleSpin = (next: boolean) => {
     setView({ spin: next })
     persistView()
@@ -3635,7 +3775,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         style: v.style, atomScale: v.atomScale, bondRadius: v.bondRadius, colorScheme: v.colorScheme,
         uniformColor: v.uniformColor, showUnitCell: v.showUnitCell, showAxes: v.showAxes, spin: v.spin,
         spinSpeed: v.spinSpeed, bgColor: v.bgColor, showAtoms: v.showAtoms, showBonds: v.showBonds,
-        showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices, atomOverrides: v.atomOverrides, surface: v.surface, surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle, outlineColor: v.outlineColor, outlineWidth: v.outlineWidth, selected: [...selectedRef.current],
+        showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices, atomOverrides: v.atomOverrides, surface: v.surface, surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle, outlineColor: v.outlineColor, outlineWidth: v.outlineWidth, supercell: v.supercell, showThermalEllipsoids: v.showThermalEllipsoids, ellipsoidProbability: v.ellipsoidProbability, selected: [...selectedRef.current],
         measurements: measurementsRef.current,
       } as MoleculeView
     })()
@@ -4181,6 +4321,27 @@ export default function Moleculer({ docId }: { docId: string }) {
     await loadModel(next, activeSrcFormat, false, savedModel.current.bonds, true)
   }
 
+  // Apply a display-time supercell without touching the source text.
+  const onApplySupercell = async (reps: [number, number, number]) => {
+    const next = reps.map((n) => Math.max(1, Math.min(8, Math.round(Number(n) || 1)))) as [number, number, number]
+    setView({ supercell: next })
+    await loadModel(savedModel.current.text, savedModel.current.format, false, savedModel.current.bonds, true)
+  }
+
+  // Rewrite the structure source under a new lattice basis (a',b',c') = P·(a,b,c).
+  const onApplyTransform = async () => {
+    const next = transformLattice(sourceText || savedModel.current.text, activeSrcFormat, matrixDraft)
+    if (!next) {
+      const msg = t('moleculer.cell.invalid')
+      setSourceError(msg)
+      notify?.(msg)
+      return
+    }
+    setSourceError('')
+    setSourceText(next)
+    await loadModel(next, activeSrcFormat, false, savedModel.current.bonds, true)
+  }
+
   // ---- Top toolbar ------------------------------------------------------
   const toolbar = (
     <>
@@ -4277,7 +4438,12 @@ export default function Moleculer({ docId }: { docId: string }) {
                     <div key={`${g.elem}${gi}|${g.fx}|${g.fy}|${g.fz}`} className={`atom-row${selCount > 0 ? ' active' : ''}`} onClick={() => {
                       const set = selectedRef.current
                       if (selCount === g.count) { g.serials.forEach((s) => set.delete(s)) }
-                      else { g.serials.forEach((s) => set.add(s)) }
+                      else {
+                        g.serials.forEach((s) => set.add(s))
+                        // Surface this site's crystallographic details for the
+                        // representative atom (same row the viewer sees).
+                        if (g.serials.length) setActiveAtom(g.serials[0])
+                      }
                       applyAllStyles(viewerRef.current); persistView()
                     }}>
                       <span className="swatch" style={{ background: col }} />
@@ -4412,6 +4578,36 @@ export default function Moleculer({ docId }: { docId: string }) {
           </label>
         </div>
       )}
+      {activeAtom != null && siteInfo?.get(activeAtom) && (() => {
+        const si = siteInfo.get(activeAtom)!
+        const fmt3 = (v: [number, number, number]) => v.map((x) => x.toFixed(4)).join(', ')
+        return (
+          <div className="atom-prop" data-testid="site-details">
+            <div className="panel-label">Crystallographic site</div>
+            <div className="row"><span>Site</span><span>{si.siteLabel}</span></div>
+            <div className="row">
+              <span>Wyckoff</span>
+              <span>{si.wyckoff}{si.wyckoffEstimated ? ' (est.)' : ''}</span>
+            </div>
+            <div className="row"><span>Multiplicity</span><span>{si.multiplicity}</span></div>
+            <div className="row"><span>Site symmetry</span><span>order {si.siteSymmetryOrder}</span></div>
+            <div className="row"><span>Operation</span><span style={{ fontSize: 10 }}>{si.symop}</span></div>
+            <div className="row"><span>Translation</span><span>{fmt3(si.translation)}</span></div>
+            <div className="row"><span>Fractional (x,y,z)</span><span style={{ fontSize: 10 }}>{fmt3(si.frac)}</span></div>
+            {si.uiso != null && <div className="row"><span>Uiso (Å²)</span><span>{si.uiso.toFixed(4)}</span></div>}
+            {si.aniso && (
+              <div className="row">
+                <span>Aniso {si.aniso.kind === 'beta' ? 'β' : 'U'}ij</span>
+                <span style={{ fontSize: 10 }}>
+                  {[si.aniso.u11, si.aniso.u22, si.aniso.u33, si.aniso.u12, si.aniso.u13, si.aniso.u23]
+                    .map((x) => x.toFixed(3)).join(', ')}
+                </span>
+              </div>
+            )}
+            {si.occupancy != null && <div className="row"><span>Occupancy</span><span>{si.occupancy.toFixed(3)}</span></div>}
+          </div>
+        )
+      })()}
       </div>
     </div>
   )
@@ -4662,6 +4858,77 @@ export default function Moleculer({ docId }: { docId: string }) {
                       {...persistSliderProps}
                       style={{ width: '100%' }}
                     />
+                  </div>
+                )}
+                {cellInputs && (
+                  <div style={{ marginTop: 6 }}>
+                    <div className="panel-label">{t('moleculer.supercell')}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      {([0, 1, 2] as const).map((i) => (
+                        <input
+                          key={i}
+                          type="number"
+                          min={1}
+                          max={8}
+                          step={1}
+                          data-testid={`supercell-${i}`}
+                          value={supercellDraft[i]}
+                          onChange={(e) => setSupercellDraft((p) => {
+                            const n: [number, number, number] = [...p]
+                            n[i] = Number(e.target.value)
+                            return n
+                          })}
+                          style={{
+                            width: 38, padding: '2px 4px', borderRadius: 4, fontSize: 11,
+                            border: '0.5px solid var(--border-tertiary)',
+                            background: 'var(--bg-secondary)', color: 'var(--text-primary)',
+                          }}
+                        />
+                      ))}
+                      <button type="button" data-testid="supercell-apply" onClick={() => void onApplySupercell(supercellDraft)}>
+                        {t('moleculer.supercell.apply')}
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--text-tertiary)', marginTop: 3, lineHeight: 1.4 }}>
+                      {t('moleculer.supercell.hint')}
+                    </div>
+                  </div>
+                )}
+                <label className="panel-check" data-testid="thermal-ellipsoids-row">
+                  <input
+                    type="checkbox"
+                    data-testid="thermal-ellipsoids-toggle"
+                    checked={ui.showThermalEllipsoids}
+                    onChange={onToggleThermalEllipsoids}
+                  />
+                  {t('moleculer.display.thermalEllipsoids')}
+                </label>
+                {ui.showThermalEllipsoids && (
+                  <div style={{ marginLeft: 20, marginBottom: 4 }}>
+                    <div className="panel-label" style={{ fontSize: 11 }}>
+                      {t('moleculer.display.ellipsoidProbability')}
+                    </div>
+                    <select
+                      data-testid="thermal-probability"
+                      value={ui.ellipsoidProbability}
+                      onChange={(e) => onEllipsoidProbability(Number(e.target.value))}
+                      style={{
+                        padding: '2px 4px', borderRadius: 4, fontSize: 11,
+                        border: '0.5px solid var(--border-tertiary)',
+                        background: 'var(--bg-secondary)', color: 'var(--text-primary)',
+                      }}
+                    >
+                      {[0.3, 0.5, 0.9].map((p) => (
+                        <option key={p} value={p}>{Math.round(p * 100)}%</option>
+                      ))}
+                    </select>
+                    <div
+                      data-testid="thermal-ellipsoid-hint"
+                      style={{ fontSize: 10, color: 'var(--text-tertiary)', marginTop: 3, lineHeight: 1.4 }}
+                    >
+                      {t('moleculer.display.ellipsoidHint')
+                        .replace('{count}', String(anisoCount))}
+                    </div>
                   </div>
                 )}
                 <label className="panel-check">
@@ -5052,6 +5319,51 @@ export default function Moleculer({ docId }: { docId: string }) {
                 onClick={() => void applySourceSafe()}
               >{t('moleculer.apply')}</button>
             </div>
+            {cellSupported && (
+              <details style={{ marginTop: 8, fontSize: 11 }}>
+                <summary style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>{t('moleculer.transform')}</summary>
+                <div style={{ marginTop: 6 }}>
+                  {([0, 1, 2] as const).map((i) => (
+                    <div key={i} style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
+                      {([0, 1, 2] as const).map((j) => (
+                        <input
+                          key={j}
+                          type="number"
+                          step="any"
+                          data-testid={`transform-${i}-${j}`}
+                          value={matrixDraft[i][j]}
+                          onChange={(e) => setMatrixDraft((p) => {
+                            const n: Matrix3 = [[...p[0]], [...p[1]], [...p[2]]]
+                            n[i][j] = Number(e.target.value)
+                            return n
+                          })}
+                          style={{
+                            width: 46, padding: '2px 4px', borderRadius: 4, fontSize: 11,
+                            border: '0.5px solid var(--border-tertiary)',
+                            background: 'var(--bg-secondary)', color: 'var(--text-primary)',
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
+                    {([
+                      ['identity', [[1, 0, 0], [0, 1, 0], [0, 0, 1]]],
+                      ['F→P', [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]]],
+                      ['I→P', [[-0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, -0.5]]],
+                      ['C→P', [[0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1]]],
+                    ] as Array<[string, Matrix3]>).map(([label, m]) => (
+                      <button key={label} type="button" data-testid={`transform-preset-${label}`} onClick={() => setMatrixDraft(m)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" data-testid="transform-apply" onClick={() => void onApplyTransform()}>
+                    {t('moleculer.transform.apply')}
+                  </button>
+                </div>
+              </details>
+            )}
           </ExtraInfoButton>
         }
         zoomPct={Math.round(molZoom * 100)}

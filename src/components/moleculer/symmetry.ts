@@ -22,12 +22,29 @@ import { unzipSync, strFromU8 } from 'fflate'
 
 export type Lattice = 'P' | 'I' | 'F' | 'C' | 'A' | 'B' | 'R' | 'H'
 
+/** Anisotropic displacement parameters (Å² for U, 10⁻²⁰ m² for β). */
+export interface AnisoU {
+  u11: number
+  u22: number
+  u33: number
+  u12: number
+  u13: number
+  u23: number
+  /** 'U' = _atom_site_aniso_U_ij (Å²); 'beta' = _atom_site_aniso_beta_ij. */
+  kind: 'U' | 'beta'
+}
+
 export interface CifSite {
   label: string      // e.g. "Cu1"
   element: string    // e.g. "Cu"
   fx: number
   fy: number
   fz: number
+  wyckoff?: string       // _atom_site_Wyckoff_symbol, e.g. "4a"
+  multiplicity?: number  // _atom_site_symmetry_multiplicity
+  uiso?: number          // _atom_site_U_iso_or_equiv (Å²)
+  occupancy?: number     // _atom_site_occupancy
+  aniso?: AnisoU         // _atom_site_aniso_U_ij / beta_ij
 }
 
 export interface SymOp {
@@ -186,6 +203,37 @@ function readValue(text: string, name: string): string | undefined {
   return m ? stripQuotes(m[1]) : undefined
 }
 
+// Read _atom_site_aniso_U_ij or _atom_site_aniso_beta_ij (6 independent
+// components) and index them by _atom_site_aniso_label.
+function parseAnisoLoop(text: string): Map<string, AnisoU> {
+  const out = new Map<string, AnisoU>()
+  const uCols = ['_atom_site_aniso_U_11', '_atom_site_aniso_U_22', '_atom_site_aniso_U_33',
+    '_atom_site_aniso_U_12', '_atom_site_aniso_U_13', '_atom_site_aniso_U_23']
+  const bCols = ['_atom_site_aniso_beta_11', '_atom_site_aniso_beta_22', '_atom_site_aniso_beta_33',
+    '_atom_site_aniso_beta_12', '_atom_site_aniso_beta_13', '_atom_site_aniso_beta_23']
+  const loop = readLoop(text, '_atom_site_aniso_U_11') || readLoop(text, '_atom_site_aniso_beta_11')
+  if (!loop || !loop.names.includes('_atom_site_aniso_label')) return out
+  const iLabel = loop.names.indexOf('_atom_site_aniso_label')
+  const idxU = uCols.map((c) => loop.names.indexOf(c))
+  const idxB = bCols.map((c) => loop.names.indexOf(c))
+  const kind: 'U' | 'beta' = idxU.every((i) => i >= 0) ? 'U'
+    : (idxB.every((i) => i >= 0) ? 'beta' : null as unknown as 'U')
+  if (!kind) return out
+  const idx = kind === 'U' ? idxU : idxB
+  for (const row of loop.rows) {
+    const label = stripQuotes(row[iLabel] ?? '')
+    if (!label || row.length <= Math.max(...idx)) continue
+    const vals = idx.map((i) => parseFloat(stripQuotes(row[i] ?? '')))
+    if (!vals.every(Number.isFinite)) continue
+    out.set(label, {
+      u11: vals[0], u22: vals[1], u33: vals[2],
+      u12: vals[3], u13: vals[4], u23: vals[5],
+      kind,
+    })
+  }
+  return out
+}
+
 export function parseCif(text: string): ParsedCif {
   const sites: CifSite[] = []
   const siteLoop = readLoop(text, '_atom_site_label')
@@ -195,6 +243,11 @@ export function parseCif(text: string): ParsedCif {
     const iX = siteLoop.names.indexOf('_atom_site_fract_x')
     const iY = siteLoop.names.indexOf('_atom_site_fract_y')
     const iZ = siteLoop.names.indexOf('_atom_site_fract_z')
+    const iWyck = siteLoop.names.indexOf('_atom_site_Wyckoff_symbol')
+    const iMult = siteLoop.names.indexOf('_atom_site_symmetry_multiplicity')
+    const iUiso = siteLoop.names.indexOf('_atom_site_U_iso_or_equiv')
+    const iBiso = siteLoop.names.indexOf('_atom_site_B_iso_or_equiv')
+    const iOcc = siteLoop.names.indexOf('_atom_site_occupancy')
     for (const row of siteLoop.rows) {
       if (row.length <= Math.max(iLabel, iX, iY, iZ)) continue
       const label = stripQuotes(row[iLabel])
@@ -205,14 +258,29 @@ export function parseCif(text: string): ParsedCif {
       // colour, and renders every atom gray. (elementFromLabel already strips
       // a trailing charge in both sign-then-number and number-then-sign forms.)
       const element = iElem >= 0 ? elementFromLabel(stripQuotes(row[iElem])) : elementFromLabel(label)
+      const uRaw = iUiso >= 0 ? parseFloat(stripQuotes(row[iUiso] ?? '')) : NaN
+      const bRaw = iBiso >= 0 ? parseFloat(stripQuotes(row[iBiso] ?? '')) : NaN
+      const uiso = Number.isFinite(uRaw) ? uRaw : (Number.isFinite(bRaw) ? bRaw / (8 * Math.PI * Math.PI) : undefined)
       sites.push({
         label,
         element,
         fx: parseFraction(row[iX]),
         fy: parseFraction(row[iY]),
         fz: parseFraction(row[iZ]),
+        wyckoff: iWyck >= 0 ? stripQuotes(row[iWyck] ?? '') || undefined : undefined,
+        multiplicity: iMult >= 0 ? parseFloat(stripQuotes(row[iMult] ?? '')) || undefined : undefined,
+        uiso,
+        occupancy: iOcc >= 0 ? parseFloat(stripQuotes(row[iOcc] ?? '')) || undefined : undefined,
       })
     }
+  }
+
+  // Anisotropic displacement parameters (_atom_site_aniso_loop). CIF 1.1 uses
+  // `beta_ij`; CIF 1.0 / modern archives use `U_ij` (Å²). Keyed by atom label.
+  const anisoMap = parseAnisoLoop(text)
+  for (const site of sites) {
+    const a = anisoMap.get(site.label)
+    if (a) site.aniso = a
   }
 
   let parsedSymops: SymOp[] = []
@@ -351,6 +419,92 @@ export function computeOrbits(parsed: ParsedCif, tol = 0.05): OrbitInfo {
     if (orbitRep[r] === undefined) orbitRep[r] = i
   }
   return { seedToOrbit, orbitRep }
+}
+
+/** Human-readable symmetry operation, e.g. "x+1/2, -y+1/2, -z". */
+export function formatSymop(op: SymOp): string {
+  const axes = ['x', 'y', 'z']
+  const frac = (v: number): string => {
+    const t = Math.abs(v - Math.round(v))
+    if (t < 1e-6) return ''
+    const denoms = [2, 3, 4, 6]
+    for (const d of denoms) {
+      const n = Math.round(t * d)
+      if (Math.abs(t * d - n) < 1e-4) return `${v < 0 ? '-' : '+'}${n === 1 ? '' : n}/${d}`
+    }
+    return `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(3)}`
+  }
+  return op.R.map((row, i) => {
+    const parts: string[] = []
+    row.forEach((c, j) => {
+      if (c === 1) parts.push(axes[j])
+      else if (c === -1) parts.push(`-${axes[j]}`)
+      else if (Math.abs(c) > 1e-6) parts.push(`${c}${axes[j]}`)
+    })
+    parts.push(frac(op.v[i]))
+    return parts.join('') || '0'
+  }).join(', ')
+}
+
+export interface OrbitDetail {
+  orbitIndex: number
+  label: string
+  element: string
+  wyckoff: string
+  wyckoffEstimated: boolean
+  multiplicity: number
+  siteSymmetryOrder: number
+  uiso?: number
+  occupancy?: number
+}
+
+function wyckoffLetter(i: number): string {
+  let out = ''
+  let n = i
+  do {
+    out = String.fromCharCode(97 + (n % 26)) + out
+    n = Math.floor(n / 26) - 1
+  } while (n >= 0)
+  return out
+}
+
+/** Wyckoff / site-symmetry facts for every occupied symmetry orbit.
+ *  Letters come from the CIF when present; otherwise they are estimated from
+ *  the multiplicities (flagged `wyckoffEstimated`). */
+export function orbitDetails(parsed: ParsedCif, tol = 0.05): OrbitDetail[] {
+  const orbits = computeOrbits(parsed, tol)
+  const seenOrbits = new Set<number>()
+  const details: OrbitDetail[] = []
+  for (let si = 0; si < parsed.sites.length; si++) {
+    const gi = orbits.seedToOrbit[si]
+    if (seenOrbits.has(gi)) continue
+    seenOrbits.add(gi)
+    const rep = orbits.orbitRep[gi] ?? si
+    const site = parsed.sites[rep]
+    const unique = new Set<string>()
+    for (const op of parsed.symops) {
+      const p = applySymop(op, [site.fx, site.fy, site.fz])
+      unique.add([wrap01(p[0]), wrap01(p[1]), wrap01(p[2])].map((v) => v.toFixed(3)).join('|'))
+    }
+    const multiplicity = site.multiplicity ?? unique.size
+    details.push({
+      orbitIndex: gi,
+      label: site.label,
+      element: site.element,
+      wyckoff: site.wyckoff ?? '',
+      wyckoffEstimated: !site.wyckoff,
+      multiplicity,
+      siteSymmetryOrder: Math.max(1, Math.round(parsed.symops.length / Math.max(1, unique.size))),
+      uiso: site.uiso,
+      occupancy: site.occupancy,
+    })
+  }
+  const estimated = details.filter((d) => !d.wyckoff)
+    .sort((a, b) => a.multiplicity - b.multiplicity || a.label.localeCompare(b.label))
+  estimated.forEach((d, i) => {
+    d.wyckoff = `${d.multiplicity}${wyckoffLetter(i)}`
+  })
+  return details
 }
 
 export function assignAtomsToSites(
@@ -538,6 +692,88 @@ export function replaceCellInText(text: string, format: string, cell: CellParams
   return null
 }
 
+export type Matrix3 = [[number, number, number], [number, number, number], [number, number, number]]
+
+const matMul = (A: number[][], B: number[][]): number[][] =>
+  A.map((row) => B[0].map((_, j) => row.reduce((s, v, k) => s + v * B[k][j], 0)))
+const matVec = (A: number[][], v: number[]): number[] => A.map((row) => row.reduce((s, x, j) => s + x * v[j], 0))
+
+/** Apply a general lattice transformation P: (a',b',c') = P · (a,b,c).
+ *  Fractional coordinates become P⁻¹·f, symmetry operations become
+ *  P⁻¹·R·P / P⁻¹·v. Cartesian positions are unchanged. For CIF the result is
+ *  emitted in P1 with the full transformed op list; for POSCAR the atoms are
+ *  rewritten with the new cell. Returns null for singular / unsupported input. */
+export function transformLattice(text: string, format: string, P: Matrix3): string | null {
+  const Pinv = invert3(P)
+  if (!Pinv) return null
+  if (format === 'poscar' || format === 'vasp' || format === 'contcar') {
+    const built = parseVasp(text)
+    if (!built) return null
+    const oldV = cellToVectors(built.cell)
+    const newV = matMul(P, oldV)
+    const cell = cellFromLattice(newV[0], newV[1], newV[2])
+    if (!isValidCell(cell)) return null
+    return writeVasp(cell, built.atoms.filter((a) => a.primary))
+  }
+  if (format !== 'cif') return null
+  const parsed = parseCif(text)
+  const cell = cellFromCif(text)
+  if (!parsed.sites.length || !cell) return null
+  const oldV = cellToVectors(cell)
+  const newV = matMul(P, oldV)
+  const newCell = cellFromLattice(newV[0], newV[1], newV[2])
+  if (!isValidCell(newCell)) return null
+
+  const ops = parsed.symops.map((op) => ({
+    R: matMul(matMul(Pinv, op.R), P),
+    v: matVec(Pinv, op.v),
+  }))
+  const lines: string[] = [
+    'data_ChemThisTry',
+    `# Lattice transformed from ${parsed.hm ?? 'unknown setting'} by matrix`,
+    `#   [${P[0].join(' ')}] [${P[1].join(' ')}] [${P[2].join(' ')}]`,
+    `_cell_length_a    ${newCell.a.toFixed(6)}`,
+    `_cell_length_b    ${newCell.b.toFixed(6)}`,
+    `_cell_length_c    ${newCell.c.toFixed(6)}`,
+    `_cell_angle_alpha ${newCell.alpha.toFixed(4)}`,
+    `_cell_angle_beta  ${newCell.beta.toFixed(4)}`,
+    `_cell_angle_gamma ${newCell.gamma.toFixed(4)}`,
+    "_symmetry_space_group_name_H-M 'P 1'",
+    '_symmetry_Int_Tables_number 1',
+    '',
+    'loop_',
+    '_space_group_symop_operation_xyz',
+    // CIF loop rows are whitespace-split: no spaces after commas.
+    ...ops.map((op) => `'${formatSymop(op).replace(/,\s+/g, ',')}'`),
+    '',
+    'loop_',
+    '_atom_site_label',
+    '_atom_site_type_symbol',
+    '_atom_site_fract_x',
+    '_atom_site_fract_y',
+    '_atom_site_fract_z',
+  ]
+  const hasExtra = parsed.sites.some((s) => s.wyckoff != null || s.uiso != null || s.occupancy != null)
+  if (hasExtra) {
+    if (parsed.sites.some((s) => s.wyckoff != null)) lines.push('_atom_site_Wyckoff_symbol')
+    if (parsed.sites.some((s) => s.uiso != null)) lines.push('_atom_site_U_iso_or_equiv')
+    if (parsed.sites.some((s) => s.occupancy != null)) lines.push('_atom_site_occupancy')
+  }
+  for (const site of parsed.sites) {
+    const f = matVec(Pinv, [site.fx, site.fy, site.fz])
+    const row = [site.label, site.element, f[0].toFixed(6), f[1].toFixed(6), f[2].toFixed(6)]
+    if (lines.includes('_atom_site_Wyckoff_symbol')) row.push(site.wyckoff ?? '?')
+    if (lines.includes('_atom_site_U_iso_or_equiv')) row.push(site.uiso != null ? site.uiso.toFixed(6) : '?')
+    if (lines.includes('_atom_site_occupancy')) row.push(site.occupancy != null ? site.occupancy.toFixed(3) : '?')
+    lines.push(row.join('  '))
+  }
+  const out = lines.join('\n')
+  // Reject transformations the parser cannot round-trip.
+  const check = parseCif(out)
+  if (!check.sites.length || check.sites.length !== parsed.sites.length) return null
+  return out
+}
+
 export interface BuiltAtom {
   elem: string
   x: number
@@ -637,6 +873,68 @@ export function cellFromLattice(va: number[], vb: number[], vc: number[]): CellP
     alpha: ang(b * c, vb, vc),
     beta: ang(a * c, va, vc),
     gamma: ang(a * b, va, vb),
+  }
+}
+
+// Display-time supercell replication (n_a × n_b × n_c). Only the primary
+// (strictly inside [0,1)) cell content is replicated; new boundary images are
+// then regenerated on the OUTER faces of the supercell so no internal duplicate
+// atoms appear. The source text (CIF symmetry / POSCAR) stays untouched —
+// this is a view-level expansion, not a destructive rewrite.
+export function replicateCrystal(built: BuiltCrystal, reps: [number, number, number]): BuiltCrystal {
+  const [na, nb, nc] = reps.map((n) => Math.max(1, Math.min(8, Math.round(n)))) as [number, number, number]
+  if (na === 1 && nb === 1 && nc === 1) return built
+  const [va, vb, vc] = cellToVectors(built.cell)
+  const cell: CellParams = {
+    a: built.cell.a * na, b: built.cell.b * nb, c: built.cell.c * nc,
+    alpha: built.cell.alpha, beta: built.cell.beta, gamma: built.cell.gamma,
+  }
+  const M = fracToCartMatrix(cell)
+  const cartOf = (fx: number, fy: number, fz: number): [number, number, number] => [
+    M[0][0] * fx + M[0][1] * fy + M[0][2] * fz,
+    M[1][0] * fx + M[1][1] * fy + M[1][2] * fz,
+    M[2][0] * fx + M[2][1] * fy + M[2][2] * fz,
+  ]
+  const core = built.atoms.filter((a) => a.primary)
+  const atoms: BuiltAtom[] = []
+  for (let i = 0; i < na; i++) {
+    for (let j = 0; j < nb; j++) {
+      for (let k = 0; k < nc; k++) {
+        const ox = i * va[0] + j * vb[0] + k * vc[0]
+        const oy = i * va[1] + j * vb[1] + k * vc[1]
+        const oz = i * va[2] + j * vb[2] + k * vc[2]
+        for (const a of core) {
+          atoms.push({
+            elem: a.elem,
+            x: a.x + ox, y: a.y + oy, z: a.z + oz,
+            fx: (a.fx + i) / na, fy: (a.fy + j) / nb, fz: (a.fz + k) / nc,
+            primary: true,
+          })
+        }
+      }
+    }
+  }
+  // Regenerate periodic images only on the supercell's outer faces.
+  const EPS = 1e-3
+  const present = new Set(atoms.map((a) => `${a.elem}|${a.fx.toFixed(4)}|${a.fy.toFixed(4)}|${a.fz.toFixed(4)}`))
+  for (const a of [...atoms]) {
+    const xs = Math.abs(a.fx) < EPS || Math.abs(a.fx - 1) < EPS ? [0, 1] : [a.fx]
+    const ys = Math.abs(a.fy) < EPS || Math.abs(a.fy - 1) < EPS ? [0, 1] : [a.fy]
+    const zs = Math.abs(a.fz) < EPS || Math.abs(a.fz - 1) < EPS ? [0, 1] : [a.fz]
+    for (const fx of xs) for (const fy of ys) for (const fz of zs) {
+      if (fx === a.fx && fy === a.fy && fz === a.fz) continue
+      const key = `${a.elem}|${fx.toFixed(4)}|${fy.toFixed(4)}|${fz.toFixed(4)}`
+      if (present.has(key)) continue
+      present.add(key)
+      const [x, y, z] = cartOf(fx, fy, fz)
+      atoms.push({ elem: a.elem, x, y, z, fx, fy, fz, primary: false })
+    }
+  }
+  return {
+    atoms,
+    cell,
+    xyz: `${atoms.length}\n${cell.a} ${cell.b} ${cell.c}  supercell ${na}x${nb}x${nc}\n` +
+      atoms.map((a) => `${a.elem} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join('\n'),
   }
 }
 
@@ -1137,4 +1435,160 @@ export function drawUnitCell(
       /* addCylinder unsupported — skip this edge */
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// ORTEP thermal ellipsoids (anisotropic displacement parameters)
+// ---------------------------------------------------------------------------
+
+// Abramowitz & Stegun 7.1.26 approximation (max error 1.5e-7); JS has no Math.erf.
+function erf(x: number): number {
+  const sign = x < 0 ? -1 : 1
+  const ax = Math.abs(x)
+  const t = 1 / (1 + 0.3275911 * ax)
+  const poly = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t
+  return sign * (1 - poly * Math.exp(-ax * ax))
+}
+
+/** Probability contour scale k(p) = sqrt(χ²₃(p)) for a 3D Gaussian ellipsoid. */
+export function ellipsoidProbabilityScale(probability = 0.5): number {
+  const p = Math.min(0.99, Math.max(0.01, probability))
+  // χ² with 3 degrees of freedom: CDF(x) = erf(√(x/2)) − √(2x/π)·e^(−x/2)
+  const cdf = (x: number) => erf(Math.sqrt(x / 2)) - Math.sqrt((2 * x) / Math.PI) * Math.exp(-x / 2)
+  let lo = 0, hi = 40
+  for (let i = 0; i < 80; i++) {
+    const mid = (lo + hi) / 2
+    if (cdf(mid) < p) lo = mid
+    else hi = mid
+  }
+  return Math.sqrt((lo + hi) / 2)
+}
+
+function transpose3(A: number[][]): number[][] {
+  return [
+    [A[0][0], A[1][0], A[2][0]],
+    [A[0][1], A[1][1], A[2][1]],
+    [A[0][2], A[1][2], A[2][2]],
+  ]
+}
+
+// Jacobi rotation eigendecomposition of a symmetric 3×3 matrix.
+// Returns eigenvalues and the corresponding orthonormal eigenvectors (as
+// columns of `vectors`, i.e. axis k = [vectors[0][k], vectors[1][k], vectors[2][k]]).
+function jacobiEigenSym3(Ain: number[][]): { values: number[]; vectors: number[][] } {
+  const A = Ain.map((r) => [...r])
+  const V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  for (let sweep = 0; sweep < 32; sweep++) {
+    let p = 0, q = 1, max = Math.abs(A[0][1])
+    if (Math.abs(A[0][2]) > max) { p = 0; q = 2; max = Math.abs(A[0][2]) }
+    if (Math.abs(A[1][2]) > max) { p = 1; q = 2; max = Math.abs(A[1][2]) }
+    if (max < 1e-12) break
+    const app = A[p][p], aqq = A[q][q], apq = A[p][q]
+    const theta = (aqq - app) / (2 * apq)
+    const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1))
+    const c = 1 / Math.sqrt(t * t + 1)
+    const sn = t * c
+    for (let k = 0; k < 3; k++) {
+      const akp = A[k][p], akq = A[k][q]
+      A[k][p] = c * akp - sn * akq
+      A[k][q] = sn * akp + c * akq
+    }
+    for (let k = 0; k < 3; k++) {
+      const apk = A[p][k], aqk = A[q][k]
+      A[p][k] = c * apk - sn * aqk
+      A[q][k] = sn * apk + c * aqk
+    }
+    for (let k = 0; k < 3; k++) {
+      const vkp = V[k][p], vkq = V[k][q]
+      V[k][p] = c * vkp - sn * vkq
+      V[k][q] = sn * vkp + c * vkq
+    }
+  }
+  const order = [0, 1, 2].sort((i, j) => A[j][j] - A[i][i])
+  return {
+    values: order.map((k) => A[k][k]),
+    vectors: order.map((k) => [V[0][k], V[1][k], V[2][k]]), // rows = eigenvectors
+  }
+}
+
+export interface ThermalEllipsoid {
+  /** Semi-axis lengths in Å, sorted largest first. */
+  radii: [number, number, number]
+  /** Corresponding orthonormal principal directions in Cartesian Å. */
+  axes: [[number, number, number], [number, number, number], [number, number, number]]
+  /** Cartesian eigenvalues (Å²), sorted largest first. */
+  eigenvalues: [number, number, number]
+  /** Probability contour scale k(p) applied to sqrt(eigenvalue). */
+  probabilityScale: number
+}
+
+/**
+ * Convert a CIF anisotropic displacement tensor into an ORTEP ellipsoid.
+ *
+ * For `beta_ij` CIFs the reciprocal metric G* = M⁻¹·(M⁻¹)ᵀ gives
+ * β_ij = 2π²·G*_ij·U_ij, so U_ij = β_ij / (2π²·G*_ij).
+ * Cartesian covariance is then U_cart = M·U_frac·Mᵀ (M = fractional→Cartesian),
+ * whose eigenvectors are the ellipsoid's principal axes and whose eigenvalues
+ * are the mean-square displacements along them.
+ */
+export function ellipsoidAxes(
+  aniso: AnisoU,
+  cell: CellParams,
+  probability = 0.5,
+): ThermalEllipsoid | null {
+  const M = fracToCartMatrix(cell)
+  const Minv = invert3(M)
+  if (!Minv) return null
+  const Gstar = matMul(Minv, transpose3(Minv))
+  const Usym = [
+    [aniso.u11, aniso.u12, aniso.u13],
+    [aniso.u12, aniso.u22, aniso.u23],
+    [aniso.u13, aniso.u23, aniso.u33],
+  ]
+  const Uf = Usym.map((row, i) => row.map((val, j) =>
+    aniso.kind === 'beta' ? val / (2 * Math.PI * Math.PI * Gstar[i][j]) : val
+  ))
+  const Uc = matMul(matMul(M, Uf), transpose3(M))
+  const eig = jacobiEigenSym3(Uc)
+  const k = ellipsoidProbabilityScale(probability)
+  const errors = eig.values.map((lam) => k * Math.sqrt(Math.max(0, lam))) as [number, number, number]
+  const axes = eig.vectors.map((v) => v as [number, number, number]) as ThermalEllipsoid['axes']
+  return { radii: errors, axes, eigenvalues: eig.values as [number, number, number], probabilityScale: k }
+}
+
+/**
+ * Build a UV-sphere mesh deformed into the principal-axis ellipsoidal frame.
+ * Compatible with 3Dmol's `shape.addCustom({ vertexArr, faceArr })`.
+ */
+export function ellipsoidGeometry(
+  ell: ThermalEllipsoid,
+  center: [number, number, number],
+  segments = 12,
+): { vertexArr: Array<{ x: number; y: number; z: number }>; faceArr: number[] } {
+  const rings = Math.max(6, Math.round(segments / 2))
+  const vertexArr: Array<{ x: number; y: number; z: number }> = []
+  const faceArr: number[] = []
+  const [ax, ay, az] = ell.axes
+  const [rx, ry, rz] = ell.radii
+  for (let i = 0; i <= rings; i++) {
+    const theta = (Math.PI * i) / rings
+    const st = Math.sin(theta), ct = Math.cos(theta)
+    for (let j = 0; j <= segments; j++) {
+      const phi = (2 * Math.PI * j) / segments
+      const ux = st * Math.cos(phi), uy = st * Math.sin(phi), uz = ct
+      const dx = ax[0] * rx * ux + ay[0] * ry * uy + az[0] * rz * uz
+      const dy = ax[1] * rx * ux + ay[1] * ry * uy + az[1] * rz * uz
+      const dz = ax[2] * rx * ux + ay[2] * ry * uy + az[2] * rz * uz
+      vertexArr.push({ x: center[0] + dx, y: center[1] + dy, z: center[2] + dz })
+    }
+  }
+  const stride = segments + 1
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < segments; j++) {
+      const a = i * stride + j
+      const b = a + stride
+      faceArr.push(a, b, a + 1, a + 1, b, b + 1)
+    }
+  }
+  return { vertexArr, faceArr }
 }
