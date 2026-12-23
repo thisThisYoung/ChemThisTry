@@ -709,14 +709,78 @@ const matMul = (A: number[][], B: number[][]): number[][] =>
   A.map((row) => B[0].map((_, j) => row.reduce((s, v, k) => s + v * B[k][j], 0)))
 const matVec = (A: number[][], v: number[]): number[] => A.map((row) => row.reduce((s, x, j) => s + x * v[j], 0))
 
+/** Smallest denominator q such that q·x is an integer within tolerance. */
+function rationalDenom(x: number, maxDen = 10000): number {
+  for (let q = 1; q <= maxDen; q++) {
+    if (Math.abs(q * x - Math.round(q * x)) < 1e-6) return q
+  }
+  return 0
+}
+
+/**
+ * Extra fractional translations needed to complete the transformed structure.
+ *
+ * Old lattice translations t ∈ Z³ map to P⁻¹·t in the new fractional basis,
+ * while the new lattice itself provides Z³. When the new cell is larger than
+ * the old one, P⁻¹·Z³ / Z³ is a non-trivial finite group: its coset
+ * representatives are the translations that fill the remaining part of the
+ * new cell (e.g. P = diag(1,2,1) → (0, 1/2, 0)). For primitive-cell
+ * conversions (|det P| < 1) P⁻¹ is integral and only the zero coset exists.
+ */
+export function transformationCosets(Pinv: number[][]): number[][] {
+  // Extra lattice translations exist only when the new lattice is a sublattice
+  // of the old one (integer P). For non-integer P with |det P| > 1 the new
+  // cell is not a period of the old crystal and is rejected by transformLattice.
+  let L = 1
+  for (const row of Pinv) for (const x of row) {
+    const d = rationalDenom(x)
+    if (!d) return [[0, 0, 0]]
+    L = L / gcd2(L, d) * d
+    if (L > 512) return [[0, 0, 0]]
+  }
+  if (L === 1) return [[0, 0, 0]]
+  const gens: number[][] = []
+  for (let i = 0; i < 3; i++) {
+    gens.push([0, 1, 2].map((k) => ((Math.round(L * Pinv[k][i]) % L) + L) % L))
+  }
+  const seen = new Set<string>(['0,0,0'])
+  const queue: number[][] = [[0, 0, 0]]
+  const out: number[][] = []
+  while (queue.length) {
+    const s = queue.shift()!
+    out.push(s.map((v) => v / L))
+    for (const g of gens) {
+      if (out.length + queue.length >= 512) break
+      const n = [0, 1, 2].map((k) => (s[k] + g[k]) % L)
+      const key = n.join(',')
+      if (!seen.has(key)) { seen.add(key); queue.push(n) }
+    }
+  }
+  return out
+}
+
+function gcd2(a: number, b: number): number {
+  return b ? gcd2(b, a % b) : a
+}
+
 /** Apply a general lattice transformation P: (a',b',c') = P · (a,b,c).
  *  Fractional coordinates become P⁻¹·f, symmetry operations become
- *  P⁻¹·R·P / P⁻¹·v. Cartesian positions are unchanged. For CIF the result is
- *  emitted in P1 with the full transformed op list; for POSCAR the atoms are
- *  rewritten with the new cell. Returns null for singular / unsupported input. */
+ *  P⁻¹·R·P / P⁻¹·v, completed by the coset translations of the old lattice
+ *  relative to the new one so enlarged cells are fully populated. Cartesian
+ *  positions are unchanged. For CIF the result is emitted in P1 with the full
+ *  transformed op list; for POSCAR the atoms are rewritten with the new cell.
+ *  Returns null for singular / unsupported input. */
 export function transformLattice(text: string, format: string, P: Matrix3): string | null {
   const Pinv = invert3(P)
   if (!Pinv) return null
+  const detP = P[0][0] * (P[1][1] * P[2][2] - P[1][2] * P[2][1])
+    - P[0][1] * (P[1][0] * P[2][2] - P[1][2] * P[2][0])
+    + P[0][2] * (P[1][0] * P[2][1] - P[1][1] * P[2][0])
+  const integerP = P.flat().every((x) => Math.abs(x - Math.round(x)) < 1e-6)
+  // A supercell basis must be integer combinations of the old basis;
+  // a non-integer expanded cell is not a lattice period of the structure.
+  if (!integerP && Math.abs(detP) > 1 + 1e-6) return null
+  const cosets = integerP ? transformationCosets(Pinv) : [[0, 0, 0]]
   if (format === 'poscar' || format === 'vasp' || format === 'contcar') {
     const built = parseVasp(text)
     if (!built) return null
@@ -726,7 +790,16 @@ export function transformLattice(text: string, format: string, P: Matrix3): stri
     const newV = matMul(transpose3(P), oldV)
     const cell = cellFromLattice(newV[0], newV[1], newV[2])
     if (!isValidCell(cell)) return null
-    return writeVasp(cell, built.atoms.filter((a) => a.primary))
+    const primary = built.atoms.filter((a) => a.primary)
+    const atoms: Array<{ elem: string; x: number; y: number; z: number }> = []
+    for (const dt of cosets) {
+      const shift = [0, 1, 2].map((k) =>
+        dt[0] * newV[0][k] + dt[1] * newV[1][k] + dt[2] * newV[2][k])
+      for (const a of primary) {
+        atoms.push({ elem: a.elem, x: a.x + shift[0], y: a.y + shift[1], z: a.z + shift[2] })
+      }
+    }
+    return writeVasp(cell, atoms)
   }
   if (format !== 'cif') return null
   const parsed = parseCif(text)
@@ -737,10 +810,22 @@ export function transformLattice(text: string, format: string, P: Matrix3): stri
   const newCell = cellFromLattice(newV[0], newV[1], newV[2])
   if (!isValidCell(newCell)) return null
 
-  const ops = parsed.symops.map((op) => ({
+  const baseOps = parsed.symops.map((op) => ({
     R: matMul(matMul(Pinv, op.R), P),
     v: matVec(Pinv, op.v),
   }))
+  // Complete the space group with old-lattice translations absent from Z³.
+  const ops: Array<{ R: number[][]; v: number[] }> = []
+  const seenOps = new Set<string>()
+  for (const dt of cosets) {
+    for (const op of baseOps) {
+      const v = [0, 1, 2].map((k) => op.v[k] + dt[k])
+      const key = op.R.flat().concat(v.map((x) => ((x % 1) + 1) % 1)).map((x) => x.toFixed(4)).join(',')
+      if (seenOps.has(key)) continue
+      seenOps.add(key)
+      ops.push({ R: op.R, v })
+    }
+  }
   const lines: string[] = [
     'data_ChemThisTry',
     `# Lattice transformed from ${parsed.hm ?? 'unknown setting'} by matrix`,
@@ -1409,7 +1494,7 @@ export function extractVestaStructure(
 
 // Invert a 3×3 matrix given as [ [a00,a01,a02], … ] (row-major). Returns null
 // if singular. Used by writeVasp to convert Cartesian → fractional.
-function invert3(m: number[][]): number[][] | null {
+export function invert3(m: number[][]): number[][] | null {
   const [a, b, c] = m
   const det =
     a[0] * (b[1] * c[2] - b[2] * c[1]) -
