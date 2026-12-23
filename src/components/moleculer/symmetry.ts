@@ -972,6 +972,70 @@ export function replicateCrystal(built: BuiltCrystal, reps: [number, number, num
   }
 }
 
+/** Fractional-coordinate display range: [xmin, xmax, ymin, ymax, zmin, zmax]. */
+export type BoundaryRange = [number, number, number, number, number, number]
+export const DEFAULT_BOUNDARY: BoundaryRange = [0, 1, 0, 1, 0, 1]
+
+export function isValidBoundary(b: BoundaryRange): boolean {
+  if (!b.every(Number.isFinite)) return false
+  for (let i = 0; i < 3; i++) {
+    const lo = b[i * 2], hi = b[i * 2 + 1]
+    if (hi - lo < 1e-6 || hi - lo > 8 + 1e-6) return false
+  }
+  return true
+}
+
+/**
+ * Display-only periodic boundary range in fractional coordinates.
+ * Mirrors the boundary range convention: atoms are replicated by integer
+ * lattice translations into [xmin,xmax] × [ymin,ymax] × [zmin,zmax], which may
+ * be negative or fractional. The unit-cell vectors and source text are NEVER
+ * modified — only what is drawn changes. Integer [0,n] ranges reuse the
+ * supercell fast path so the outer-face images stay identical.
+ */
+export function applyBoundary(built: BuiltCrystal, bounds: BoundaryRange): BuiltCrystal {
+  const [xmin, xmax, ymin, ymax, zmin, zmax] = bounds
+  if (xmin === 0 && xmax === 1 && ymin === 0 && ymax === 1 && zmin === 0 && zmax === 1) return built
+  if (xmin === 0 && ymin === 0 && zmin === 0 &&
+      Number.isInteger(xmax) && Number.isInteger(ymax) && Number.isInteger(zmax) &&
+      xmax >= 1 && xmax <= 8 && ymax >= 1 && ymax <= 8 && zmax >= 1 && zmax <= 8) {
+    return replicateCrystal(built, [xmax, ymax, zmax])
+  }
+  const [va, vb, vc] = cellToVectors(built.cell)
+  const core = built.atoms.filter((a) => a.primary)
+  const EPS = 1e-5
+  const atoms: BuiltAtom[] = []
+  const seen = new Set<string>()
+  for (let tx = Math.floor(xmin - 1); tx <= Math.ceil(xmax); tx++) {
+    for (let ty = Math.floor(ymin - 1); ty <= Math.ceil(ymax); ty++) {
+      for (let tz = Math.floor(zmin - 1); tz <= Math.ceil(zmax); tz++) {
+        for (const a of core) {
+          const fx = a.fx + tx, fy = a.fy + ty, fz = a.fz + tz
+          if (fx < xmin - EPS || fx > xmax + EPS || fy < ymin - EPS || fy > ymax + EPS ||
+              fz < zmin - EPS || fz > zmax + EPS) continue
+          const key = `${a.elem}|${fx.toFixed(4)}|${fy.toFixed(4)}|${fz.toFixed(4)}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          atoms.push({
+            elem: a.elem,
+            x: a.x + tx * va[0] + ty * vb[0] + tz * vc[0],
+            y: a.y + tx * va[1] + ty * vb[1] + tz * vc[1],
+            z: a.z + tx * va[2] + ty * vb[2] + tz * vc[2],
+            fx, fy, fz,
+            primary: fx >= -EPS && fx < 1 - EPS && fy >= -EPS && fy < 1 - EPS && fz >= -EPS && fz < 1 - EPS,
+          })
+        }
+      }
+    }
+  }
+  return {
+    atoms,
+    cell: built.cell,
+    xyz: `${atoms.length}\n${built.cell.a} ${built.cell.b} ${built.cell.c}  boundary ${bounds.join(' ')}\n` +
+      atoms.map((a) => `${a.elem} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join('\n'),
+  }
+}
+
 // Parse a VASP POSCAR / CONTCAR (VASP4 or VASP5) into a BuiltCrystal. Returns
 // null when the text is not a usable POSCAR. The produced document is already
 // the full unit cell (POSCARs carry explicit coordinates, no symmetry expansion

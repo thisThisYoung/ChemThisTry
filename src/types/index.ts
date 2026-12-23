@@ -180,6 +180,8 @@ export interface MoleculeView {
   selected: number[]
   /** Display-time supercell replication (a×b×c), default [1,1,1]. */
   supercell?: [number, number, number]
+  /** Fractional-coordinate display range [xmin,xmax,ymin,ymax,zmin,zmax]. */
+  boundary?: [number, number, number, number, number, number]
   /** ORTEP thermal ellipsoids from CIF anisotropic displacement parameters. */
   showThermalEllipsoids?: boolean
   /** Ellipsoid probability contour (0.3 / 0.5 / 0.9). */

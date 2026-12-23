@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-export type PortalFlyoutMode = 'anchor-right' | 'cursor'
+export type PortalFlyoutMode = 'anchor-right' | 'anchor-below' | 'cursor'
 
 export interface PortalFlyoutProps {
   /** When false, render nothing (caller controls visibility). Default true. */
@@ -77,6 +77,11 @@ export function PortalFlyout({
       if (mode === 'anchor-right' && anchor) {
         const r = anchor.getBoundingClientRect()
         setPos({ top: r.top, left: r.right + 6 })
+      } else if (mode === 'anchor-below' && anchor) {
+        const r = anchor.getBoundingClientRect()
+        const w = popupRef.current?.offsetWidth ?? 280
+        const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8))
+        setPos({ top: r.bottom + 6, left })
       } else if (mode === 'cursor' && cursor) {
         setPos({ top: cursor.y, left: cursor.x })
       } else {
@@ -84,11 +89,15 @@ export function PortalFlyout({
       }
     }
     compute()
+    // On first open the popup has not mounted yet, so its width is unknown;
+    // recompute once mounted to clamp 'anchor-below' accurately.
+    const raf = mode === 'anchor-below' ? requestAnimationFrame(compute) : 0
     const onScroll = () => compute()
     const onResize = () => compute()
     window.addEventListener('resize', onResize)
     window.addEventListener('scroll', onScroll, true)
     return () => {
+      if (raf) cancelAnimationFrame(raf)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('scroll', onScroll, true)
     }
