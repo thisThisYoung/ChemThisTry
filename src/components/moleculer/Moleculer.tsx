@@ -22,6 +22,7 @@ import {
   Upload,
   Eye,
   Box,
+  Grid3x3,
   Layers,
   Square,
   Atom,
@@ -935,6 +936,10 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [fragMenu, setFragMenu] = useState<'ring' | null>(null)
   const fragGroupRef = useRef<HTMLDivElement>(null)
   const [elementModalOpen, setElementModalOpen] = useState(false)
+  // Left-toolbox flyouts for crystallographic editing (Unit Cell / Lattice transform).
+  const [crystalMenu, setCrystalMenu] = useState<'cell' | 'transform' | null>(null)
+  const cellBtnRef = useRef<HTMLDivElement>(null)
+  const transformBtnRef = useRef<HTMLDivElement>(null)
   const [selectedRing, setSelectedRing] = useState<string | null>(null)
   const [sourceText, setSourceText] = useState('')
   // Extra-info source editor: which format to parse the edited text as.
@@ -4209,6 +4214,11 @@ export default function Moleculer({ docId }: { docId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportModalOpen, exportMode, exportWidth, exportHeight, moleculeMargin])
 
+  // ---- Extra-info source editor actions --------------------------------
+  const activeSrcFormat = srcFormat ?? savedModel.current.format
+  const cellSupported = activeSrcFormat === 'cif' || activeSrcFormat === 'poscar'
+    || activeSrcFormat === 'vasp' || activeSrcFormat === 'contcar'
+
   // ---- Left toolbox: measurement / selection tools only ----------------
   const toolbox = (
     <>
@@ -4265,15 +4275,140 @@ export default function Moleculer({ docId }: { docId: string }) {
           </PortalFlyout>
         )}
       </div>
+      {cellSupported && (
+        <>
+          <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
+          <div ref={cellBtnRef}>
+            <ToolButton
+              icon={<Box size={18} />}
+              title={t('moleculer.cellParams')}
+              active={crystalMenu === 'cell'}
+              flyout
+              onClick={() => { setCrystalMenu(crystalMenu === 'cell' ? null : 'cell'); setSourceError('') }}
+              onContextMenu={(e) => { e.preventDefault(); setCrystalMenu('cell'); setSourceError('') }}
+            />
+          </div>
+          <div ref={transformBtnRef}>
+            <ToolButton
+              icon={<Grid3x3 size={18} />}
+              title={t('moleculer.transform')}
+              active={crystalMenu === 'transform'}
+              flyout
+              onClick={() => { setCrystalMenu(crystalMenu === 'transform' ? null : 'transform'); setSourceError('') }}
+              onContextMenu={(e) => { e.preventDefault(); setCrystalMenu('transform'); setSourceError('') }}
+            />
+          </div>
+          {crystalMenu === 'cell' && cellInputs && (
+            <PortalFlyout anchor={cellBtnRef.current} onClose={() => setCrystalMenu(null)}>
+              <div data-testid="unit-cell-flyout" style={{
+                width: 248, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto',
+                background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
+                borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 10,
+                color: 'var(--text-primary)',
+              }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.cellParams')}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                  {([
+                    ['a', 'Å'], ['b', 'Å'], ['c', 'Å'],
+                    ['alpha', '°'], ['beta', '°'], ['gamma', '°'],
+                  ] as Array<[keyof CellParams, string]>).map(([field, unit]) => (
+                    <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 11, color: 'var(--text-secondary)' }}>
+                      <span style={{ minWidth: 14 }}>{field === 'alpha' ? 'α' : field === 'beta' ? 'β' : field === 'gamma' ? 'γ' : field}</span>
+                      <input
+                        type="number"
+                        step="any"
+                        data-testid={`cell-${field}`}
+                        value={cellInputs[field]}
+                        onChange={(e) => {
+                          const val = Number(e.target.value)
+                          setCellInputs((p) => p ? { ...p, [field]: val } : p)
+                        }}
+                        style={{
+                          width: '100%', minWidth: 0, padding: '2px 3px', borderRadius: 4, fontSize: 11,
+                          border: '0.5px solid var(--border-tertiary)',
+                          background: 'var(--bg-secondary)', color: 'var(--text-primary)',
+                        }}
+                      />
+                      <span style={{ color: 'var(--text-tertiary)' }}>{unit}</span>
+                    </label>
+                  ))}
+                </div>
+                {sourceError && (
+                  <div data-testid="source-error" style={{ fontSize: 11, color: 'var(--danger, #d62728)', marginTop: 6, lineHeight: 1.4 }}>
+                    {sourceError}
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
+                  <button type="button" data-testid="cell-apply" onClick={() => void onApplyCell()}>
+                    {t('moleculer.cell.apply')}
+                  </button>
+                </div>
+              </div>
+            </PortalFlyout>
+          )}
+          {crystalMenu === 'transform' && (
+            <PortalFlyout anchor={transformBtnRef.current} onClose={() => setCrystalMenu(null)}>
+              <div data-testid="transform-flyout" style={{
+                width: 248, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto',
+                background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
+                borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 10,
+                color: 'var(--text-primary)', fontSize: 11,
+              }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.transform')}</div>
+                {([0, 1, 2] as const).map((i) => (
+                  <div key={i} style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
+                    {([0, 1, 2] as const).map((j) => (
+                      <input
+                        key={j}
+                        type="number"
+                        step="any"
+                        data-testid={`transform-${i}-${j}`}
+                        value={matrixDraft[i][j]}
+                        onChange={(e) => setMatrixDraft((p) => {
+                          const n: Matrix3 = [[...p[0]], [...p[1]], [...p[2]]]
+                          n[i][j] = Number(e.target.value)
+                          return n
+                        })}
+                        style={{
+                          width: '100%', minWidth: 0, padding: '2px 4px', borderRadius: 4, fontSize: 11,
+                          border: '0.5px solid var(--border-tertiary)',
+                          background: 'var(--bg-secondary)', color: 'var(--text-primary)',
+                        }}
+                      />
+                    ))}
+                  </div>
+                ))}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
+                  {([
+                    ['identity', [[1, 0, 0], [0, 1, 0], [0, 0, 1]]],
+                    ['F→P', [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]]],
+                    ['I→P', [[-0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, -0.5]]],
+                    ['C→P', [[0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1]]],
+                  ] as Array<[string, Matrix3]>).map(([label, m]) => (
+                    <button key={label} type="button" data-testid={`transform-preset-${label}`} onClick={() => setMatrixDraft(m)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {sourceError && (
+                  <div data-testid="source-error" style={{ fontSize: 11, color: 'var(--danger, #d62728)', marginBottom: 6, lineHeight: 1.4 }}>
+                    {sourceError}
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="button" data-testid="transform-apply" onClick={() => void onApplyTransform()}>
+                    {t('moleculer.transform.apply')}
+                  </button>
+                </div>
+              </div>
+            </PortalFlyout>
+          )}
+        </>
+      )}
       <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
       <ToolButton icon={<Trash2 size={18} />} title={t('moleculer.measure.clearAll')} active={false} onClick={clearMeasurements} />
     </>
   )
-
-  // ---- Extra-info source editor actions --------------------------------
-  const activeSrcFormat = srcFormat ?? savedModel.current.format
-  const cellSupported = activeSrcFormat === 'cif' || activeSrcFormat === 'poscar'
-    || activeSrcFormat === 'vasp' || activeSrcFormat === 'contcar'
 
   // Apply raw source text without clobbering the user's draft on failure.
   const applySourceSafe = async () => {
@@ -5214,43 +5349,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       <ViewerStatusBar
         left={
           <ExtraInfoButton width={480}>
-            {cellSupported && cellInputs && (
-              <div style={{ marginBottom: 10, paddingBottom: 8, borderBottom: '0.5px solid var(--border-tertiary)' }}>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.cellParams')}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-                  {([
-                    ['a', 'Å'], ['b', 'Å'], ['c', 'Å'],
-                    ['alpha', '°'], ['beta', '°'], ['gamma', '°'],
-                  ] as Array<[keyof CellParams, string]>).map(([field, unit]) => (
-                    <label key={field} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-secondary)' }}>
-                      <span style={{ minWidth: 26 }}>{field === 'alpha' ? 'α' : field === 'beta' ? 'β' : field === 'gamma' ? 'γ' : field}</span>
-                      <input
-                        type="number"
-                        step="any"
-                        data-testid={`cell-${field}`}
-                        value={cellInputs[field]}
-                        onChange={(e) => {
-                          const val = Number(e.target.value)
-                          setCellInputs((p) => p ? { ...p, [field]: val } : p)
-                        }}
-                        style={{
-                          width: '100%', minWidth: 0, padding: '2px 4px', borderRadius: 4,
-                          border: '0.5px solid var(--border-tertiary)',
-                          background: 'var(--bg-secondary)', color: 'var(--text-primary)',
-                          fontSize: 11,
-                        }}
-                      />
-                      <span style={{ color: 'var(--text-tertiary)' }}>{unit}</span>
-                    </label>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
-                  <button type="button" data-testid="cell-apply" onClick={() => void onApplyCell()}>
-                    {t('moleculer.cell.apply')}
-                  </button>
-                </div>
-              </div>
-            )}
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.source')}</div>
             <textarea
               spellCheck={false}
@@ -5319,51 +5417,6 @@ export default function Moleculer({ docId }: { docId: string }) {
                 onClick={() => void applySourceSafe()}
               >{t('moleculer.apply')}</button>
             </div>
-            {cellSupported && (
-              <details style={{ marginTop: 8, fontSize: 11 }}>
-                <summary style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>{t('moleculer.transform')}</summary>
-                <div style={{ marginTop: 6 }}>
-                  {([0, 1, 2] as const).map((i) => (
-                    <div key={i} style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
-                      {([0, 1, 2] as const).map((j) => (
-                        <input
-                          key={j}
-                          type="number"
-                          step="any"
-                          data-testid={`transform-${i}-${j}`}
-                          value={matrixDraft[i][j]}
-                          onChange={(e) => setMatrixDraft((p) => {
-                            const n: Matrix3 = [[...p[0]], [...p[1]], [...p[2]]]
-                            n[i][j] = Number(e.target.value)
-                            return n
-                          })}
-                          style={{
-                            width: 46, padding: '2px 4px', borderRadius: 4, fontSize: 11,
-                            border: '0.5px solid var(--border-tertiary)',
-                            background: 'var(--bg-secondary)', color: 'var(--text-primary)',
-                          }}
-                        />
-                      ))}
-                    </div>
-                  ))}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
-                    {([
-                      ['identity', [[1, 0, 0], [0, 1, 0], [0, 0, 1]]],
-                      ['F→P', [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]]],
-                      ['I→P', [[-0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, -0.5]]],
-                      ['C→P', [[0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1]]],
-                    ] as Array<[string, Matrix3]>).map(([label, m]) => (
-                      <button key={label} type="button" data-testid={`transform-preset-${label}`} onClick={() => setMatrixDraft(m)}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" data-testid="transform-apply" onClick={() => void onApplyTransform()}>
-                    {t('moleculer.transform.apply')}
-                  </button>
-                </div>
-              </details>
-            )}
           </ExtraInfoButton>
         }
         zoomPct={Math.round(molZoom * 100)}
