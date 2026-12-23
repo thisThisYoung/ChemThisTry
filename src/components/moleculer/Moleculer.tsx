@@ -8,7 +8,7 @@ import { isTouchWeb, webShareOrOpen, showInAppPreview } from '../../lib/webExpor
 import { useProjectStore } from '../../store/projectStore'
 import { useConsoleStore } from '../../store/consoleStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
-import { parseCif, assignAtomsToSites, computeOrbits, orbitDetails, formatSymop, cartToFrac, cellFromCif, buildCrystal, applyBoundary, DEFAULT_BOUNDARY, isValidBoundary, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, transformLattice, ellipsoidAxes, ellipsoidGeometry, type CellParams, type BuiltCrystal, type Matrix3, type AnisoU, type BoundaryRange } from './symmetry'
+import { parseCif, assignAtomsToSites, computeOrbits, orbitDetails, formatSymop, cartToFrac, cellFromCif, buildCrystal, applyBoundary, DEFAULT_BOUNDARY, isValidBoundary, applyCutoffPlanes, cutoffHalfSpaces, bestPlaneFromPoints, dSpacing, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, transformLattice, ellipsoidAxes, ellipsoidGeometry, type CellParams, type BuiltCrystal, type Matrix3, type AnisoU, type BoundaryRange, type CutoffPlane } from './symmetry'
 import type { MoleculeView } from '../../types'
 import { optimize3D, exportStructure } from '../../lib/rdkitUtils'
 import { exportFormatRegistry } from '../../plugins/registry'
@@ -23,6 +23,8 @@ import {
   Eye,
   Box,
   Grid3x3,
+  PencilRuler,
+  BoxSelect,
   Layers,
   Square,
   Atom,
@@ -284,6 +286,8 @@ interface ViewState {
   outlineWidth: number
   /** Display-only fractional boundary range [xmin,xmax,ymin,ymax,zmin,zmax]. */
   boundary: BoundaryRange
+  /** Display-only cutoff planes (hkl + distance from origin). */
+  cutoffPlanes: CutoffPlane[]
   showThermalEllipsoids: boolean
   ellipsoidProbability: number
 }
@@ -821,6 +825,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     outlineColor: '#000000',
     outlineWidth: 0.1,
     boundary: [...DEFAULT_BOUNDARY] as BoundaryRange,
+    cutoffPlanes: [],
     showThermalEllipsoids: false,
     ellipsoidProbability: 0.5,
   })
@@ -952,9 +957,13 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [cellInputs, setCellInputs] = useState<CellParams | null>(null)
   const [sourceError, setSourceError] = useState('')
   const [boundaryDraft, setBoundaryDraft] = useState<BoundaryRange>([...DEFAULT_BOUNDARY] as BoundaryRange)
+  const [cutoffDraft, setCutoffDraft] = useState<CutoffPlane[]>([])
+  const [cutoffSelected, setCutoffSelected] = useState<number | null>(null)
   const [boundaryError, setBoundaryError] = useState('')
   const [matrixDraft, setMatrixDraft] = useState<Matrix3>([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
   useEffect(() => { setBoundaryDraft(ui.boundary) }, [ui.boundary])
+  useEffect(() => { setCutoffDraft(ui.cutoffPlanes ?? []) }, [ui.cutoffPlanes])
+  useEffect(() => { setCutoffSelected(null) }, [docId])
   // Live debug overlays: world-coordinate under the cursor, and the on-screen
   // direction of the X/Y/Z axes (so the placement-offset bug is easy to see).
   const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
@@ -1037,6 +1046,7 @@ export default function Moleculer({ docId }: { docId: string }) {
   }>({ isoval: 0.01, color: '#2f7ed8', opacity: 0.85, negIso: true, negColor: '#d62728' })
   const [hasVolume, setHasVolume] = useState(false)
   const volDataRef = useRef<{ data: any; format: string } | null>(null)
+  const activeCellRef = useRef<CellParams | null>(null)
   const volShapeRef = useRef<any>(null)
   const volFileRef = useRef<HTMLInputElement | null>(null)
   // Molecular surface (SAS/SES/VDW) is a GLShape cleared by removeAllShapes(),
@@ -1770,6 +1780,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       outlineColor: v.outlineColor,
       outlineWidth: v.outlineWidth,
       boundary: v.boundary,
+      ...(v.cutoffPlanes?.length ? { cutoffPlanes: v.cutoffPlanes } : {}),
       showThermalEllipsoids: v.showThermalEllipsoids,
       ellipsoidProbability: v.ellipsoidProbability,
       selected: [...selectedRef.current],
@@ -1946,7 +1957,9 @@ export default function Moleculer({ docId }: { docId: string }) {
       // Display-only boundary range in fractional coordinates: replicate atoms
       // by integer lattice translations without touching the source structure.
       if (built) {
+        activeCellRef.current = built.cell
         try { built = applyBoundary(built, viewRef.current.boundary ?? DEFAULT_BOUNDARY) } catch { /* keep default */ }
+        try { built = applyCutoffPlanes(built, viewRef.current.cutoffPlanes ?? []) } catch { /* keep range only */ }
       }
       // Multi-model PDB / multi-step XYZ are text multi-frame formats 3Dmol
       // loads frame-by-frame via addModelsAsFrames().
@@ -2176,7 +2189,22 @@ export default function Moleculer({ docId }: { docId: string }) {
     if (!v || !volDataRef.current) return
     if (volShapeRef.current) { try { v.removeShape(volShapeRef.current) } catch {} volShapeRef.current = null }
     try {
-      volShapeRef.current = v.addVolumetricData(volDataRef.current.data, volDataRef.current.format, buildVolSpec(p))
+      const planes = viewRef.current.cutoffPlanes ?? []
+      const cell = cellOfText(savedModel.current.text, savedModel.current.format) ?? activeCellRef.current
+      const hs = cell && planes.length ? cutoffHalfSpaces(cell, planes) : []
+      if (hs.length && $3dmolRef.current?.VolumeData) {
+        // Cutoff planes also clip isosurfaces / sections (not only atoms):
+        // zero out voxels outside the half-spaces before marching cubes.
+        const vol = new $3dmolRef.current.VolumeData(volDataRef.current.data, volDataRef.current.format)
+        const data = vol.data
+        for (let i = 0; i < data.length; i++) {
+          const c = vol.getCoordinates(i)
+          if (hs.some(({ g, limit }) => g[0] * c.x + g[1] * c.y + g[2] * c.z > limit + 1e-3)) data[i] = 0
+        }
+        volShapeRef.current = v.addIsosurface(vol, buildVolSpec(p))
+      } else {
+        volShapeRef.current = v.addVolumetricData(volDataRef.current.data, volDataRef.current.format, buildVolSpec(p))
+      }
     } catch (e) {
       console.warn('[Moleculer] volume render failed:', e)
     }
@@ -2475,6 +2503,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         : (view.supercell
           ? [0, view.supercell[0], 0, view.supercell[1], 0, view.supercell[2]] as BoundaryRange
           : [...DEFAULT_BOUNDARY] as BoundaryRange),
+      cutoffPlanes: view.cutoffPlanes ? view.cutoffPlanes.map((p) => ({ ...p })) : [],
       showThermalEllipsoids: view.showThermalEllipsoids ?? false,
       ellipsoidProbability: view.ellipsoidProbability ?? 0.5,
     }
@@ -3788,7 +3817,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         style: v.style, atomScale: v.atomScale, bondRadius: v.bondRadius, colorScheme: v.colorScheme,
         uniformColor: v.uniformColor, showUnitCell: v.showUnitCell, showAxes: v.showAxes, spin: v.spin,
         spinSpeed: v.spinSpeed, bgColor: v.bgColor, showAtoms: v.showAtoms, showBonds: v.showBonds,
-        showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices, atomOverrides: v.atomOverrides, surface: v.surface, surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle, outlineColor: v.outlineColor, outlineWidth: v.outlineWidth, boundary: v.boundary, showThermalEllipsoids: v.showThermalEllipsoids, ellipsoidProbability: v.ellipsoidProbability, selected: [...selectedRef.current],
+        showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices, atomOverrides: v.atomOverrides, surface: v.surface, surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle, outlineColor: v.outlineColor, outlineWidth: v.outlineWidth, boundary: v.boundary, ...(v.cutoffPlanes?.length ? { cutoffPlanes: v.cutoffPlanes } : {}), showThermalEllipsoids: v.showThermalEllipsoids, ellipsoidProbability: v.ellipsoidProbability, selected: [...selectedRef.current],
         measurements: measurementsRef.current,
       } as MoleculeView
     })()
@@ -4334,17 +4363,62 @@ export default function Moleculer({ docId }: { docId: string }) {
     await loadModel(next, activeSrcFormat, false, savedModel.current.bonds, true)
   }
 
-  // Apply a display-only boundary range without touching the source text.
-  const onApplyBoundary = async (bounds: BoundaryRange) => {
+  // Apply a display-only boundary range + cutoff planes without touching the
+  // source text. Mirrors the reference boundary dialog: ranges first, then
+  // half-space clipping of atoms, bonds and isosurfaces.
+  const onApplyBoundary = async (bounds: BoundaryRange, planes: CutoffPlane[] = cutoffDraft) => {
     if (!isValidBoundary(bounds)) {
       const msg = t('moleculer.boundary.invalid')
       setBoundaryError(msg)
       notify?.(msg)
       return
     }
+    const badPlane = planes.some((p) => !Number.isFinite(p.distance) || !Number.isFinite(p.h)
+      || !Number.isFinite(p.k) || !Number.isFinite(p.l) || Math.round(p.h) !== p.h
+      || Math.round(p.k) !== p.k || Math.round(p.l) !== p.l
+      || (p.h === 0 && p.k === 0 && p.l === 0))
+    if (badPlane) {
+      const msg = t('moleculer.boundary.invalidPlane')
+      setBoundaryError(msg)
+      notify?.(msg)
+      return
+    }
     setBoundaryError('')
-    setView({ boundary: [...bounds] as BoundaryRange })
+    setView({ boundary: [...bounds] as BoundaryRange, cutoffPlanes: planes.map((p) => ({ ...p })) })
     await loadModel(savedModel.current.text, savedModel.current.format, false, savedModel.current.bonds, true)
+  }
+
+  // Fit a cutoff plane through >=3 currently selected atoms (VESTA's
+  // "Calculate the best plane for the selected atoms").
+  const onBestPlaneFromSelection = () => {
+    const sel = [...selectedRef.current]
+    const v = viewerRef.current
+    const cell = cellOfText(savedModel.current.text, savedModel.current.format) ?? activeCellRef.current
+    if (sel.length < 3 || !v || !cell) {
+      const msg = t('moleculer.boundary.needThreeAtoms')
+      setBoundaryError(msg)
+      notify?.(msg)
+      return
+    }
+    let picked: any[] = []
+    try { picked = v.selectedAtoms({ serial: { $in: sel } }) } catch { picked = [] }
+    const pts: Array<[number, number, number]> = picked
+      .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z))
+      .map((a) => [a.x, a.y, a.z] as [number, number, number])
+    const plane = bestPlaneFromPoints(pts, cell)
+    if (!plane) {
+      const msg = t('moleculer.boundary.invalidPlane')
+      setBoundaryError(msg)
+      notify?.(msg)
+      return
+    }
+    setBoundaryError('')
+    setCutoffDraft((prev) => [...prev.map((p) => ({ ...p })), plane])
+    setCutoffSelected(cutoffDraft.length)
+  }
+
+  const updateCutoffPlane = (index: number, patch: Partial<CutoffPlane>) => {
+    setCutoffDraft((prev) => prev.map((p, i) => i === index ? { ...p, ...patch } : p))
   }
 
   // Rewrite the structure source under a new lattice basis (a',b',c') = P·(a,b,c).
@@ -4362,6 +4436,11 @@ export default function Moleculer({ docId }: { docId: string }) {
   }
 
   // ---- Top toolbar ------------------------------------------------------
+  const formInputStyle: CSSProperties = {
+    width: '100%', minWidth: 0, padding: '2px 4px', borderRadius: 4, fontSize: 11,
+    border: '0.5px solid var(--border-tertiary)',
+    background: 'var(--bg-secondary)', color: 'var(--text-primary)', boxSizing: 'border-box',
+  }
   const toolbar = (
     <>
       <span className="module-label">Moleculer (3Dmol.js)</span>
@@ -4388,12 +4467,10 @@ export default function Moleculer({ docId }: { docId: string }) {
           data-testid="toolbar-cell-transform"
           className={`icon-btn${cellMenuOpen ? ' active' : ''}`}
           onClick={() => { setCellMenuOpen((o) => !o); setBoundaryOpen(false); setSourceError('') }}
-          title={t('moleculer.toolbar.cellTransform')}
-          aria-label={t('moleculer.toolbar.cellTransform')}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 600 }}
+          title={t('moleculer.toolbar.edit')}
+          aria-label={t('moleculer.toolbar.edit')}
         >
-          <Box size={14} />
-          {t('moleculer.cellParams')}
+          <PencilRuler size={16} />
           <ChevronDown className="tool-btn-caret-icon" size={9} strokeWidth={2.5} aria-hidden />
         </button>
       )}
@@ -4406,10 +4483,8 @@ export default function Moleculer({ docId }: { docId: string }) {
           onClick={() => { setBoundaryOpen((o) => !o); setCellMenuOpen(false); setBoundaryError('') }}
           title={`${t('moleculer.boundary')} (Ctrl/Cmd+Shift+B)`}
           aria-label={t('moleculer.boundary')}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, width: 'auto', padding: '0 8px', fontSize: 12, fontWeight: 600 }}
         >
-          <Grid3x3 size={14} />
-          {t('moleculer.boundary')}
+          <BoxSelect size={16} />
           <ChevronDown className="tool-btn-caret-icon" size={9} strokeWidth={2.5} aria-hidden />
         </button>
       )}
@@ -4510,12 +4585,15 @@ export default function Moleculer({ docId }: { docId: string }) {
       {boundaryOpen && cellInputs && (
         <PortalFlyout mode="anchor-below" anchor={boundaryBtnRef.current} onClose={() => setBoundaryOpen(false)}>
           <div data-testid="boundary-flyout" style={{
-            width: 236, maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
+            width: 306, maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 10,
             color: 'var(--text-primary)', fontSize: 11,
           }}>
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.boundary')}</div>
+            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+              {t('moleculer.boundary.ranges')}
+            </div>
             {(['x', 'y', 'z'] as const).map((axis, i) => (
               <div key={axis} style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
                 <span style={{ minWidth: 52, color: 'var(--text-secondary)' }}>{axis}(min)</span>
@@ -4529,7 +4607,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                     n[i * 2] = Number(e.target.value)
                     return n
                   })}
-                  style={{ width: 56, padding: '2px 4px', borderRadius: 4, fontSize: 11, border: '0.5px solid var(--border-tertiary)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                  style={formInputStyle}
                 />
                 <span style={{ minWidth: 52, color: 'var(--text-secondary)' }}>{axis}(max)</span>
                 <input
@@ -4542,20 +4620,102 @@ export default function Moleculer({ docId }: { docId: string }) {
                     n[i * 2 + 1] = Number(e.target.value)
                     return n
                   })}
-                  style={{ width: 56, padding: '2px 4px', borderRadius: 4, fontSize: 11, border: '0.5px solid var(--border-tertiary)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                  style={formInputStyle}
                 />
               </div>
             ))}
+
+            <div style={{ borderTop: '0.5px solid var(--border-tertiary)', margin: '8px 0' }} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>{t('moleculer.boundary.cutoff')}</span>
+              <span style={{ display: 'inline-flex', gap: 4 }}>
+                <button type="button" data-testid="cutoff-new" onClick={() => {
+                  setCutoffDraft((p) => [...p.map((x) => ({ ...x })), { h: 1, k: 0, l: 0, distance: 1, unit: 'd', sym: false }])
+                  setCutoffSelected(cutoffDraft.length)
+                }}>{t('moleculer.boundary.new')}</button>
+                <button type="button" data-testid="cutoff-delete" disabled={cutoffSelected == null}
+                  onClick={() => {
+                    if (cutoffSelected == null) return
+                    setCutoffDraft((p) => p.filter((_, i) => i !== cutoffSelected))
+                    setCutoffSelected(null)
+                  }}>{t('moleculer.boundary.delete')}</button>
+                <button type="button" data-testid="cutoff-clear" disabled={cutoffDraft.length === 0}
+                  onClick={() => { setCutoffDraft([]); setCutoffSelected(null) }}>{t('moleculer.boundary.clear')}</button>
+              </span>
+            </div>
+            {cutoffSelected != null && cutoffDraft[cutoffSelected] && (() => {
+              const cp = cutoffDraft[cutoffSelected]
+              const cell = cellOfText(savedModel.current.text, savedModel.current.format) ?? activeCellRef.current
+              const dh = cell && cp.h === Math.round(cp.h) && cp.k === Math.round(cp.k) && cp.l === Math.round(cp.l)
+                ? dSpacing(cell, cp.h, cp.k, cp.l) : Infinity
+              return (
+                <div style={{ background: 'var(--bg-secondary)', borderRadius: 6, padding: 6, marginBottom: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+                    <span style={{ minWidth: 92, color: 'var(--text-secondary)' }}>{t('moleculer.boundary.miller')}</span>
+                    {(['h', 'k', 'l'] as const).map((key) => (
+                      <input key={key} type="number" step="1" data-testid={`cutoff-${key}`}
+                        value={cp[key]} onChange={(e) => updateCutoffPlane(cutoffSelected, { [key]: Number(e.target.value) })}
+                        style={formInputStyle} />
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ minWidth: 92, color: 'var(--text-secondary)' }}>{t('moleculer.boundary.distance')}</span>
+                    <input type="number" step="any" data-testid="cutoff-distance"
+                      value={cp.distance} onChange={(e) => updateCutoffPlane(cutoffSelected, { distance: Number(e.target.value) })}
+                      style={formInputStyle} />
+                    <select data-testid="cutoff-unit" value={cp.unit}
+                      onChange={(e) => updateCutoffPlane(cutoffSelected, { unit: e.target.value as 'd' | 'A' })}
+                      style={{ ...formInputStyle, width: 56 }}>
+                      <option value="d">{t('moleculer.boundary.unit.d')}</option>
+                      <option value="A">{t('moleculer.boundary.unit.A')}</option>
+                    </select>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
+                      <input type="checkbox" data-testid="cutoff-sym" checked={cp.sym}
+                        onChange={(e) => updateCutoffPlane(cutoffSelected, { sym: e.target.checked })} />
+                      {t('moleculer.boundary.sym')}
+                    </label>
+                    {Number.isFinite(dh) && <span style={{ color: 'var(--text-tertiary)' }}>d = {dh.toFixed(4)} Å</span>}
+                  </div>
+                </div>
+              )
+            })()}
+            <button type="button" data-testid="cutoff-best-plane" style={{ width: '100%', marginBottom: 6 }}
+              onClick={onBestPlaneFromSelection}>{t('moleculer.boundary.bestPlane')}</button>
+            {cutoffDraft.length > 0 && (
+              <div data-testid="cutoff-plane-list" style={{ maxHeight: 110, overflowY: 'auto', border: '0.5px solid var(--border-tertiary)', borderRadius: 4, marginBottom: 6 }}>
+                {cutoffDraft.map((cp, idx) => (
+                  <div key={idx} data-testid={`cutoff-row-${idx}`}
+                    onClick={() => setCutoffSelected(idx)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 6, padding: '3px 5px', cursor: 'pointer',
+                      background: cutoffSelected === idx ? 'var(--bg-tertiary, rgba(128,128,128,0.14))' : 'transparent',
+                      borderBottom: idx < cutoffDraft.length - 1 ? '0.5px solid var(--border-tertiary)' : undefined,
+                    }}>
+                    <span style={{ color: 'var(--text-tertiary)', minWidth: 14 }}>{idx + 1}</span>
+                    <span>({cp.h} {cp.k} {cp.l})</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>{cp.distance} {cp.unit === 'A' ? 'Å' : '× d'}</span>
+                    {cp.sym && <span style={{ color: 'var(--accent, #28b894)', marginLeft: 'auto' }}>✓</span>}
+                  </div>
+                ))}
+              </div>
+            )}
             {boundaryError && (
               <div data-testid="boundary-error" style={{ fontSize: 11, color: 'var(--danger, #d62728)', marginBottom: 6 }}>
                 {boundaryError}
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-              <button type="button" data-testid="boundary-reset" onClick={() => { setBoundaryDraft([...DEFAULT_BOUNDARY] as BoundaryRange); void onApplyBoundary(DEFAULT_BOUNDARY) }}>
+              <button type="button" data-testid="boundary-reset" onClick={() => {
+                setBoundaryDraft([...DEFAULT_BOUNDARY] as BoundaryRange)
+                setCutoffDraft([])
+                setCutoffSelected(null)
+                void onApplyBoundary(DEFAULT_BOUNDARY, [])
+              }}>
                 {t('moleculer.boundary.reset')}
               </button>
-              <button type="button" data-testid="boundary-apply" onClick={() => void onApplyBoundary(boundaryDraft)}>
+              <button type="button" data-testid="boundary-apply" onClick={() => void onApplyBoundary(boundaryDraft, cutoffDraft)}>
                 {t('moleculer.boundary.apply')}
               </button>
             </div>

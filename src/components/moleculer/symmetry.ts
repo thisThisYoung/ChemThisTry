@@ -1036,6 +1036,205 @@ export function applyBoundary(built: BuiltCrystal, bounds: BoundaryRange): Built
   }
 }
 
+/** A single cutoff plane: Miller indices (hkl) + signed distance from origin. */
+export interface CutoffPlane {
+  h: number
+  k: number
+  l: number
+  /** Signed distance from origin: in d_hkl when unit='d', in Å when unit='A'. */
+  distance: number
+  unit: 'd' | 'A'
+  /** Use all symmetry-equivalent Miller planes ({hkl} family). */
+  sym: boolean
+}
+
+/** Cartesian reciprocal half-space: g·r <= limit (both in Å⁻¹ / Å). */
+export interface PlaneHalfSpace {
+  g: [number, number, number]
+  limit: number
+}
+
+function solve3(mat: number[][], rhs: number[]): [number, number, number] | null {
+  const a = mat.map((r, i) => [...r, rhs[i]])
+  for (let i = 0; i < 3; i++) {
+    let p = i
+    for (let j = i + 1; j < 3; j++) if (Math.abs(a[j][i]) > Math.abs(a[p][i])) p = j
+    if (Math.abs(a[p][i]) < 1e-12) return null
+    ;[a[i], a[p]] = [a[p], a[i]]
+    const d = a[i][i]
+    for (let j = i; j < 4; j++) a[i][j] /= d
+    for (let j = 0; j < 3; j++) {
+      if (j === i) continue
+      const f = a[j][i]
+      for (let k = i; k < 4; k++) a[j][k] -= f * a[i][k]
+    }
+  }
+  return [a[0][3], a[1][3], a[2][3]]
+}
+
+/** Reciprocal vector g satisfying g·a = h, g·b = k, g·c = l (|g| = 1/d_hkl). */
+export function reciprocalVector(cell: CellParams, h: number, k: number, l: number): [number, number, number] | null {
+  const [va, vb, vc] = cellToVectors(cell)
+  return solve3([va, vb, vc], [h, k, l])
+}
+
+/** Lattice-plane spacing d_hkl in Å. */
+export function dSpacing(cell: CellParams, h: number, k: number, l: number): number {
+  const g = reciprocalVector(cell, h, k, l)
+  if (!g) return Infinity
+  const norm = Math.hypot(g[0], g[1], g[2])
+  return norm > 1e-12 ? 1 / norm : Infinity
+}
+
+const near = (x: number, y: number, tol = 0.02) => Math.abs(x - y) <= tol
+
+/** Symmetry-equivalent Miller indices {hkl} from the cell's Laue family. */
+export function millerFamily(cell: CellParams, h: number, k: number, l: number): Array<[number, number, number]> {
+  const { a, b, c, alpha, beta, gamma } = cell
+  const ortho = near(alpha, 90) && near(beta, 90) && near(gamma, 90)
+  const cubic = ortho && near(a, b) && near(b, c)
+  const tetragonal = ortho && near(a, b) && !near(a, c)
+  const hexagonal = near(alpha, 90) && near(beta, 90) && near(a, b) && (near(gamma, 120) || near(gamma, 60))
+  const monoclinic = near(alpha, 90) && near(gamma, 90) && !near(beta, 90)
+
+  const out: Array<[number, number, number]> = []
+  const add = (hh: number, kk: number, ll: number) => {
+    const key = `${hh},${kk},${ll}`
+    if (!out.some((o) => `${o[0]},${o[1]},${o[2]}` === key)) out.push([hh, kk, ll])
+  }
+  if (cubic) {
+    const perms: Array<[number, number, number]> = [
+      [h, k, l], [h, l, k], [k, h, l], [k, l, h], [l, h, k], [l, k, h],
+    ]
+    for (const [p, q, r] of perms)
+      for (const s1 of [1, -1]) for (const s2 of [1, -1]) for (const s3 of [1, -1])
+        add(s1 * p, s2 * q, s3 * r)
+  } else if (tetragonal) {
+    for (const [p, q] of [[h, k], [k, h]])
+      for (const s1 of [1, -1]) for (const s2 of [1, -1]) for (const s3 of [1, -1])
+        add(s1 * p, s2 * q, s3 * l)
+  } else if (hexagonal) {
+    let hh = h, kk = k
+    for (let i = 0; i < 6; i++) {
+      add(hh, kk, l)
+      add(-hh, -kk, -l)
+      const next = [-kk, hh + kk]
+      hh = next[0]; kk = next[1]
+    }
+  } else if (ortho) {
+    for (const s1 of [1, -1]) for (const s2 of [1, -1]) for (const s3 of [1, -1])
+      add(s1 * h, s2 * k, s3 * l)
+  } else if (monoclinic) {
+    for (const s1 of [1, -1]) for (const s2 of [1, -1]) add(s1 * h, s2 * k, s1 * l)
+  } else {
+    add(h, k, l)
+    add(-h, -k, -l)
+  }
+  return out
+}
+
+/** Expand cutoff planes into Cartesian half-spaces g·r <= limit. */
+export function cutoffHalfSpaces(cell: CellParams, planes: CutoffPlane[]): PlaneHalfSpace[] {
+  const out: PlaneHalfSpace[] = []
+  for (const p of planes) {
+    if (!p || !Number.isFinite(p.distance)) continue
+    const h = Math.round(p.h), k = Math.round(p.k), l = Math.round(p.l)
+    if (Math.abs(h - p.h) > 1e-6 || Math.abs(k - p.k) > 1e-6 || Math.abs(l - p.l) > 1e-6) continue
+    if (h === 0 && k === 0 && l === 0) continue
+    const d = dSpacing(cell, h, k, l)
+    if (!Number.isFinite(d) || d <= 1e-9) continue
+    // G·r = h·fx + k·fy + l·fz is dimensionless; distance in Å corresponds
+    // to D/d in lattice-plane-spacing units.
+    const limit = p.unit === 'A' ? p.distance / d : p.distance
+    const family = p.sym ? millerFamily(cell, h, k, l) : [[h, k, l] as [number, number, number]]
+    for (const [hh, kk, ll] of family) {
+      const g = reciprocalVector(cell, hh, kk, ll)
+      if (g) out.push({ g, limit })
+    }
+  }
+  return out
+}
+
+/**
+ * VESTA-style cutoff planes: after range-based generation, exclude everything
+ * lying outside the half-space g·r <= limit of any active plane. Keeps the
+ * unit-cell vectors and source text untouched (display-only clipping).
+ */
+export function applyCutoffPlanes(built: BuiltCrystal, planes: CutoffPlane[]): BuiltCrystal {
+  const hs = cutoffHalfSpaces(built.cell, planes)
+  if (!hs.length) return built
+  const EPS = 1e-3
+  const atoms = built.atoms.filter((a) => hs.every(({ g, limit }) =>
+    g[0] * a.x + g[1] * a.y + g[2] * a.z <= limit + EPS))
+  return {
+    atoms,
+    cell: built.cell,
+    xyz: `${atoms.length}\n${built.cell.a} ${built.cell.b} ${built.cell.c}  cutoff planes ${planes.length}\n` +
+      atoms.map((a) => `${a.elem} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`).join('\n'),
+  }
+}
+
+/** Fit the best crystallographic plane (hkl + Å distance) through >=3 Cartesian points. */
+export function bestPlaneFromPoints(
+  points: Array<[number, number, number]>,
+  cell: CellParams,
+): CutoffPlane | null {
+  if (points.length < 3) return null
+  const n = points.length
+  const c: [number, number, number] = [
+    points.reduce((s, p) => s + p[0], 0) / n,
+    points.reduce((s, p) => s + p[1], 0) / n,
+    points.reduce((s, p) => s + p[2], 0) / n,
+  ]
+  const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+  for (const p of points) {
+    const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i][j] += d[i] * d[j]
+  }
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i][j] /= n
+  const eig = jacobiEigenSym3(cov)
+  // Smallest eigenvector = plane normal.
+  let gi = 0
+  for (let i = 1; i < 3; i++) if (eig.values[i] < eig.values[gi]) gi = i
+  let g = eig.vectors[gi]
+  const norm = Math.hypot(g[0], g[1], g[2])
+  if (norm < 1e-9) return null
+  g = [g[0] / norm, g[1] / norm, g[2] / norm]
+  const [va, vb, vc] = cellToVectors(cell)
+  // For a unit normal g, (g·a, g·b, g·c) = (h,k,l)·d_hkl. Reduce by a common
+  // integer scale to the primitive Miller triple (gcd = 1).
+  const u = [
+    g[0] * va[0] + g[1] * va[1] + g[2] * va[2],
+    g[0] * vb[0] + g[1] * vb[1] + g[2] * vb[2],
+    g[0] * vc[0] + g[1] * vc[1] + g[2] * vc[2],
+  ]
+  const gcd3 = (a: number, b: number, c: number) => {
+    const g2 = (x: number, y: number): number => y ? g2(y, x % y) : Math.abs(x)
+    return g2(g2(a, b), c)
+  }
+  const umax = Math.max(...u.map(Math.abs))
+  if (umax < 1e-9) return null
+  const v = u.map((x) => x / umax)
+  let best: { h: number; k: number; l: number; err: number } | null = null
+  for (let m = 1; m <= 12; m++) {
+    const cand = v.map((x) => x * m)
+    const rounded = cand.map((x) => Math.round(x))
+    if (gcd3(rounded[0], rounded[1], rounded[2]) !== 1) continue
+    const err = Math.max(...cand.map((x, i) => Math.abs(x - rounded[i])))
+    if (err > 0.06) continue
+    if (!best || err < best.err) best = { h: rounded[0], k: rounded[1], l: rounded[2], err }
+  }
+  if (!best) return null
+  let { h, k, l } = best
+  const exact0 = reciprocalVector(cell, h, k, l)
+  if (!exact0) return null
+  const en0 = Math.hypot(exact0[0], exact0[1], exact0[2])
+  if (en0 < 1e-9) return null
+  let dist = (exact0[0] * c[0] + exact0[1] * c[1] + exact0[2] * c[2]) / en0
+  if (dist < 0) { h = -h; k = -k; l = -l; dist = -dist }
+  return { h, k, l, distance: Number(dist.toFixed(4)), unit: 'A', sym: false }
+}
+
 // Parse a VASP POSCAR / CONTCAR (VASP4 or VASP5) into a BuiltCrystal. Returns
 // null when the text is not a usable POSCAR. The produced document is already
 // the full unit cell (POSCARs carry explicit coordinates, no symmetry expansion
