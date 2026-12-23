@@ -4615,12 +4615,12 @@ export default function Moleculer({ docId }: { docId: string }) {
         }
         const bdBtn: CSSProperties = { fontSize: bdFs, padding: '3px 9px', lineHeight: '18px' }
         const bdLabel: CSSProperties = { fontSize: bdFs, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }
-        const bdCols = '30px 1fr 1fr 1fr 84px 72px 48px'
+        const bdCols = '30px 1fr 1fr 1fr 72px 60px 36px'
         const cell = cutoffCell()
         return (
         <PortalFlyout mode="anchor-below" anchor={boundaryBtnRef.current} onClose={() => setBoundaryOpen(false)}>
           <div data-testid="boundary-flyout" style={{
-            width: 480, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
+            width: 372, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 12,
             color: 'var(--text-primary)', fontSize: bdFs, lineHeight: '18px',
