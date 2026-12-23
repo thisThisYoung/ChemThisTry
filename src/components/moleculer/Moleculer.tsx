@@ -1884,6 +1884,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     skipHistory = false,
     bonds?: Array<{ i: number; j: number; order?: number }>,
     preserveExtras = false,
+    keepCamera = false,
   ): Promise<boolean> => {
     const v = viewerRef.current
     if (!v) return false
@@ -2128,7 +2129,10 @@ export default function Moleculer({ docId }: { docId: string }) {
     // produced an unexpected orange cage on load.)
     applyAllStyles(v)
     rebuildScene(v)
-    v.zoomTo()
+    // Display-only boundary/cutoff changes must not refit the camera: the unit
+    // cell box is anchored at the lattice origin, and zoomTo() would recenter
+    // on the expanded atom cluster so the box appears to move on screen.
+    if (!keepCamera) v.zoomTo()
     v.render()
     setStatus('ready')
     setSourceText(text)
@@ -4385,7 +4389,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     setBoundaryError('')
     setView({ boundary: [...bounds] as BoundaryRange, cutoffPlanes: planes.map((p) => ({ ...p })) })
-    await loadModel(savedModel.current.text, savedModel.current.format, false, savedModel.current.bonds, true)
+    await loadModel(savedModel.current.text, savedModel.current.format, false, savedModel.current.bonds, true, true)
   }
 
   // Fit a cutoff plane through >=3 currently selected atoms (VESTA's
