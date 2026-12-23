@@ -1454,6 +1454,8 @@ const ja = {
   'moleculer.boundary.reset': 'リセット',
   'moleculer.boundary.ranges': '分率座標の範囲',
   'moleculer.boundary.cutoff': 'カットオフ面',
+  'moleculer.boundary.col.no': 'No.',
+  'moleculer.boundary.col.sym': '対称',
   'moleculer.boundary.miller': 'ミラー指数 (hkl)',
   'moleculer.boundary.distance': '原点からの距離',
   'moleculer.boundary.unit.d': '× d',

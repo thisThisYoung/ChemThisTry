@@ -1541,6 +1541,8 @@ const en = {
   'moleculer.boundary.reset': 'Reset',
   'moleculer.boundary.ranges': 'Ranges of fractional coordinates',
   'moleculer.boundary.cutoff': 'Cutoff planes',
+  'moleculer.boundary.col.no': 'No.',
+  'moleculer.boundary.col.sym': 'Sym',
   'moleculer.boundary.miller': 'Miller indices (hkl)',
   'moleculer.boundary.distance': 'Distance from origin',
   'moleculer.boundary.unit.d': '× d',

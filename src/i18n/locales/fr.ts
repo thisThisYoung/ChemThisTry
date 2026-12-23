@@ -1454,6 +1454,8 @@ const fr = {
   'moleculer.boundary.reset': 'Réinitialiser',
   'moleculer.boundary.ranges': 'Plages de coordonnées fractionnaires',
   'moleculer.boundary.cutoff': 'Plans de coupe',
+  'moleculer.boundary.col.no': 'N°',
+  'moleculer.boundary.col.sym': 'Sym',
   'moleculer.boundary.miller': 'Indices de Miller (hkl)',
   'moleculer.boundary.distance': 'Distance à l’origine',
   'moleculer.boundary.unit.d': '× d',

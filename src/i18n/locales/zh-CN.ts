@@ -1540,6 +1540,8 @@ const zhCN = {
   'moleculer.boundary.reset': '重置',
   'moleculer.boundary.ranges': '分数坐标范围',
   'moleculer.boundary.cutoff': '切割面',
+  'moleculer.boundary.col.no': '序号',
+  'moleculer.boundary.col.sym': '对称',
   'moleculer.boundary.miller': '米勒指数 (hkl)',
   'moleculer.boundary.distance': '距原点距离',
   'moleculer.boundary.unit.d': '× d',

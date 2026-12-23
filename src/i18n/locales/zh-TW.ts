@@ -1459,6 +1459,8 @@ const zhTW = {
   'moleculer.boundary.reset': '重設',
   'moleculer.boundary.ranges': '分數座標範圍',
   'moleculer.boundary.cutoff': '切割面',
+  'moleculer.boundary.col.no': '序號',
+  'moleculer.boundary.col.sym': '對稱',
   'moleculer.boundary.miller': '米勒指數 (hkl)',
   'moleculer.boundary.distance': '距原點距離',
   'moleculer.boundary.unit.d': '× d',

@@ -1454,6 +1454,8 @@ const da = {
   'moleculer.boundary.reset': 'Nulstil',
   'moleculer.boundary.ranges': 'Fraktionære koordinatområder',
   'moleculer.boundary.cutoff': 'Skæreplaner',
+  'moleculer.boundary.col.no': 'Nr.',
+  'moleculer.boundary.col.sym': 'Sym',
   'moleculer.boundary.miller': 'Miller-indekser (hkl)',
   'moleculer.boundary.distance': 'Afstand fra origo',
   'moleculer.boundary.unit.d': '× d',
