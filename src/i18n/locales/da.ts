@@ -1467,7 +1467,6 @@ const da = {
   'moleculer.boundary.bestPlane': 'Bedste plan fra valgte atomer',
   'moleculer.boundary.needThreeAtoms': 'Vælg mindst 3 atomer først',
   'moleculer.boundary.invalidPlane': 'Ugyldigt skæreplan (hkl ikke nul og endelig afstand påkrævet)',
-  'moleculer.boundary.hint': 'Fraktionære områder og skæreplaner (Ctrl/Cmd+Shift+B). Kun visning; den oprindelige struktur ændres ikke.',
   'moleculer.boundary.invalid': 'Ugyldigt grænseområde (min < maks, spænd ≤ 8).',
   'moleculer.display.thermalEllipsoids': 'Termiske ellipsoider (ORTEP)',
   'moleculer.display.ellipsoidProbability': 'Sandsynlighedskontur',

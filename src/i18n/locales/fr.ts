@@ -1467,7 +1467,6 @@ const fr = {
   'moleculer.boundary.bestPlane': 'Meilleur plan à partir des atomes sélectionnés',
   'moleculer.boundary.needThreeAtoms': 'Sélectionnez au moins 3 atomes',
   'moleculer.boundary.invalidPlane': 'Plan de coupe invalide (hkl non nul et distance finie requis)',
-  'moleculer.boundary.hint': 'Plages fractionnaires et plans de coupe (Ctrl/Cmd+Shift+B). Affichage seul ; structure source inchangée.',
   'moleculer.boundary.invalid': 'Plage limite invalide (min < max, étendue ≤ 8).',
   'moleculer.display.thermalEllipsoids': 'Ellipsoïdes thermiques (ORTEP)',
   'moleculer.display.ellipsoidProbability': 'Surface de probabilité',

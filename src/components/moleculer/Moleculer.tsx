@@ -4421,25 +4421,25 @@ export default function Moleculer({ docId }: { docId: string }) {
     setCutoffDraft((prev) => prev.map((p, i) => i === index ? { ...p, ...patch } : p))
   }
 
-  // The Boundary UI always shows/edits distance in Å. Historical views may
-  // still store `unit: 'd'` (multiples of d_hkl); convert on display and
-  // normalise to Å as soon as a row is edited.
+  // A cutoff plane's distance has two linked representations: physical Å and
+  // multiples of d_hkl. `cp.unit` is the source of truth for whichever column
+  // was last edited; the other column is derived via d_hkl, so editing either
+  // one updates the other, and changing h/k/l recomputes the derived one.
   const cutoffCell = () => cellOfText(savedModel.current.text, savedModel.current.format) ?? activeCellRef.current
   const cutoffDistanceAngstrom = (cp: CutoffPlane, cell: CellParams | null): number => {
     if (cp.unit === 'A') return cp.distance
     if (!cell) return cp.distance
     const d = dSpacing(cell, cp.h, cp.k, cp.l)
-    return Number.isFinite(d) ? cp.distance * d : cp.distance
+    return Number.isFinite(d) ? Number((cp.distance * d).toFixed(6)) : cp.distance
   }
-  const updateCutoffPlaneAngstrom = (index: number, patch: Partial<Omit<CutoffPlane, 'unit'>>) => {
-    const cell = cutoffCell()
-    setCutoffDraft((prev) => prev.map((p, i) => {
-      if (i !== index) return p
-      // Changing h/k/l keeps the physical distance (Å) unchanged.
-      const currentA = cutoffDistanceAngstrom(p, cell)
-      const distance = patch.distance ?? currentA
-      return { ...p, ...patch, distance, unit: 'A' }
-    }))
+  const cutoffDistanceTimesD = (cp: CutoffPlane, cell: CellParams | null): number => {
+    if (cp.unit === 'd') return cp.distance
+    if (!cell) return cp.distance
+    const d = dSpacing(cell, cp.h, cp.k, cp.l)
+    return Number.isFinite(d) && d > 1e-12 ? Number((cp.distance / d).toFixed(6)) : cp.distance
+  }
+  const updateCutoffPlaneDistance = (index: number, distance: number, unit: 'A' | 'd') => {
+    setCutoffDraft((prev) => prev.map((p, i) => i === index ? { ...p, distance, unit } : p))
   }
 
   // Rewrite the structure source under a new lattice basis (a',b',c') = P·(a,b,c).
@@ -4615,15 +4615,12 @@ export default function Moleculer({ docId }: { docId: string }) {
         }
         const bdBtn: CSSProperties = { fontSize: bdFs, padding: '3px 9px', lineHeight: '18px' }
         const bdLabel: CSSProperties = { fontSize: bdFs, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }
-        const bdCols = '30px 52px 52px 52px 84px 1fr'
+        const bdCols = '30px 52px 52px 52px 84px 72px 1fr'
         const cell = cutoffCell()
-        const selPlane = cutoffSelected != null ? cutoffDraft[cutoffSelected] : null
-        const dhSel = cell && selPlane && Number.isInteger(selPlane.h) && Number.isInteger(selPlane.k) && Number.isInteger(selPlane.l)
-          ? dSpacing(cell, selPlane.h, selPlane.k, selPlane.l) : Infinity
         return (
         <PortalFlyout mode="anchor-below" anchor={boundaryBtnRef.current} onClose={() => setBoundaryOpen(false)}>
           <div data-testid="boundary-flyout" style={{
-            width: 452, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
+            width: 520, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 12,
             color: 'var(--text-primary)', fontSize: bdFs, lineHeight: '18px',
@@ -4662,12 +4659,11 @@ export default function Moleculer({ docId }: { docId: string }) {
             ))}
 
             <div style={{ borderTop: '0.5px solid var(--border-tertiary)', margin: '10px 0 8px' }} />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6, whiteSpace: 'nowrap' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
               <span style={{ ...bdLabel, fontWeight: 600 }}>{t('moleculer.boundary.cutoff')}</span>
-              <span style={{ display: 'inline-flex', gap: 4 }}>
+              <span style={{ display: 'inline-flex', gap: 4, whiteSpace: 'nowrap' }}>
                 <button type="button" data-testid="cutoff-new" style={bdBtn} onClick={() => {
-                  const d100 = cutoffDistanceAngstrom({ h: 1, k: 0, l: 0, distance: 1, unit: 'd', sym: false }, cell)
-                  setCutoffDraft((p) => [...p.map((x) => ({ ...x })), { h: 1, k: 0, l: 0, distance: d100, unit: 'A', sym: false }])
+                  setCutoffDraft((p) => [...p.map((x) => ({ ...x })), { h: 1, k: 0, l: 0, distance: 1, unit: 'd', sym: false }])
                   setCutoffSelected(cutoffDraft.length)
                 }}>{t('moleculer.boundary.new')}</button>
                 <button type="button" data-testid="cutoff-delete" style={bdBtn} disabled={cutoffSelected == null}
@@ -4678,6 +4674,8 @@ export default function Moleculer({ docId }: { docId: string }) {
                   }}>{t('moleculer.boundary.delete')}</button>
                 <button type="button" data-testid="cutoff-clear" style={bdBtn} disabled={cutoffDraft.length === 0}
                   onClick={() => { setCutoffDraft([]); setCutoffSelected(null) }}>{t('moleculer.boundary.clear')}</button>
+                <button type="button" data-testid="cutoff-best-plane" style={bdBtn}
+                  onClick={onBestPlaneFromSelection}>{t('moleculer.boundary.bestPlane')}</button>
               </span>
             </div>
 
@@ -4693,11 +4691,11 @@ export default function Moleculer({ docId }: { docId: string }) {
                   <span style={{ textAlign: 'center' }}>k</span>
                   <span style={{ textAlign: 'center' }}>l</span>
                   <span title={t('moleculer.boundary.distance')} style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>d (Å)</span>
+                  <span title={t('moleculer.boundary.unit.d')} style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{t('moleculer.boundary.unit.d')}</span>
                   <span title={t('moleculer.boundary.sym')} style={{ textAlign: 'center' }}>{t('moleculer.boundary.col.sym')}</span>
                 </div>
                 {cutoffDraft.map((cp, idx) => {
                   const isSel = cutoffSelected === idx
-                  const distA = cutoffDistanceAngstrom(cp, cell)
                   return (
                     <div key={idx} data-testid={`cutoff-row-${idx}`}
                       onClick={() => setCutoffSelected(idx)}
@@ -4711,12 +4709,18 @@ export default function Moleculer({ docId }: { docId: string }) {
                       {(['h', 'k', 'l'] as const).map((key) => (
                         <input key={key} type="number" step="1" data-testid={isSel ? `cutoff-${key}` : undefined}
                           value={cp[key]}
-                          onChange={(e) => updateCutoffPlaneAngstrom(idx, { [key]: Number(e.target.value) })}
+                          onChange={(e) => updateCutoffPlane(idx, { [key]: Number(e.target.value) })}
                           style={{ ...bdInput, textAlign: 'center' }} />
                       ))}
                       <input type="number" step="any" data-testid={isSel ? 'cutoff-distance' : undefined}
-                        value={Number(distA.toFixed(4))}
-                        onChange={(e) => updateCutoffPlaneAngstrom(idx, { distance: Number(e.target.value) })}
+                        title={t('moleculer.boundary.distance')}
+                        value={Number(cutoffDistanceAngstrom(cp, cell).toFixed(4))}
+                        onChange={(e) => updateCutoffPlaneDistance(idx, Number(e.target.value), 'A')}
+                        style={{ ...bdInput, textAlign: 'center' }} />
+                      <input type="number" step="any" data-testid={isSel ? 'cutoff-distance-d' : undefined}
+                        title={t('moleculer.boundary.unit.d')}
+                        value={Number(cutoffDistanceTimesD(cp, cell).toFixed(4))}
+                        onChange={(e) => updateCutoffPlaneDistance(idx, Number(e.target.value), 'd')}
                         style={{ ...bdInput, textAlign: 'center' }} />
                       <label style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', whiteSpace: 'nowrap' }}>
                         <input type="checkbox" data-testid={isSel ? 'cutoff-sym' : undefined} checked={cp.sym}
@@ -4729,13 +4733,6 @@ export default function Moleculer({ docId }: { docId: string }) {
                 })}
               </div>
             )}
-            {selPlane && Number.isFinite(dhSel) && (
-              <div style={{ fontSize: bdFs, color: 'var(--text-tertiary)', marginBottom: 6 }}>
-                d({selPlane.h} {selPlane.k} {selPlane.l}) = {dhSel.toFixed(4)} Å
-              </div>
-            )}
-            <button type="button" data-testid="cutoff-best-plane" style={{ ...bdBtn, width: '100%', marginBottom: 6 }}
-              onClick={onBestPlaneFromSelection}>{t('moleculer.boundary.bestPlane')}</button>
             {boundaryError && (
               <div data-testid="boundary-error" style={{ fontSize: bdFs, color: 'var(--danger, #d62728)', marginBottom: 6 }}>
                 {boundaryError}
@@ -4753,9 +4750,6 @@ export default function Moleculer({ docId }: { docId: string }) {
               <button type="button" data-testid="boundary-apply" style={bdBtn} onClick={() => void onApplyBoundary(boundaryDraft, cutoffDraft)}>
                 {t('moleculer.boundary.apply')}
               </button>
-            </div>
-            <div style={{ fontSize: bdFs, color: 'var(--text-tertiary)', marginTop: 6, lineHeight: 1.4 }}>
-              {t('moleculer.boundary.hint')}
             </div>
           </div>
         </PortalFlyout>

@@ -1472,7 +1472,6 @@ const zhTW = {
   'moleculer.boundary.bestPlane': '由選中原子計算最佳平面',
   'moleculer.boundary.needThreeAtoms': '請先至少選中 3 個原子',
   'moleculer.boundary.invalidPlane': '無效的切割面（hkl 不可全為 0，距離須為有限值）',
-  'moleculer.boundary.hint': '分數座標範圍與切割面（Ctrl/Cmd+Shift+B），僅影響顯示，不修改原始結構。',
   'moleculer.boundary.invalid': '無效的邊界範圍（下限 < 上限，跨度 ≤ 8）。',
   'moleculer.display.thermalEllipsoids': '熱橢球 (ORTEP)',
   'moleculer.display.ellipsoidProbability': '機率等值面',

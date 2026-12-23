@@ -1553,7 +1553,6 @@ const zhCN = {
   'moleculer.boundary.bestPlane': '由选中原子计算最佳平面',
   'moleculer.boundary.needThreeAtoms': '请先在视图中至少选中 3 个原子',
   'moleculer.boundary.invalidPlane': '无效的切割面（hkl 不能全为 0，距离须为有限值）',
-  'moleculer.boundary.hint': '分数坐标范围与切割面（Ctrl/Cmd+Shift+B），仅影响显示，不修改原始结构。',
   'moleculer.boundary.invalid': '无效的边界范围（下限 < 上限，跨度 ≤ 8）。',
   'moleculer.display.thermalEllipsoids': '热椭球 (ORTEP)',
   'moleculer.display.ellipsoidProbability': '概率等值面',

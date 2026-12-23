@@ -1554,7 +1554,6 @@ const en = {
   'moleculer.boundary.bestPlane': 'Best plane from selected atoms',
   'moleculer.boundary.needThreeAtoms': 'Select at least 3 atoms first',
   'moleculer.boundary.invalidPlane': 'Invalid cutoff plane (nonzero hkl and finite distance required)',
-  'moleculer.boundary.hint': 'Fractional-coordinate ranges and cutoff planes (Ctrl/Cmd+Shift+B). Display only; source structure stays unchanged.',
   'moleculer.boundary.invalid': 'Invalid boundary range (min < max, span ≤ 8).',
   'moleculer.display.thermalEllipsoids': 'Thermal ellipsoids (ORTEP)',
   'moleculer.display.ellipsoidProbability': 'Probability contour',

@@ -1467,7 +1467,6 @@ const ja = {
   'moleculer.boundary.bestPlane': '選択原子から最適平面を計算',
   'moleculer.boundary.needThreeAtoms': '先に 3 個以上の原子を選択してください',
   'moleculer.boundary.invalidPlane': '無効なカットオフ面（hkl は非零、距離は有限値）',
-  'moleculer.boundary.hint': '分率座標の範囲とカットオフ面（Ctrl/Cmd+Shift+B）。表示のみで元の構造は変更されません。',
   'moleculer.boundary.invalid': '無効な境界範囲（下限 < 上限、幅 ≤ 8）。',
   'moleculer.display.thermalEllipsoids': '熱楕円体 (ORTEP)',
   'moleculer.display.ellipsoidProbability': '確率等値面',
