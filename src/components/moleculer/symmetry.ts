@@ -307,8 +307,10 @@ export function parseCif(text: string): ParsedCif {
     const first = hm.trim()[0].toUpperCase()
     if ('PIFCA BRH'.includes(first)) lattice = (first === 'H' ? 'H' : (first as Lattice))
   }
-  if (lattice === 'P' && parsedSymops.length > 1) {
-    // Heuristic: if any op carries a non-integer centering, treat as centered.
+  // Only infer centering when the space-group name is absent. An explicit P1
+  // (or any primitive) CIF may list several operations with fractional
+  // translations — they are the FULL op list, not centering to expand again.
+  if (!hm && lattice === 'P' && parsedSymops.length > 1) {
     const hasCentering = parsedSymops.some((op) =>
       op.v.some((c) => Math.abs(c - Math.round(c)) > 1e-6)
     )
@@ -424,15 +426,24 @@ export function computeOrbits(parsed: ParsedCif, tol = 0.05): OrbitInfo {
 /** Human-readable symmetry operation, e.g. "x+1/2, -y+1/2, -z". */
 export function formatSymop(op: SymOp): string {
   const axes = ['x', 'y', 'z']
+  // Emit an improper fraction (e.g. +1/2, -3/2) so parseSymopStr round-trips.
+  // Dropping the numerator ("/2") or the integer part (1.5 -> "+1/2") silently
+  // produces NaN translations in the transformed CIF's symmetry loop.
   const frac = (v: number): string => {
-    const t = Math.abs(v - Math.round(v))
-    if (t < 1e-6) return ''
+    const sign = v < 0 ? '-' : '+'
+    const av = Math.abs(v)
+    const whole = Math.floor(av + 1e-6)
+    const t = av - whole
+    if (t < 1e-6) return whole < 1e-6 ? '' : `${sign}${whole}`
     const denoms = [2, 3, 4, 6]
     for (const d of denoms) {
       const n = Math.round(t * d)
-      if (Math.abs(t * d - n) < 1e-4) return `${v < 0 ? '-' : '+'}${n === 1 ? '' : n}/${d}`
+      if (Math.abs(t * d - n) < 1e-4) {
+        const num = whole * d + n
+        return num % d === 0 ? `${sign}${num / d}` : `${sign}${num}/${d}`
+      }
     }
-    return `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(3)}`
+    return `${sign}${av.toFixed(3)}`
   }
   return op.R.map((row, i) => {
     const parts: string[] = []
@@ -709,8 +720,10 @@ export function transformLattice(text: string, format: string, P: Matrix3): stri
   if (format === 'poscar' || format === 'vasp' || format === 'contcar') {
     const built = parseVasp(text)
     if (!built) return null
+    // With f' = P⁻¹·f (row-vector r = f·V), the new basis rows must be
+    // V' = Pᵀ·V — NOT P·V, which only agrees for symmetric P.
     const oldV = cellToVectors(built.cell)
-    const newV = matMul(P, oldV)
+    const newV = matMul(transpose3(P), oldV)
     const cell = cellFromLattice(newV[0], newV[1], newV[2])
     if (!isValidCell(cell)) return null
     return writeVasp(cell, built.atoms.filter((a) => a.primary))
@@ -720,7 +733,7 @@ export function transformLattice(text: string, format: string, P: Matrix3): stri
   const cell = cellFromCif(text)
   if (!parsed.sites.length || !cell) return null
   const oldV = cellToVectors(cell)
-  const newV = matMul(P, oldV)
+  const newV = matMul(transpose3(P), oldV)
   const newCell = cellFromLattice(newV[0], newV[1], newV[2])
   if (!isValidCell(newCell)) return null
 
@@ -753,24 +766,45 @@ export function transformLattice(text: string, format: string, P: Matrix3): stri
     '_atom_site_fract_y',
     '_atom_site_fract_z',
   ]
-  const hasExtra = parsed.sites.some((s) => s.wyckoff != null || s.uiso != null || s.occupancy != null)
-  if (hasExtra) {
-    if (parsed.sites.some((s) => s.wyckoff != null)) lines.push('_atom_site_Wyckoff_symbol')
-    if (parsed.sites.some((s) => s.uiso != null)) lines.push('_atom_site_U_iso_or_equiv')
-    if (parsed.sites.some((s) => s.occupancy != null)) lines.push('_atom_site_occupancy')
-  }
+  // Wyckoff letters refer to the OLD space group and are invalid after a
+  // basis change, so drop them; Uiso and occupancy are physical and preserved.
+  const hasUiso = parsed.sites.some((s) => s.uiso != null)
+  const hasOcc = parsed.sites.some((s) => s.occupancy != null)
+  if (hasUiso) lines.push('_atom_site_U_iso_or_equiv')
+  if (hasOcc) lines.push('_atom_site_occupancy')
   for (const site of parsed.sites) {
     const f = matVec(Pinv, [site.fx, site.fy, site.fz])
     const row = [site.label, site.element, f[0].toFixed(6), f[1].toFixed(6), f[2].toFixed(6)]
-    if (lines.includes('_atom_site_Wyckoff_symbol')) row.push(site.wyckoff ?? '?')
-    if (lines.includes('_atom_site_U_iso_or_equiv')) row.push(site.uiso != null ? site.uiso.toFixed(6) : '?')
-    if (lines.includes('_atom_site_occupancy')) row.push(site.occupancy != null ? site.occupancy.toFixed(3) : '?')
+    if (hasUiso) row.push(site.uiso != null ? site.uiso.toFixed(6) : '?')
+    if (hasOcc) row.push(site.occupancy != null ? site.occupancy.toFixed(3) : '?')
     lines.push(row.join('  '))
   }
   const out = lines.join('\n')
-  // Reject transformations the parser cannot round-trip.
+  // Reject transformations the parser cannot round-trip, and verify that the
+  // emitted sites and symmetry operations match the algebraic transform.
   const check = parseCif(out)
   if (!check.sites.length || check.sites.length !== parsed.sites.length) return null
+  if (check.symops.length !== ops.length) return null
+  const close = (a: number[], b: number[], tol: number) =>
+    a.every((x, k) => Number.isFinite(x) && Math.abs(x - b[k]) < tol)
+  for (let i = 0; i < ops.length; i++) {
+    const got = check.symops[i], want = ops[i]
+    if (!got.R.flat().concat(got.v).every(Number.isFinite)) return null
+    if (!close(got.v, want.v, 2e-3)) return null
+    for (let r = 0; r < 3; r++) if (!close(got.R[r], want.R[r], 2e-3)) return null
+  }
+  const M0 = fracToCartMatrix(cell)
+  const M1 = fracToCartMatrix(newCell)
+  const G0 = matMul(transpose3(M0), M0)
+  const G1 = matMul(transpose3(M1), M1)
+  const metricNorm2 = (f: number[], G: number[][]) =>
+    f.reduce((s, x, i) => s + x * G[i].reduce((u, y, j) => u + y * f[j], 0), 0)
+  for (let i = 0; i < parsed.sites.length; i++) {
+    const p = parsed.sites[i], q = check.sites[i]
+    const fp = [p.fx, p.fy, p.fz], fq = [q.fx, q.fy, q.fz]
+    if (!close(fq, matVec(Pinv, fp), 2e-4)) return null
+    if (Math.abs(metricNorm2(fp, G0) - metricNorm2(fq, G1)) > 1e-3) return null
+  }
   return out
 }
 
