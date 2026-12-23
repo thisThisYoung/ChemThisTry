@@ -4,6 +4,10 @@ import { useProjectStore } from './projectStore'
 
 let counter = 0
 const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(counter++).toString(36)}`
+// Tabs removed by Undo when their document disappears from the restored docs
+// snapshot. Remembered so Redo can restore the exact tab in its original pane;
+// cleared whenever a new edit is pushed to the history stack.
+let prunedTabs: Array<{ paneId: string; index: number; tab: WorkspaceTab }> = []
 
 export function makePane(): PaneNode {
   return { id: uid('pane'), tabs: [], activeTabId: null }
@@ -25,6 +29,12 @@ interface WorkspaceState {
   openDoc: (doc: ProjectDoc) => void
   closeTab: (paneId: string, tabId: string) => void
   closeDoc: (docId: string) => void
+  /** Drop tabs whose document no longer exists (used after Undo/Redo restores
+   *  a docs snapshot that predates the document's creation). */
+  pruneMissingTabs: () => void
+  /** Re-open tabs pruned by Undo once their document reappears (Redo). */
+  restoreMissingTabs: () => void
+  clearPrunedTabs: () => void
   setActivePane: (paneId: string) => void
   setActiveTab: (paneId: string, tabId: string) => void
   splitPane: () => void
@@ -123,6 +133,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         })
         .filter((p) => p.tabs.length > 0 || p.id === s.panes[0].id),
     })),
+
+  pruneMissingTabs: () =>
+    set((s) => {
+      const docs = useProjectStore.getState().docs
+      const panes = s.panes.map((p) => {
+        const tabs: WorkspaceTab[] = []
+        p.tabs.forEach((t, idx) => {
+          if (docs[t.docId]) tabs.push(t)
+          else prunedTabs.push({ paneId: p.id, index: idx, tab: t })
+        })
+        if (tabs.length === p.tabs.length) return p
+        const activeTabId = tabs.some((t) => t.id === p.activeTabId)
+          ? p.activeTabId
+          : (tabs[tabs.length - 1]?.id ?? null)
+        return { ...p, tabs, activeTabId }
+      })
+      return {
+        panes: panes.filter((p) => p.tabs.length > 0 || p.id === s.panes[0].id),
+        activePaneId: panes.some((p) => p.id === s.activePaneId)
+          ? s.activePaneId
+          : (panes[0]?.id ?? s.activePaneId),
+      }
+    }),
+
+  restoreMissingTabs: () =>
+    set((s) => {
+      if (prunedTabs.length === 0) return {}
+      const docs = useProjectStore.getState().docs
+      const remaining: typeof prunedTabs = []
+      let panes = s.panes
+      for (const rec of prunedTabs) {
+        if (!docs[rec.tab.docId] || panes.some((p) => p.tabs.some((t) => t.docId === rec.tab.docId))) {
+          remaining.push(rec)
+          continue
+        }
+        panes = panes.map((p) => {
+          if (p.id !== rec.paneId) return p
+          const tabs = [...p.tabs]
+          tabs.splice(Math.min(rec.index, tabs.length), 0, rec.tab)
+          return { ...p, tabs, activeTabId: p.activeTabId ?? rec.tab.id }
+        })
+      }
+      prunedTabs = remaining
+      return { panes }
+    }),
+
+  clearPrunedTabs: () => { prunedTabs = [] },
 
   setActivePane: (paneId) => set({ activePaneId: paneId }),
   setActiveTab: (paneId, tabId) =>

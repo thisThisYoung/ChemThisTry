@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { useProjectStore } from './projectStore'
 import { useDatasetStore } from './datasetStore'
+import { useWorkspaceStore } from './workspaceStore'
 
 export interface HistorySnapshot {
   docs: Record<string, unknown>
@@ -32,6 +33,11 @@ function apply(snap: HistorySnapshot) {
   isApplying = true
   useProjectStore.setState({ docs: structuredClone(snap.docs) as never })
   useDatasetStore.setState({ datasets: structuredClone(snap.datasets) as never })
+  // Undo/Redo restores `docs` directly (bypassing removeDoc), so close tabs
+  // that point to documents which no longer exist in the restored snapshot,
+  // and reopen them if Redo brings the document back.
+  useWorkspaceStore.getState().pruneMissingTabs()
+  useWorkspaceStore.getState().restoreMissingTabs()
   isApplying = false
 }
 
@@ -74,6 +80,7 @@ export const useHistoryStore = create<{
 
   push: () => {
     if (!historyEnabled || isApplying) return
+    useWorkspaceStore.getState().clearPrunedTabs()
     const now = Date.now()
     const newGesture = !coalescing || now - lastPushAt > GESTURE_GAP_MS
     if (newGesture) {

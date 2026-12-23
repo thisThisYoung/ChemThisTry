@@ -756,6 +756,31 @@ function buildStyleSpec(
   return spec
 }
 
+// Signature of the scene-affecting parts of a persisted MoleculeView. Used to
+// detect view-only external changes (e.g. Undo/Redo of Boundary or a display
+// toggle) without being fooled by `persistView()` refreshing `camera`,
+// `selected` or `frame` on every local edit.
+function viewSceneSignature(v?: MoleculeView): string {
+  if (!v) return ''
+  return JSON.stringify({
+    boundary: v.boundary ?? (v.supercell
+      ? [0, v.supercell[0], 0, v.supercell[1], 0, v.supercell[2]]
+      : [...DEFAULT_BOUNDARY]),
+    cutoffPlanes: v.cutoffPlanes ?? [], style: v.style,
+    atomScale: v.atomScale, bondRadius: v.bondRadius, colorScheme: v.colorScheme,
+    uniformColor: v.uniformColor, showUnitCell: v.showUnitCell, showAxes: v.showAxes,
+    spin: v.spin, spinSpeed: v.spinSpeed, bgColor: v.bgColor, showAtoms: v.showAtoms,
+    showBonds: v.showBonds, showPolyhedra: v.showPolyhedra,
+    showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels,
+    showAtomIndices: v.showAtomIndices, cellLineWidth: v.cellLineWidth,
+    bondVis: v.bondVis ?? {}, atomOverrides: v.atomOverrides ?? {}, surface: v.surface,
+    surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle,
+    outlineColor: v.outlineColor, outlineWidth: v.outlineWidth,
+    showThermalEllipsoids: v.showThermalEllipsoids,
+    ellipsoidProbability: v.ellipsoidProbability,
+  })
+}
+
 export default function Moleculer({ docId }: { docId: string }) {
   const t = useT()
 
@@ -3241,16 +3266,30 @@ export default function Moleculer({ docId }: { docId: string }) {
   }, [docId])
 
   // Reload the model whenever this doc's stored molecule changes externally
-  // (e.g. another Sketcher's "Export to Moleculer" targeting this open page).
-  // Loop-safe: loadModel → persistView writes the same text back, so we skip
-  // when the loaded text + format already match the store.
+  // (e.g. another Sketcher's "Export to Moleculer", or Undo/Redo restoring a
+  // Boundary/cutoff/display view). Compare against the LIVE viewer state rather
+  // than a previous store snapshot: our own persistView() writes the same text
+  // and scene fields back, so those must be ignored (otherwise they would
+  // rebuild the scene twice and wipe density/ellipsoid geometry).
   const moleculeDoc = useProjectStore((s) => s.docs[docId]?.molecule)
   useEffect(() => {
     if (!moleculeDoc || viewerRef.current == null) return
-    if (savedModel.current.text === moleculeDoc.text && savedModel.current.format === moleculeDoc.format) return
-    savedModel.current = { text: moleculeDoc.text, format: moleculeDoc.format, bonds: moleculeDoc.bonds }
-    loadModel(moleculeDoc.text, moleculeDoc.format, true, moleculeDoc.bonds)
-    if (moleculeDoc.view) applyMlclView(moleculeDoc.view)
+    const ownText = savedModel.current.text === moleculeDoc.text
+      && savedModel.current.format === moleculeDoc.format
+    const ownView = viewSceneSignature(viewRef.current as unknown as MoleculeView)
+      === viewSceneSignature(moleculeDoc.view)
+    if (ownText && ownView) return
+    if (ownText) {
+      // View-only external change (Undo/Redo of Boundary, cutoff planes, style…):
+      // apply the restored view BEFORE loadModel so the scene is rebuilt with
+      // the restored boundary/cutoff, keeping the camera where the user left it.
+      if (moleculeDoc.view) applyMlclView(moleculeDoc.view)
+      loadModel(moleculeDoc.text, moleculeDoc.format, true, moleculeDoc.bonds, true, true)
+    } else {
+      savedModel.current = { text: moleculeDoc.text, format: moleculeDoc.format, bonds: moleculeDoc.bonds }
+      loadModel(moleculeDoc.text, moleculeDoc.format, true, moleculeDoc.bonds)
+      if (moleculeDoc.view) applyMlclView(moleculeDoc.view)
+    }
     // Push a fresh thumbnail to any linked canvas figures so they stay in sync
     // when this molecule changes (e.g. re-imported from Sketcher). The 3D
     // viewer is alive here, so we can re-capture. Debounced to let 3Dmol settle.
