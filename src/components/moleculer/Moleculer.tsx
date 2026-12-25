@@ -1002,7 +1002,8 @@ export default function Moleculer({ docId }: { docId: string }) {
     if (!isAutoBgColor(cur)) return
     const next = defaultSceneBg()
     setView({ bgColor: next })
-    try { v.setBackgroundColor(next, 1) } catch { /* noop */ }
+    applySceneBackground(v, next)
+    v.render()
   }, [theme])
 
   const [info, setInfo] = useState<{ formula: string; atoms: number; format: string }>({
@@ -1196,6 +1197,20 @@ export default function Moleculer({ docId }: { docId: string }) {
   const measurementsRef = useRef<Measurement[]>([])
   const idRef = useRef(1)
   const bgFallbackRef = useRef<string>(defaultSceneBg())
+  // 3Dmol's setBackgroundColor(hex, a) also sets scene.fog.color = hex.
+  // Passing 0x000000 for a transparent canvas therefore turns the fog black and
+  // darkens the whole model. Keep the fog colour aligned with the visible
+  // fallback background while clearing the framebuffer with alpha 0, and keep
+  // config.backgroundAlpha in sync so resize() does not restore opacity.
+  const applySceneBackground = (v: any, c: string) => {
+    if (!v) return
+    const bg = c === 'transparent' ? (bgFallbackRef.current || defaultSceneBg()) : c
+    const alpha = c === 'transparent' ? 0 : 1
+    try {
+      v.setBackgroundColor(bg, alpha)
+      if (v.config) v.config.backgroundAlpha = alpha
+    } catch { /* noop */ }
+  }
 
   // ---- Trajectory (multi-frame) state ----------------------------------
   // count: total frames in the loaded trajectory (1 = single structure)
@@ -2931,6 +2946,35 @@ export default function Moleculer({ docId }: { docId: string }) {
     persistView()
   }
 
+  // ---- Empty-space click: clear all current selection ------------------
+  const clearSelection = () => {
+    if (!selectedRef.current.size && !selectedBondsRef.current.size) return
+    selectedRef.current = new Set()
+    selectedBondsRef.current = new Set()
+    setActiveAtom(null)
+    applyAllStyles(viewerRef.current)
+    rebuildScene()
+    persistView()
+  }
+
+  // Outliner selection semantics: a plain click on a target that is already
+  // selected (exactly) toggles it off; Ctrl/Cmd toggles membership; otherwise
+  // select only that target. Matches 3D handlePick / handleBondPick.
+  const toggleOutlinerSelection = (serials: number[], additive: boolean) => {
+    const cur = selectedRef.current
+    const same = cur.size === serials.length && serials.every((s) => cur.has(s))
+    if (additive) {
+      const set = new Set(cur)
+      if (same) serials.forEach((s) => set.delete(s))
+      else serials.forEach((s) => set.add(s))
+      selectedRef.current = set
+    } else if (same) {
+      selectedRef.current = new Set()
+    } else {
+      selectedRef.current = new Set(serials)
+    }
+  }
+
   // Pick atom by projecting every atom to screen space and choosing the
   // closest to the click in pixels. Size-independent — hydrogen (tiny VDW
   // radius) is just as easy to click as carbon, while still rendering smaller.
@@ -3313,6 +3357,7 @@ export default function Moleculer({ docId }: { docId: string }) {
             // No atom hit — try picking a bond
             const bp = pickBond(ev)
             if (bp) handleBondPick(bp, ev.ctrlKey || ev.metaKey)
+            else if (modeRef.current === 'select') clearSelection()
           }
         }
         dragActionRef.current = null
@@ -3486,6 +3531,7 @@ export default function Moleculer({ docId }: { docId: string }) {
           preserveDrawingBuffer: true,
           orthographic: true,
         })
+        if (initialBg === 'transparent') applySceneBackground(viewer, initialBg)
         // Tame the Shift+middle-button pan sensitivity.
         try {
           const ctrl = viewer.getControl?.() ?? (viewer as any)._controls
@@ -3727,9 +3773,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     persistView()
     const v = viewerRef.current
     if (!v) return
-    // 3Dmol exposes transparency via setBackgroundColor(hex, alpha).
-    if (c === 'transparent') v.setBackgroundColor(0x000000, 0)
-    else v.setBackgroundColor(c)
+    applySceneBackground(v, c)
     v.render()
   }
   const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); computeAxisDirs(); setMolZoom(1) } }
@@ -4339,8 +4383,9 @@ export default function Moleculer({ docId }: { docId: string }) {
       }
       // Force the requested background for export. 3Dmol has no setClearColor;
       // setBackgroundColor(hex, 0) clears the canvas with alpha 0, which
-      // (with preserveDrawingBuffer) yields a transparent PNG.
-      v.setBackgroundColor(transparentBg ? 0x000000 : 0xffffff, transparentBg ? 0 : 1)
+      // (with preserveDrawingBuffer) yields a transparent PNG. Keep fog on the
+      // fallback colour (not black) so transparent exports are not darkened.
+      applySceneBackground(v, transparentBg ? 'transparent' : '#ffffff')
       if (mode === 'specified') {
         // Set the render target to the exact pixel size requested. 3Dmol's
         // setWidth/setHeight change the drawing buffer directly (independent of
@@ -4483,8 +4528,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     } finally {
       // Restore background to the live setting
       try {
-        if (savedBg === 'transparent') v.setBackgroundColor(0x000000, 0)
-        else v.setBackgroundColor(savedBg, 1)
+        applySceneBackground(v, savedBg)
       } catch { /* noop */ }
       // Restore the render-target size to the live viewer dimensions.
       if (mode === 'specified' || mode === 'molecule') {
@@ -5197,13 +5241,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                       onClick={(ev) => {
                         selectedBondsRef.current = new Set()
                         setActiveAtom(null)
-                        if (ev.ctrlKey || ev.metaKey) {
-                          const set = selectedRef.current
-                          if (selCount === serials.length) serials.forEach((s) => set.delete(s))
-                          else serials.forEach((s) => set.add(s))
-                        } else {
-                          selectedRef.current = new Set(serials)
-                        }
+                        toggleOutlinerSelection(serials, ev.ctrlKey || ev.metaKey)
                         applyAllStyles(viewerRef.current); persistView()
                       }}
                     >
@@ -5228,13 +5266,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                           data-testid="atom-child-row"
                           onClick={(ev) => {
                             selectedBondsRef.current = new Set()
-                            if (ev.ctrlKey || ev.metaKey) {
-                              const set = selectedRef.current
-                              if (set.has(a.serial)) set.delete(a.serial)
-                              else set.add(a.serial)
-                            } else {
-                              selectedRef.current = new Set([a.serial])
-                            }
+                            toggleOutlinerSelection([a.serial], ev.ctrlKey || ev.metaKey)
                             syncActiveAtom()
                             applyAllStyles(viewerRef.current); persistView()
                           }}
@@ -5281,9 +5313,12 @@ export default function Moleculer({ docId }: { docId: string }) {
                       selectedRef.current = new Set()
                       setActiveAtom(null)
                       const set = selectedBondsRef.current
+                      const same = set.size === 1 && set.has(bkey)
                       if (ev.ctrlKey || ev.metaKey) {
-                        if (set.has(bkey)) set.delete(bkey)
+                        if (same) set.delete(bkey)
                         else set.add(bkey)
+                      } else if (same) {
+                        set.delete(bkey)
                       } else {
                         selectedBondsRef.current = new Set([bkey])
                       }
@@ -5326,13 +5361,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                   className={`atom-row${selectedRef.current.has(p.serial) ? ' active' : ''}`}
                   onClick={(ev) => {
                     selectedBondsRef.current = new Set()
-                    if (ev.ctrlKey || ev.metaKey) {
-                      const set = selectedRef.current
-                      if (set.has(p.serial)) set.delete(p.serial)
-                      else set.add(p.serial)
-                    } else {
-                      selectedRef.current = new Set([p.serial])
-                    }
+                    toggleOutlinerSelection([p.serial], ev.ctrlKey || ev.metaKey)
                     syncActiveAtom()
                     applyAllStyles(viewerRef.current); persistView()
                   }}
