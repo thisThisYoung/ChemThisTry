@@ -704,30 +704,73 @@ const volFormatOf = (name: string): { fmt: string; binary: boolean } | null => {
 // two-tone bond colours intact, and mark selection only with thin outline
 // geometry (contour rings around atoms, contour rails alongside bonds).
 const SELECTION_OUTLINE = '#ff8c00'
-const PENDING_OUTLINE = '#00e5ff'
 
 type Vec3 = { x: number; y: number; z: number }
 
-// Camera-facing outline sprite drawn as a crisp hollow circle: the atom's own
-// CPK sphere stays visible inside, with only a thin coloured rim around it
-// (VESTA-style selection outline). Cached per colour.
-const outlineRingCache = new Map<string, HTMLCanvasElement | null>()
-const outlineRingCanvas = (color: string): HTMLCanvasElement | null => {
-  if (outlineRingCache.has(color)) return outlineRingCache.get(color) ?? null
-  if (typeof document === 'undefined') return null
-  const c = document.createElement('canvas')
-  c.width = 64
-  c.height = 64
-  const ctx = c.getContext('2d')
-  if (ctx) {
-    ctx.strokeStyle = color
-    ctx.lineWidth = 3.5
-    ctx.beginPath()
-    ctx.arc(32, 32, 30, 0, Math.PI * 2)
-    ctx.stroke()
+// Near-invisible 3D proxy meshes that enable 3Dmol's outline shader pass ONLY
+// for selected atoms/bonds: the shader expands each silhouette by a few pixels
+// and pushes it behind the object's depth, leaving a crisp tight rim around the
+// real CPK sphere / two-tone bond cylinder. As true 3D geometry it stays sharp
+// at every zoom level and is included in exported images.
+const FRONT_SIDE = 0 // 3Dmol Sides.FrontSide
+
+function outlineSphereMesh(center: Vec3, radius: number, lat = 14, lon = 20) {
+  const vertexArr: Vec3[] = []
+  const faceArr: number[] = []
+  for (let i = 0; i <= lat; i++) {
+    const theta = (i / lat) * Math.PI
+    const st = Math.sin(theta), ct = Math.cos(theta)
+    for (let j = 0; j <= lon; j++) {
+      const phi = (j / lon) * Math.PI * 2
+      vertexArr.push({
+        x: center.x + radius * st * Math.cos(phi),
+        y: center.y + radius * st * Math.sin(phi),
+        z: center.z + radius * ct,
+      })
+    }
   }
-  outlineRingCache.set(color, ctx ? c : null)
-  return ctx ? c : null
+  const stride = lon + 1
+  for (let i = 0; i < lat; i++) {
+    for (let j = 0; j < lon; j++) {
+      const a = i * stride + j, b = (i + 1) * stride + j
+      const c = (i + 1) * stride + j + 1, d = i * stride + j + 1
+      faceArr.push(a, b, c, a, c, d)
+    }
+  }
+  return { vertexArr, faceArr }
+}
+
+function outlineCylinderMesh(p1: Vec3, p2: Vec3, radius: number, segs = 16) {
+  const dir = { x: p2.x - p1.x, y: p2.y - p1.y, z: p2.z - p1.z }
+  const len = Math.hypot(dir.x, dir.y, dir.z)
+  if (len < 1e-6) return null
+  const d = { x: dir.x / len, y: dir.y / len, z: dir.z / len }
+  let perp = { x: d.y, y: -d.x, z: 0 }
+  if (Math.hypot(perp.x, perp.y, perp.z) < 1e-6) perp = { x: 0, y: -d.z, z: d.y }
+  const pl = Math.hypot(perp.x, perp.y, perp.z) || 1
+  const u = { x: perp.x / pl, y: perp.y / pl, z: perp.z / pl }
+  const w = { x: d.y * u.z - d.z * u.y, y: d.z * u.x - d.x * u.z, z: d.x * u.y - d.y * u.x }
+  const vertexArr: Vec3[] = []
+  const faceArr: number[] = []
+  for (let end = 0; end < 2; end++) {
+    const base = end === 0 ? p1 : p2
+    for (let j = 0; j <= segs; j++) {
+      const phi = (j / segs) * Math.PI * 2
+      const cp = Math.cos(phi) * radius, sp = Math.sin(phi) * radius
+      vertexArr.push({
+        x: base.x + u.x * cp + w.x * sp,
+        y: base.y + u.y * cp + w.y * sp,
+        z: base.z + u.z * cp + w.z * sp,
+      })
+    }
+  }
+  const stride = segs + 1
+  for (let j = 0; j < segs; j++) {
+    const a = j, d0 = j + 1, b = stride + j, c = stride + j + 1
+    // outward winding: (a, d0, c), (a, c, b)
+    faceArr.push(a, d0, c, a, c, b)
+  }
+  return { vertexArr, faceArr }
 }
 
 // Build the 3Dmol per-atom style spec from the current UI state.
@@ -1126,9 +1169,18 @@ export default function Moleculer({ docId }: { docId: string }) {
     const s = viewRef.current
     const gm = typeof v.getModel === 'function' ? v.getModel() : null
 
-    const atomRings = (serials: number[], color: string) => {
-      const img = outlineRingCanvas(color)
-      if (!img) return
+    const addHull = (mesh: { vertexArr: Vec3[]; faceArr: number[] } | null) => {
+      if (!mesh) return
+      try {
+        const shape = v.addShape({ color: SELECTION_OUTLINE, opacity: 0.001, side: FRONT_SIDE })
+        shape.__cttOutline = true
+        shape.addCustom(mesh)
+      } catch (e) {
+        console.warn('[Moleculer] selection outline failed', e)
+      }
+    }
+
+    const atomHulls = (serials: number[]) => {
       for (const serial of serials) {
         const a = bySerial.get(serial)
         if (!a || a.style?.sphere?.hidden) continue
@@ -1140,43 +1192,23 @@ export default function Moleculer({ docId }: { docId: string }) {
           }
         } catch { /* use fallback radius */ }
         const c: Vec3 = { x: a.x as number, y: a.y as number, z: a.z as number }
-        // World-space sprites always face the camera, so the hollow ring
-        // hugs the sphere silhouette from every viewing angle.
-        const outer = radius + Math.max(0.05, radius * 0.1)
-        try {
-          const label = v.addLabel('', {
-            position: c,
-            showBackground: false,
-            backgroundImage: img,
-            backgroundWidth: 64,
-            backgroundHeight: 64,
-            fontOpacity: 0,
-            fontSize: 1,
-            padding: 0,
-            inFront: true,
-            alignment: 'center',
-          })
-          label.__cttOutline = true
-          label.__cttOutlineRadius = outer
-          label.sprite.scale.set(outer * 2, outer * 2, 1)
-        } catch (e) {
-          console.warn('[Moleculer] selection outline failed', e)
-        }
+        // Near-invisible proxy sphere: 3Dmol's outline pass draws only a crisp
+        // rim around its silhouette, leaving the real CPK sphere visible.
+        addHull(outlineSphereMesh(c, radius))
       }
     }
 
-    atomRings([...selectedRef.current], SELECTION_OUTLINE)
+    atomHulls([...selectedRef.current])
     const pend = pendingRef.current.map((a) => a.serial).filter((x) => !selectedRef.current.has(x))
-    if (pend.length) atomRings(pend, PENDING_OUTLINE)
+    if (pend.length) atomHulls(pend)
 
-    // Selected bond outlines: two thin rails alongside each bond cylinder
-    // (plus two out-of-plane rails for full silhouette coverage) so the
-    // original two-tone element colours and line multiplicity stay visible.
+    // Selected bond outlines: one outline proxy cylinder per bond line, so the
+    // silhouette shows a single tight rim on each side (not 4 rails).
     const selBonds = selectedBondsRef.current
     if (selBonds.size && s?.showBonds !== false) {
       const r = s.style === 'line' ? 0.045 : s.bondRadius
-      const railR = Math.max(0.014, r * 0.12)
-      const gap = Math.max(0.03, r * 0.16)
+      const hullR = r
+      const off = r * 2.4
       for (const key of selBonds) {
         const [ia, ib] = key.split('-').map(Number)
         const a1 = bySerial.get(ia)
@@ -1188,33 +1220,18 @@ export default function Moleculer({ docId }: { docId: string }) {
         const len = Math.hypot(dir.x, dir.y, dir.z)
         if (len < 1e-6) continue
         const d = { x: dir.x / len, y: dir.y / len, z: dir.z / len }
-        // cross(d, z) = (d.y, -d.x, 0); fall back to cross(d, y) when parallel to z
         let perp = { x: d.y, y: -d.x, z: 0 }
         if (Math.hypot(perp.x, perp.y, perp.z) < 1e-6) perp = { x: 0, y: -d.z, z: d.y }
         const pl = Math.hypot(perp.x, perp.y, perp.z) || 1
         const u = { x: perp.x / pl, y: perp.y / pl, z: perp.z / pl }
-        const w = { x: d.y * u.z - d.z * u.y, y: d.z * u.x - d.x * u.z, z: d.x * u.y - d.y * u.x }
         const bd = bondsListRef.current.find((b) => `${Math.min(b.i, b.j)}-${Math.max(b.i, b.j)}` === key)
         const order = Math.max(1, Math.min(3, bd?.order || 1))
-        const off = r * 2.4
-        const rail = (q1: Vec3, q2: Vec3, n: Vec3, dist: number) => {
-          const dx = n.x * dist, dy = n.y * dist, dz = n.z * dist
-          const sh = v.addCylinder({
-            start: { x: q1.x + dx, y: q1.y + dy, z: q1.z + dz },
-            end: { x: q2.x + dx, y: q2.y + dy, z: q2.z + dz },
-            color: SELECTION_OUTLINE, radius: railR,
-          })
-          if (sh) sh.__cttOutline = true
-        }
         for (let k = 0; k < order; k++) {
           const shift = (k - (order - 1) / 2) * off
           const q1: Vec3 = { x: p1.x + u.x * shift, y: p1.y + u.y * shift, z: p1.z + u.z * shift }
           const q2: Vec3 = { x: p2.x + u.x * shift, y: p2.y + u.y * shift, z: p2.z + u.z * shift }
-          rail(q1, q2, u, r + gap)
-          rail(q1, q2, u, -(r + gap))
+          addHull(outlineCylinderMesh(q1, q2, hullR))
         }
-        rail(p1, p2, w, r + gap)
-        rail(p1, p2, w, -(r + gap))
       }
     }
   }
@@ -1234,41 +1251,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     for (let i = 0; i < shapes.length; i++) if (shapes[i]) shapes[i].shapePosition = i
     drawSelectionOverlay(v)
-  }
-
-  // 3Dmol's world-space sprites place their quad in NDC units, so a fixed
-  // sprite.scale would NOT grow/shrink when the user zooms. Recompute each
-  // outline ring's scale from the current model→screen Jacobian before every
-  // viewer show() so the hollow ring always hugs the sphere silhouette.
-  const syncOutlineRingScales = (v: any) => {
-    const rings: any[] = (v.labels || []).filter((l: any) => l?.__cttOutline && l?.__cttOutlineRadius)
-    if (!rings.length) return
-    try {
-      v.modelGroup?.updateMatrixWorld?.(true)
-      v.camera?.updateMatrixWorld?.(true)
-    } catch { /* best effort */ }
-    const e = 0.5
-    for (const lbl of rings) {
-      const p = lbl.stylespec?.position
-      if (!p) continue
-      try {
-        const sc = v.modelToScreen(p)
-        const sx = v.modelToScreen({ x: p.x + e, y: p.y, z: p.z })
-        const sy = v.modelToScreen({ x: p.x, y: p.y + e, z: p.z })
-        const sz = v.modelToScreen({ x: p.x, y: p.y, z: p.z + e })
-        const J00 = (sx.x - sc.x) / e, J10 = (sx.y - sc.y) / e
-        const J01 = (sy.x - sc.x) / e, J11 = (sy.y - sc.y) / e
-        const J02 = (sz.x - sc.x) / e, J12 = (sz.y - sc.y) / e
-        const a = J00 * J00 + J01 * J01 + J02 * J02
-        const b = J00 * J10 + J01 * J11 + J02 * J12
-        const c = J10 * J10 + J11 * J11 + J12 * J12
-        const sigma2 = (a + c + Math.sqrt(Math.max(0, (a - c) * (a - c) + 4 * b * b))) / 2
-        const pxR = lbl.__cttOutlineRadius * Math.sqrt(Math.max(0, sigma2))
-        // Ring is drawn at radius 30 of a 64×64 canvas → ring pixel radius = 30 * sprite.scale.
-        const k = Math.max(0.001, pxR / 30)
-        lbl.sprite.scale.set(k, k, 1)
-      } catch { /* keep previous scale */ }
-    }
   }
 
   // Safely re-render, catching any 3Dmol exception and scheduling a deferred
@@ -3373,12 +3355,23 @@ export default function Moleculer({ docId }: { docId: string }) {
             ctrl.rotateSpeed = ctrl.rotateSpeed ?? 1.0
           }
         } catch {}
-        // Keep selection outline rings proportional to the atoms on every
-        // zoom / rotate / resize (3Dmol calls show() for all of them).
-        const origShow = viewer.show.bind(viewer)
-        viewer.show = (...args: any[]) => {
-          syncOutlineRingScales(viewer)
-          return origShow(...args)
+        // Enable 3Dmol's own outline shader material for SELECTION proxies only
+        // (global outline stays disabled so normal geometry is unaffected).
+        try {
+          viewer.renderer.enableOutline({ color: SELECTION_OUTLINE, width: 0.045, pushback: 1.0, maxpixels: 4 })
+          viewer.renderer.disableOutline()
+          const origGLRender = viewer.renderer.render.bind(viewer.renderer)
+          viewer.renderer.render = (...args: any[]) => {
+            for (const sh of viewer.shapes || []) {
+              if (sh?.__cttOutline) {
+                const mat = sh.renderedShapeObj?.children?.[0]?.material
+                if (mat) mat.outline = true
+              }
+            }
+            return origGLRender(...args)
+          }
+        } catch (e) {
+          console.warn('[Moleculer] selection outline setup failed', e)
         }
         viewerRef.current = viewer
         if (savedDoc?.view) applyMlclView(savedDoc.view)
@@ -3495,6 +3488,14 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     if (useOutline) params.width = outlineWidth
     try { v.setViewStyle(params) } catch (e) { console.warn('[Moleculer] setViewStyle failed', e) }
+    // Switching back from the global "Outline" render style resets the outline
+    // shader material; restore the selection-only orange contour parameters.
+    if (!useOutline) {
+      try {
+        v.renderer.enableOutline({ color: SELECTION_OUTLINE, width: 0.045, pushback: 1.0, maxpixels: 4 })
+        v.renderer.disableOutline()
+      } catch {}
+    }
     try { v.render() } catch {}
   }
 
