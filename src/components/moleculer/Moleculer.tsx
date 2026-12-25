@@ -1157,6 +1157,7 @@ export default function Moleculer({ docId }: { docId: string }) {
             alignment: 'center',
           })
           label.__cttOutline = true
+          label.__cttOutlineRadius = outer
           label.sprite.scale.set(outer * 2, outer * 2, 1)
         } catch (e) {
           console.warn('[Moleculer] selection outline failed', e)
@@ -1233,6 +1234,41 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     for (let i = 0; i < shapes.length; i++) if (shapes[i]) shapes[i].shapePosition = i
     drawSelectionOverlay(v)
+  }
+
+  // 3Dmol's world-space sprites place their quad in NDC units, so a fixed
+  // sprite.scale would NOT grow/shrink when the user zooms. Recompute each
+  // outline ring's scale from the current model→screen Jacobian before every
+  // viewer show() so the hollow ring always hugs the sphere silhouette.
+  const syncOutlineRingScales = (v: any) => {
+    const rings: any[] = (v.labels || []).filter((l: any) => l?.__cttOutline && l?.__cttOutlineRadius)
+    if (!rings.length) return
+    try {
+      v.modelGroup?.updateMatrixWorld?.(true)
+      v.camera?.updateMatrixWorld?.(true)
+    } catch { /* best effort */ }
+    const e = 0.5
+    for (const lbl of rings) {
+      const p = lbl.stylespec?.position
+      if (!p) continue
+      try {
+        const sc = v.modelToScreen(p)
+        const sx = v.modelToScreen({ x: p.x + e, y: p.y, z: p.z })
+        const sy = v.modelToScreen({ x: p.x, y: p.y + e, z: p.z })
+        const sz = v.modelToScreen({ x: p.x, y: p.y, z: p.z + e })
+        const J00 = (sx.x - sc.x) / e, J10 = (sx.y - sc.y) / e
+        const J01 = (sy.x - sc.x) / e, J11 = (sy.y - sc.y) / e
+        const J02 = (sz.x - sc.x) / e, J12 = (sz.y - sc.y) / e
+        const a = J00 * J00 + J01 * J01 + J02 * J02
+        const b = J00 * J10 + J01 * J11 + J02 * J12
+        const c = J10 * J10 + J11 * J11 + J12 * J12
+        const sigma2 = (a + c + Math.sqrt(Math.max(0, (a - c) * (a - c) + 4 * b * b))) / 2
+        const pxR = lbl.__cttOutlineRadius * Math.sqrt(Math.max(0, sigma2))
+        // Ring is drawn at radius 30 of a 64×64 canvas → ring pixel radius = 30 * sprite.scale.
+        const k = Math.max(0.001, pxR / 30)
+        lbl.sprite.scale.set(k, k, 1)
+      } catch { /* keep previous scale */ }
+    }
   }
 
   // Safely re-render, catching any 3Dmol exception and scheduling a deferred
@@ -3337,6 +3373,13 @@ export default function Moleculer({ docId }: { docId: string }) {
             ctrl.rotateSpeed = ctrl.rotateSpeed ?? 1.0
           }
         } catch {}
+        // Keep selection outline rings proportional to the atoms on every
+        // zoom / rotate / resize (3Dmol calls show() for all of them).
+        const origShow = viewer.show.bind(viewer)
+        viewer.show = (...args: any[]) => {
+          syncOutlineRingScales(viewer)
+          return origShow(...args)
+        }
         viewerRef.current = viewer
         if (savedDoc?.view) applyMlclView(savedDoc.view)
         // Apply any saved rendering style (outline / AO) on the freshly created viewer.
