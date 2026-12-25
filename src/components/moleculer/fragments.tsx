@@ -166,6 +166,15 @@ const CONV_CP: Record<string, string> = {
   CM:'#785CE3', BK:'#8A4FE3', CF:'#A136D4', ES:'#B31FD4', FM:'#B31FBA',
   MD:'#B30DA6', NO:'#BD0D87', LR:'#C70066',
 }
+/** Canonical element symbol with standard IUPAC capitalisation (Cu, Cl, Na, C). */
+export function elementSymbol(s: string): string {
+  const sym = (s || '').trim()
+  if (!sym) return 'X'
+  const known = PT_BY_SYM[sym.toUpperCase()]
+  if (known) return known.sym
+  return sym[0].toUpperCase() + sym.slice(1).toLowerCase()
+}
+
 export function cpk(s: string): string {
   const sym = (s || '').toUpperCase()
   const c = CONV_CP[sym]

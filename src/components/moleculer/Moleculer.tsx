@@ -35,7 +35,7 @@ import {
   ChevronRight,
   ChevronLeft,
 } from 'lucide-react'
-import { PeriodicTableModal, RingIcon, FragTemplate, cpk } from './fragments'
+import { PeriodicTableModal, RingIcon, FragTemplate, cpk, elementSymbol } from './fragments'
 import { AngleIcon, DihedralIcon, AddHIcon, DeleteAtomIcon } from './measureIcons'
 import { useT } from '../../i18n'
 import { ExportButton } from '../common/ExportButton'
@@ -413,7 +413,7 @@ function computeValue(type: MeasureMode, atoms: AtomPick[]): number {
 function computeFormula(atoms: Array<{ elem?: string }>): string {
   const counts: Record<string, number> = {}
   for (const a of atoms) {
-    const e = (a.elem || 'X').toUpperCase()
+    const e = elementSymbol(a.elem || 'X')
     counts[e] = (counts[e] || 0) + 1
   }
   const order = Object.keys(counts).sort((p, q) => {
@@ -423,6 +423,25 @@ function computeFormula(atoms: Array<{ elem?: string }>): string {
     return p.localeCompare(q)
   })
   return order.map((e) => e + (counts[e] > 1 ? counts[e] : '')).join(' ') || '—'
+}
+
+/** Relative luminance test for choosing readable label text over a solid background. */
+function isLightBg(hex: string): boolean {
+  if (!hex || hex === 'transparent') return false
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m) return false
+  const n = parseInt(m[1], 16)
+  const r = ((n >> 16) & 255) / 255
+  const g = ((n >> 8) & 255) / 255
+  const b = (n & 255) / 255
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55
+}
+
+/** 3Dmol getView() returns 8 (or 10) numbers; reject NaN/incomplete views. */
+function isValidCamera(cam: unknown): cam is number[] {
+  return Array.isArray(cam)
+    && (cam.length === 8 || cam.length === 10)
+    && cam.every((x) => typeof x === 'number' && Number.isFinite(x))
 }
 
 function detectFormat(name: string): string {
@@ -704,6 +723,25 @@ const volFormatOf = (name: string): { fmt: string; binary: boolean } | null => {
 // two-tone bond colours intact, and mark selection only with thin outline
 // geometry (contour rings around atoms, contour rails alongside bonds).
 const SELECTION_OUTLINE = '#ff8c00'
+// Wider contour so selection is unmistakable at any zoom without becoming a
+// filled halo. outlineMaxPixels caps the silhouette expansion in screen pixels.
+const SELECTION_OUTLINE_WIDTH = 0.085
+const SELECTION_OUTLINE_MAXPX = 6
+
+/** Configure 3Dmol's outline shader for selection proxies only. */
+const setupSelectionOutlineMaterial = (v: any) => {
+  try {
+    v.renderer.enableOutline({
+      color: SELECTION_OUTLINE,
+      width: SELECTION_OUTLINE_WIDTH,
+      pushback: 1.0,
+      maxpixels: SELECTION_OUTLINE_MAXPX,
+    })
+    v.renderer.disableOutline()
+  } catch (e) {
+    console.warn('[Moleculer] selection outline setup failed', e)
+  }
+}
 
 type Vec3 = { x: number; y: number; z: number }
 
@@ -815,7 +853,8 @@ function buildStyleSpec(
     // atoms invisible; bonds rendered as cylinders by drawBonds()
     spec.sphere = { hidden: true }
   } else if (s.style === 'line') {
-    spec.sphere = { scale: 0.18 }
+    // Line representation draws only bond lines (no atom spheres).
+    spec.sphere = { hidden: true }
   } else if (s.style === 'cartoon' || s.style === 'ribbon') {
     // polymer trace — hide the atomic balls
     spec.sphere = { hidden: true }
@@ -1075,7 +1114,9 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [exportMode, setExportMode] = useState<ExportMode>('fullwindow')
   const [exportWidth, setExportWidth] = useState(800)
   const [exportHeight, setExportHeight] = useState(600)
-  const [transparentExport, setTransparentExport] = useState(true)
+  // Single source of truth for transparency: the top toolbar button and the
+  // Display ▸ Transparent background checkbox both drive ui.bgColor.
+  const transparentExport = ui.bgColor === 'transparent'
   // Molecule-Only padding percentage (total, split evenly across all four
   // sides). Adjustable in the export dialog. Default 14 % gives enough room
   // for the visual sphere radius around edge atoms so nothing is clipped.
@@ -1300,6 +1341,9 @@ export default function Moleculer({ docId }: { docId: string }) {
     // Pre-compute stick/line hidden once (avoid recreating objects in loop)
     const hideBond = { hidden: true }
     const origSet = origSerialsRef.current
+    // Stick and Line are bond-only representations: no atom spheres at all,
+    // including boundary atoms shown by showBoundaryAtoms.
+    const noAtomStyle = s.style === 'stick' || s.style === 'line'
     // ORTEP: hide the isotropic ball on sites that carry anisotropic U_ij/β_ij
     // so the thermal ellipsoid drawn in rebuildScene is the sole representation.
     const anisoLabels = new Set<string>()
@@ -1329,10 +1373,11 @@ export default function Moleculer({ docId }: { docId: string }) {
       const isCopy = origSet.size > 0 && !origSet.has(serial)
       if (isCopy) {
         if (!s.showBoundaryAtoms) sphere.hidden = true
-        else delete sphere.hidden
+        else if (!noAtomStyle) delete sphere.hidden
       }
       const siteLabel = serialLabelRef.current.get(serial)
       if (anisoLabels.size > 0 && siteLabel && anisoLabels.has(siteLabel)) sphere.hidden = true
+      if (noAtomStyle) sphere.hidden = true
       v.setStyle({ serial }, { sphere, stick: hideBond, line: hideBond })
     }
     refreshSelectionOutline(v)
@@ -1544,6 +1589,13 @@ export default function Moleculer({ docId }: { docId: string }) {
     // belongs to always match exactly.
     const giMap = serialGiRef.current
     const orig = origSerialsRef.current
+    // Render label canvases at devicePixelRatio so text stays razor-sharp on
+    // HiDPI screens, then shrink the sprite quad by 1/dpr to keep the same
+    // on-screen size. No filled background and depthTest enabled (inFront:
+    // false) so labels read as crisp annotations with proper occlusion.
+    const dpr = Math.max(1, Math.min(3, typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1))
+    const bgForText = s.bgColor === 'transparent' ? bgFallbackRef.current : s.bgColor
+    const labelFontColor = isLightBg(bgForText) ? '#111827' : '#f8fafc'
     for (const a of matAll) {
       const serial = a.serial as number
       // Two independent toggles: "Show atom labels" (chemical identity /
@@ -1564,17 +1616,19 @@ export default function Moleculer({ docId }: { docId: string }) {
       if (s.showAtomIndices) parts.push(String(serial + 1))
       const lbl = parts.join(' ')
       if (!lbl) continue
-      v.addLabel(lbl, {
+      const label = v.addLabel(lbl, {
         position: { x: a.x, y: a.y, z: a.z },
-        fontSize: 20,
-        fontColor: '#000000',
+        fontSize: Math.round(14 * dpr),
+        fontColor: labelFontColor,
         fontOpacity: 1,
-        backgroundColor: 'white',
-        backgroundOpacity: 0.95,
-        inFront: true,
-        showBackground: true,
+        showBackground: false,
+        backgroundOpacity: 0,
+        inFront: false,
+        bold: true,
         alignment: 'center',
       })
+      label.sprite.scale.set(1 / dpr, 1 / dpr, 1)
+      label.sprite.material.depthWrite = false
     }
     // Unit-cell box. We draw it ourselves (drawUnitCell) because our CIF path
     // feeds 3Dmol a plain XYZ document that carries no cell metadata, so the
@@ -1617,10 +1671,10 @@ export default function Moleculer({ docId }: { docId: string }) {
     renderSurface(v)
     safeRender(v, 'rebuildScene')
     // Restore persisted camera if available (deferred from applyMlclView).
-    if (savedCamRef.current) {
+    if (isValidCamera(savedCamRef.current)) {
       try { v.setView(savedCamRef.current) } catch {}
-      savedCamRef.current = undefined
     }
+    savedCamRef.current = undefined
   }
 
   const computeInfo = (v: any) => {
@@ -1873,7 +1927,10 @@ export default function Moleculer({ docId }: { docId: string }) {
       .map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X', cn: (a.bonds?.length as number) || 0 }))
     setPolyCenters(centers)
     polyCentersRef.current = centers
-    setInfo({ formula: computeFormula(atoms), atoms: atoms.length, format: savedModel.current.format })
+    // Formula describes the crystallographic unit cell content, not the
+    // display-only boundary/periodic image copies.
+    const primary = atoms.filter((a: any) => origSerialsRef.current.has(a.serial as number))
+    setInfo({ formula: computeFormula(primary.length ? primary : atoms), atoms: atoms.length, format: savedModel.current.format })
     // Log crystal structure info to ChemThisTry console — one call per line
     // so the console panel renders newlines correctly.
     const l = useConsoleStore.getState().log
@@ -1924,7 +1981,10 @@ export default function Moleculer({ docId }: { docId: string }) {
       selectedBonds: [...selectedBondsRef.current],
       measurements: measurementsRef.current,
       camera: (() => {
-        try { return viewerRef.current?.getView?.() ?? undefined } catch { return undefined }
+        try {
+          const cam = viewerRef.current?.getView?.()
+          return isValidCamera(cam) ? cam : undefined
+        } catch { return undefined }
       })(),
       frame: traj.count > 1 ? traj.current : undefined,
     }
@@ -2662,7 +2722,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     pendingRef.current = []
     // Defer camera restore: the viewer may not have a model loaded yet.
     // The mount / loadModel effects will pick it up.
-    if (view.camera) savedCamRef.current = view.camera
+    if (isValidCamera(view.camera)) savedCamRef.current = view.camera
     // Defer frame restore for multi-frame documents until loadModel has built
     // the frame model and can land the viewer on the saved frame.
     if (view.frame != null && view.frame > 0) pendingFrameRef.current = view.frame
@@ -2678,7 +2738,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     // addH & deleteAtom: act on the clicked atom directly
     if (mode === 'addH' || mode === 'deleteAtom') {
       selectedRef.current = new Set([pick.serial])
-      setActiveAtom(pick.serial)
       consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
       applyAllStyles(viewerRef.current)
       // Small delay so the highlight flash is visible before the scene rebuild
@@ -2696,7 +2755,6 @@ export default function Moleculer({ docId }: { docId: string }) {
         const wasSelected = set.has(pick.serial)
         if (wasSelected) set.delete(pick.serial)
         else set.add(pick.serial)
-        setActiveAtom(pick.serial)
         consoleLog(wasSelected ? `Deselected ${pick.elem}${pick.serial}` : `Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
       } else {
         const set = selectedRef.current
@@ -2708,7 +2766,6 @@ export default function Moleculer({ docId }: { docId: string }) {
         } else {
           // Single-select: replace selection with just this atom (deselects others)
           selectedRef.current = new Set([pick.serial])
-          setActiveAtom(pick.serial)
           consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
         }
       }
@@ -2723,7 +2780,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     const wasSelected = set.has(pick.serial)
     if (wasSelected) set.delete(pick.serial)
     else set.add(pick.serial)
-    setActiveAtom(pick.serial)
     if (!wasSelected) {
       consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
     } else {
@@ -2842,6 +2898,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     const sx: any = v.modelToScreen({ x: p.x + e, y: p.y, z: p.z })
     const sy: any = v.modelToScreen({ x: p.x, y: p.y + e, z: p.z })
     const sz: any = v.modelToScreen({ x: p.x, y: p.y, z: p.z + e })
+    if (![sc, sx, sy, sz].every((pt) => Number.isFinite(pt?.x) && Number.isFinite(pt?.y))) return null
     // Full 2x3 Jacobian of screen position w.r.t. world X, Y, Z.
     const J00 = (sx.x - sc.x) / e, J01 = (sy.x - sc.x) / e, J02 = (sz.x - sc.x) / e
     const J10 = (sx.y - sc.y) / e, J11 = (sy.y - sc.y) / e, J12 = (sz.y - sc.y) / e
@@ -2881,22 +2938,26 @@ export default function Moleculer({ docId }: { docId: string }) {
   // user clicked. Built from the Jacobian-inverted forward projector so it is
   // exact regardless of camera framing / model transform — the fragment lands
   // under the cursor pixel.
-  const clickWorldPoint = (ev: MouseEvent, anchor: V3 = originAnchorRef.current): V3 => {
+  const clickWorldPoint = (ev: MouseEvent, anchor: V3 = originAnchorRef.current): V3 | null => {
     const v: any = viewerRef.current
+    if (!v) return null
     // The anchor defines which camera-facing plane the cursor projects onto.
     // Fragment dropping uses the molecule centroid so pieces land near the
     // structure; the coordinate readout passes the world ORIGIN so it reports
     // the projection onto the plane through (0,0,0) perpendicular to the line
     // of sight (per the spec) rather than onto the centroid's plane.
     const b = cameraBasis(v, { x: anchor[0], y: anchor[1], z: anchor[2] })
+    if (!b) return null
     const sc: any = v.modelToScreen({ x: anchor[0], y: anchor[1], z: anchor[2] })
+    if (!Number.isFinite(sc?.x) || !Number.isFinite(sc?.y)) return null
     const dxpx = (ev.pageX as number) - sc.x
     const dypx = (ev.pageY as number) - sc.y
-    return [
+    const out: V3 = [
       anchor[0] + dxpx * b.rpx[0] + dypx * b.dpx[0],
       anchor[1] + dxpx * b.rpx[1] + dypx * b.dpx[1],
       anchor[2] + dxpx * b.rpx[2] + dypx * b.dpx[2],
-    ] as V3
+    ]
+    return out.every(Number.isFinite) ? out : null
   }
 
   // --- live debug overlays: cursor world-coords + axis-direction gizmo ------
@@ -2919,6 +2980,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     if (!v) return null
     const c = centroidOf()
     const s0: any = v.modelToScreen({ x: c[0], y: c[1], z: c[2] })
+    if (!Number.isFinite(s0?.x) || !Number.isFinite(s0?.y)) return null
     const dir = (ax: V3): [number, number] => {
       const t: any = v.modelToScreen({ x: c[0] + ax[0], y: c[1] + ax[1], z: c[2] + ax[2] })
       const dx = t.x - s0.x, dy = t.y - s0.y
@@ -2944,7 +3006,8 @@ export default function Moleculer({ docId }: { docId: string }) {
     if (!v || !modelRef.current) return
     // Report the cursor's world coordinate on the plane through the world
     // ORIGIN perpendicular to the line of sight (spec), not the centroid plane.
-    setCursorXYZ(clickWorldPoint(ev.nativeEvent, [0, 0, 0]))
+    const pt = clickWorldPoint(ev.nativeEvent, [0, 0, 0])
+    setCursorXYZ(pt && pt.every(Number.isFinite) ? pt : null)
     computeAxisDirs()
   }
 
@@ -3145,7 +3208,10 @@ export default function Moleculer({ docId }: { docId: string }) {
               else {
                 const bondPick = pickBond(ev)
                 if (bondPick) addFragment(f, 'bond', bondPick)
-                else addFragment(f, 'empty', clickWorldPoint(ev))
+                else {
+                  const p = clickWorldPoint(ev)
+                  if (p) addFragment(f, 'empty', p)
+                }
               }
             }
           }
@@ -3357,9 +3423,8 @@ export default function Moleculer({ docId }: { docId: string }) {
         } catch {}
         // Enable 3Dmol's own outline shader material for SELECTION proxies only
         // (global outline stays disabled so normal geometry is unaffected).
+        setupSelectionOutlineMaterial(viewer)
         try {
-          viewer.renderer.enableOutline({ color: SELECTION_OUTLINE, width: 0.045, pushback: 1.0, maxpixels: 4 })
-          viewer.renderer.disableOutline()
           const origGLRender = viewer.renderer.render.bind(viewer.renderer)
           viewer.renderer.render = (...args: any[]) => {
             for (const sh of viewer.shapes || []) {
@@ -3390,7 +3455,7 @@ export default function Moleculer({ docId }: { docId: string }) {
           try { viewer.rotate('y', 180) } catch { /* noop */ }
           home = (viewer.getView() as number[]).slice()
         }
-        homeViewRef.current = home
+        homeViewRef.current = isValidCamera(home) ? home : null
       } catch (e) {
         console.error('3Dmol load failed', e)
         if (!cancelled) setStatus('error')
@@ -3490,12 +3555,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     try { v.setViewStyle(params) } catch (e) { console.warn('[Moleculer] setViewStyle failed', e) }
     // Switching back from the global "Outline" render style resets the outline
     // shader material; restore the selection-only orange contour parameters.
-    if (!useOutline) {
-      try {
-        v.renderer.enableOutline({ color: SELECTION_OUTLINE, width: 0.045, pushback: 1.0, maxpixels: 4 })
-        v.renderer.disableOutline()
-      } catch {}
-    }
+    if (!useOutline) setupSelectionOutlineMaterial(v)
     try { v.render() } catch {}
   }
 
@@ -3576,14 +3636,9 @@ export default function Moleculer({ docId }: { docId: string }) {
     persistView()
     const v = viewerRef.current
     if (!v) return
-    if (c === 'transparent') {
-      try {
-        if (v.renderer?.setClearColor) v.renderer.setClearColor(0x000000, 0)
-        if (v.renderer?.setClearAlpha) v.renderer.setClearAlpha(0)
-      } catch {}
-    } else {
-      v.setBackgroundColor(c)
-    }
+    // 3Dmol exposes transparency via setBackgroundColor(hex, alpha).
+    if (c === 'transparent') v.setBackgroundColor(0x000000, 0)
+    else v.setBackgroundColor(c)
     v.render()
   }
   const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); computeAxisDirs(); setMolZoom(1) } }
@@ -3592,14 +3647,19 @@ export default function Moleculer({ docId }: { docId: string }) {
     const v = viewerRef.current
     if (!v) return
     const home = homeViewRef.current
-    if (home) {
+    if (isValidCamera(home)) {
       try { v.setView(home) } catch { /* noop */ }
     } else {
       // Fallback: reset rotation to identity (standard RH camera) while
       // preserving the current zoom/centering (getView indices 0..3).
-      const cur = (v.getView() as number[]).slice()
-      cur[4] = 0; cur[5] = 0; cur[6] = 0; cur[7] = 1
-      try { v.setView(cur) } catch { /* noop */ }
+      const cur = v.getView()
+      if (isValidCamera(cur)) {
+        const clean = cur.slice()
+        clean[4] = 0; clean[5] = 0; clean[6] = 0; clean[7] = 1
+        try { v.setView(clean) } catch { /* noop */ }
+      } else {
+        v.zoomTo()
+      }
     }
     v.render()
     computeAxisDirs()
@@ -3827,7 +3887,8 @@ export default function Moleculer({ docId }: { docId: string }) {
       // Camera-facing basis: u = screen-right, w = screen-up (so the ring is
       // upright). Derived from the Jacobian-inverted forward projector so it is
       // consistent with clickWorldPoint and robust to any model transform.
-      const { rUnit, dUnit } = cameraBasis(v, { x: c[0], y: c[1], z: c[2] })
+      const basis = cameraBasis(v, { x: c[0], y: c[1], z: c[2] }) ?? { rUnit: [1, 0, 0] as V3, dUnit: [0, 1, 0] as V3 }
+      const { rUnit, dUnit } = basis
       const u = rUnit
       const w = [-dUnit[0], -dUnit[1], -dUnit[2]]
       for (const ra of ring.atoms) worldPos.push([c[0] + ra.x * u[0] + ra.y * w[0], c[1] + ra.x * u[1] + ra.y * w[1], c[2] + ra.x * u[2] + ra.y * w[2]])
@@ -4966,7 +5027,8 @@ export default function Moleculer({ docId }: { docId: string }) {
       <button
         type="button"
         className={`icon-btn${transparentExport ? ' active' : ''}`}
-        onClick={() => setTransparentExport((v) => !v)}
+        data-testid="toolbar-transparent-bg"
+        onClick={() => onBgChange(transparentExport ? bgFallbackRef.current : 'transparent')}
         title={transparentExport ? t('moleculer.bgTransparent') : t('moleculer.bgWhite')}
         aria-label={transparentExport ? t('moleculer.bgTransparent') : t('moleculer.bgWhite')}
       >
@@ -5039,13 +5101,13 @@ export default function Moleculer({ docId }: { docId: string }) {
                     <div key={`${g.elem}${gi}|${g.fx}|${g.fy}|${g.fz}`} className={`atom-row${selCount > 0 ? ' active' : ''}`} onClick={() => {
                       const set = selectedRef.current
                       if (selCount === g.count) { g.serials.forEach((s) => set.delete(s)) }
-                      else {
-                        g.serials.forEach((s) => set.add(s))
-                        // Surface this site's crystallographic details for the
-                        // representative atom (same row the viewer sees).
-                        if (g.serials.length) setActiveAtom(g.serials[0])
-                      }
+                      else g.serials.forEach((s) => set.add(s))
+                      // Selection keeps the Outliner list intact; double-click
+                      // opens the per-atom / crystallographic site editor.
                       applyAllStyles(viewerRef.current); persistView()
+                    }} onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      if (g.serials.length) setActiveAtom(g.serials[0])
                     }}>
                       <span className="swatch" style={{ background: col }} />
                       <span className="elem">{g.elem}{gi}</span>
@@ -5123,7 +5185,8 @@ export default function Moleculer({ docId }: { docId: string }) {
                 <div
                   key={p.serial}
                   className={`atom-row${activeAtom === p.serial ? ' active' : ''}`}
-                  onClick={() => { setActiveAtom(p.serial); const set = selectedRef.current; if (set.has(p.serial)) set.delete(p.serial); else set.add(p.serial); applyAllStyles(viewerRef.current); persistView() }}
+                  onClick={() => { const set = selectedRef.current; if (set.has(p.serial)) set.delete(p.serial); else set.add(p.serial); applyAllStyles(viewerRef.current); persistView() }}
+                  onDoubleClick={(e) => { e.stopPropagation(); setActiveAtom(p.serial) }}
                 >
                   <span className="swatch" style={{ background: cpkColor(p.elem) }} />
                   <span className="elem">{p.elem}</span>
@@ -5353,7 +5416,7 @@ export default function Moleculer({ docId }: { docId: string }) {
               <div className="prop-group-head">{t('moleculer.style')}</div>
               <div className="prop-group-body">
                 <div className="panel-label">{t('moleculer.display.rendering')}</div>
-                <select value={ui.style} onChange={(e) => onStyleChange(e.target.value as StyleKey)}>
+                <select data-testid="display-rendering" value={ui.style} onChange={(e) => onStyleChange(e.target.value as StyleKey)}>
                   {(Object.keys(STYLE_LABELS) as StyleKey[]).map((k) => (
                     <option key={k} value={k}>{STYLE_LABELS[k]}</option>
                   ))}
@@ -5439,7 +5502,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                   />
                 </div>
                 <label className="panel-check">
-                  <input type="checkbox" checked={ui.bgColor === 'transparent'} onChange={(e) => onBgChange(e.target.checked ? 'transparent' : bgFallbackRef.current)} />
+                  <input type="checkbox" data-testid="display-transparent-bg" checked={ui.bgColor === 'transparent'} onChange={(e) => onBgChange(e.target.checked ? 'transparent' : bgFallbackRef.current)} />
                   {t('moleculer.display.transparentBg')}
                 </label>
                 <label className="panel-check">
@@ -5503,15 +5566,15 @@ export default function Moleculer({ docId }: { docId: string }) {
                   {t('moleculer.showAxes')}
                 </label>
                 <label className="panel-check">
-                  <input type="checkbox" checked={ui.showBoundaryAtoms} onChange={onToggleBoundaryAtoms} />
+                  <input type="checkbox" data-testid="display-boundary-atoms" checked={ui.showBoundaryAtoms} onChange={onToggleBoundaryAtoms} />
                   {t('moleculer.display.boundaryAtoms')}
                 </label>
                 <label className="panel-check">
-                  <input type="checkbox" checked={ui.showAtomLabels} onChange={onToggleAtomLabels} />
+                  <input type="checkbox" data-testid="display-atom-labels" checked={ui.showAtomLabels} onChange={onToggleAtomLabels} />
                   {t('moleculer.showLabels')}
                 </label>
                 <label className="panel-check">
-                  <input type="checkbox" checked={ui.showAtomIndices} onChange={onToggleAtomIndices} />
+                  <input type="checkbox" data-testid="display-atom-indices" checked={ui.showAtomIndices} onChange={onToggleAtomIndices} />
                   {t('moleculer.showIndices')}
                 </label>
                 <label className="panel-check">
@@ -5675,7 +5738,7 @@ export default function Moleculer({ docId }: { docId: string }) {
               shared `.coord-readout` pill so it matches the Canvas viewer. */}
           {(
             <div className="coord-readout">
-              {cursorXYZ
+              {cursorXYZ && cursorXYZ.every(Number.isFinite)
                 ? `X ${cursorXYZ[0].toFixed(3)}  Y ${cursorXYZ[1].toFixed(3)}  Z ${cursorXYZ[2].toFixed(3)}`
                 : 'X —  Y —  Z —'}
             </div>
