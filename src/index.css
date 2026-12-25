@@ -1954,6 +1954,58 @@ select {
   overflow: auto;
   min-height: 0;
 }
+.atom-group-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 10px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+.atom-group-row:hover {
+  background: var(--bg-tertiary);
+}
+.atom-group-row.active {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+.atom-group-row .caret {
+  width: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  flex: 0 0 auto;
+}
+.atom-group-row .swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+  border: 0.5px solid rgba(0, 0, 0, 0.25);
+}
+.atom-group-row .elem {
+  font-weight: 600;
+  width: 30px;
+}
+.atom-group-row .serial,
+.atom-row .serial {
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.atom-group-row .ico,
+.atom-row .ico {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  display: flex;
+  align-items: center;
+}
+.atom-group-row .ico input,
+.atom-row .ico input {
+  cursor: pointer;
+}
 .atom-row {
   display: flex;
   align-items: center;
@@ -1962,6 +2014,12 @@ select {
   font-size: var(--fs-sm);
   cursor: pointer;
   border-left: 2px solid transparent;
+}
+.atom-row.atom-child {
+  padding-left: 32px;
+}
+.atom-row.atom-child .elem {
+  width: 62px;
 }
 .atom-row:hover {
   background: var(--bg-tertiary);

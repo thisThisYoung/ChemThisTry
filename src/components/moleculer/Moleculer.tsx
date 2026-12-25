@@ -1928,9 +1928,11 @@ export default function Moleculer({ docId }: { docId: string }) {
     setPolyCenters(centers)
     polyCentersRef.current = centers
     // Formula describes the crystallographic unit cell content, not the
-    // display-only boundary/periodic image copies.
+    // display-only boundary/periodic image copies. The displayed atom count
+    // follows Show boundary atoms, matching the Outliner row count.
     const primary = atoms.filter((a: any) => origSerialsRef.current.has(a.serial as number))
-    setInfo({ formula: computeFormula(primary.length ? primary : atoms), atoms: atoms.length, format: savedModel.current.format })
+    const shown = viewRef.current.showBoundaryAtoms === false ? primary : atoms
+    setInfo({ formula: computeFormula(primary.length ? primary : atoms), atoms: shown.length, format: savedModel.current.format })
     // Log crystal structure info to ChemThisTry console — one call per line
     // so the console panel renders newlines correctly.
     const l = useConsoleStore.getState().log
@@ -3588,6 +3590,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     const next = !ui.showBoundaryAtoms
     setView({ showBoundaryAtoms: next })
     applyAllStyles(viewerRef.current)
+    computeInfo(viewerRef.current)
     rebuildScene()
     persistView()
   }
@@ -5070,7 +5073,26 @@ export default function Moleculer({ docId }: { docId: string }) {
 
   // ---- Outliner (atoms / bonds / polyhedra + per-atom props) ----------
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ atoms: true, bonds: true, poly: true })
+  const [expandedAtoms, setExpandedAtoms] = useState<Record<string, boolean>>({})
   const toggleGroup = (g: string) => setOpenGroups((s) => ({ ...s, [g]: !s[g] }))
+  const toggleElementAtoms = (el: string) => setExpandedAtoms((s) => ({ ...s, [el]: s[el] === false }))
+  // Atoms shown in the Outliner follow Show boundary atoms: unchecking it
+  // removes the periodic image copies so the list matches the visible atoms.
+  const shownOutlinerAtoms = atomsList.filter(
+    (a) => ui.showBoundaryAtoms !== false || origSerialsRef.current.has(a.serial)
+  )
+  const outlinerElementGroups: Array<{ elem: string; atoms: typeof atomsList }> = []
+  {
+    const byElem = new Map<string, typeof atomsList>()
+    for (const a of shownOutlinerAtoms) {
+      const el = elementSymbol(a.elem || 'X')
+      if (!byElem.has(el)) byElem.set(el, [])
+      byElem.get(el)!.push(a)
+    }
+    for (const [elem, list] of byElem) outlinerElementGroups.push({ elem, atoms: list })
+  }
+  const outlinerAtomBySerial = new Map<number, any>()
+  for (const a of (modelRef.current?.atoms || [])) outlinerAtomBySerial.set(a.serial as number, a)
 
   const outliner = (
     <div className="panel-section">
@@ -5088,35 +5110,63 @@ export default function Moleculer({ docId }: { docId: string }) {
           </div>
           {openGroups.atoms && (
             <div className="outliner-list">
-              {atomGroups.length === 0 && <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.noAtoms')}</div>}
-              {atomGroups.map((g, gi) => {
-                const col = cpkColor(g.elem)
-                const selCount = g.serials.filter((s) => selectedRef.current.has(s)).length
-                // Use serialGiRef from rebuildScene so visibility groups align
-                // exactly with 3D labels (same cell lengths, same tolerance).
-                const matAll: any[] = modelRef.current?.atoms || []
-                const inGroup = matAll.filter((a: any) => serialGiRef.current.get(a.serial as number) === gi)
-                const allVisible = inGroup.every((a: any) => viewRef.current.atomOverrides[a.serial as number]?.visible !== false)
-                  return (
-                    <div key={`${g.elem}${gi}|${g.fx}|${g.fy}|${g.fz}`} className={`atom-row${selCount > 0 ? ' active' : ''}`} onClick={() => {
-                      const set = selectedRef.current
-                      if (selCount === g.count) { g.serials.forEach((s) => set.delete(s)) }
-                      else g.serials.forEach((s) => set.add(s))
-                      // Selection keeps the Outliner list intact; double-click
-                      // opens the per-atom / crystallographic site editor.
-                      applyAllStyles(viewerRef.current); persistView()
-                    }} onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      if (g.serials.length) setActiveAtom(g.serials[0])
-                    }}>
+              {outlinerElementGroups.length === 0 && <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.noAtoms')}</div>}
+              {outlinerElementGroups.map((eg) => {
+                const col = cpkColor(eg.elem)
+                const serials = eg.atoms.map((a) => a.serial)
+                const selCount = serials.filter((s) => selectedRef.current.has(s)).length
+                const allVisible = eg.atoms.every((a) => viewRef.current.atomOverrides[a.serial]?.visible !== false)
+                const expanded = expandedAtoms[eg.elem] !== false
+                return (
+                  <div key={eg.elem}>
+                    <div
+                      className={`atom-group-row${selCount > 0 ? ' active' : ''}`}
+                      data-testid="atom-group-row"
+                      onClick={() => {
+                        const set = selectedRef.current
+                        if (selCount === serials.length) serials.forEach((s) => set.delete(s))
+                        else serials.forEach((s) => set.add(s))
+                        applyAllStyles(viewerRef.current); persistView()
+                      }}
+                    >
+                      <span className="caret" onClick={(e) => { e.stopPropagation(); toggleElementAtoms(eg.elem) }}>
+                        {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                      </span>
                       <span className="swatch" style={{ background: col }} />
-                      <span className="elem">{g.elem}{gi}</span>
-                      <span className="serial" title={`${g.fx.toFixed(3)}, ${g.fy.toFixed(3)}, ${g.fz.toFixed(3)}`}>×{g.count}</span>
+                      <span className="elem">{eg.elem}</span>
+                      <span className="serial">×{eg.atoms.length}</span>
                       <span className="ico" onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" checked={allVisible} title={t('moleculer.visible')} onChange={(e2) => { inGroup.forEach((a: any) => toggleAtomVisible(a.serial as number, e2.target.checked)) }} />
+                        <input type="checkbox" checked={allVisible} title={t('moleculer.visible')} onChange={(e2) => { eg.atoms.forEach((a) => toggleAtomVisible(a.serial, e2.target.checked)) }} />
                       </span>
                     </div>
-                  )
+                    {expanded && eg.atoms.map((a, idx) => {
+                      const atom = outlinerAtomBySerial.get(a.serial)
+                      const label = `${eg.elem}.${String(idx + 1).padStart(3, '0')}`
+                      const visible = viewRef.current.atomOverrides[a.serial]?.visible !== false
+                      return (
+                        <div
+                          key={a.serial}
+                          className={`atom-row atom-child${selectedRef.current.has(a.serial) ? ' active' : ''}`}
+                          data-testid="atom-child-row"
+                          onClick={() => {
+                            const set = selectedRef.current
+                            if (set.has(a.serial)) set.delete(a.serial)
+                            else set.add(a.serial)
+                            applyAllStyles(viewerRef.current); persistView()
+                          }}
+                          onDoubleClick={(e) => { e.stopPropagation(); setActiveAtom(a.serial) }}
+                        >
+                          <span className="swatch" style={{ background: effectiveColor(a.elem, a.serial) }} />
+                          <span className="elem">{label}</span>
+                          <span className="serial" title={atom ? `(${atom.x.toFixed(3)}, ${atom.y.toFixed(3)}, ${atom.z.toFixed(3)})` : undefined}>#{a.serial}</span>
+                          <span className="ico" onClick={(e) => e.stopPropagation()}>
+                            <input type="checkbox" checked={visible} title={t('moleculer.visible')} onChange={(e2) => toggleAtomVisible(a.serial, e2.target.checked)} />
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
               })}
             </div>
           )}
