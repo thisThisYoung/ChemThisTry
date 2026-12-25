@@ -2039,7 +2039,11 @@ export default function Moleculer({ docId }: { docId: string }) {
         autoBond(model)
         cellRef.current = null
       } else if (built) {
-        cellRef.current = built.cell
+        // The unit-cell frame always belongs to the SOURCE conventional cell,
+        // not to the display-only Boundary expansion. applyBoundary's integer
+        // fast path (replicateCrystal) scales built.cell by (nx,ny,nz), which
+        // would otherwise enlarge the drawn box and thicken its cylinders.
+        cellRef.current = activeCellRef.current ?? built.cell
         model = v.addModel(built.xyz, 'xyz')
         autoBond(model)
       } else {
@@ -4554,7 +4558,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       )}
       {cellMenuOpen && cellSupported && (
         <PortalFlyout mode="anchor-below" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
-          <div data-testid="cell-transform-flyout" style={{
+          <div data-testid="cell-transform-flyout" className="no-spinner" style={{
             width: 268, maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 10,
@@ -4662,7 +4666,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         const cell = cutoffCell()
         return (
         <PortalFlyout mode="anchor-below" anchor={boundaryBtnRef.current} onClose={() => setBoundaryOpen(false)}>
-          <div data-testid="boundary-flyout" style={{
+          <div data-testid="boundary-flyout" className="no-spinner" style={{
             width: 372, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 12,

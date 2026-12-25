@@ -138,6 +138,18 @@ button {
 button:hover {
   background: var(--bg-tertiary);
 }
+
+/* Boundary / Edit numeric inputs: hide the native up/down spinner arrows so
+   the compact grid cells stay readable. */
+.no-spinner input[type="number"]::-webkit-outer-spin-button,
+.no-spinner input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spinner input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
 button.active {
   background: var(--accent-soft);
   border-color: var(--accent);
