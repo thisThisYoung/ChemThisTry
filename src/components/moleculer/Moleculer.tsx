@@ -25,7 +25,7 @@ import {
   Grid3x3,
   PencilRuler,
   BoxSelect,
-  Link2,
+  Waypoints,
   Layers,
   Square,
   Atom,
@@ -1077,21 +1077,21 @@ export default function Moleculer({ docId }: { docId: string }) {
     // Metal–metal bonds for crystal structures (CIF / XYZ with no explicit bonds).
     // Ranges cover nearest-neighbour distances in common FCC/BCC/HCP lattices
     // (e.g. Cu 2.56 Å, Fe 2.48 Å, Ni 2.49 Å, Pt 2.77 Å, Au 2.88 Å, Al 2.86 Å).
-    // Element symbols MUST be uppercase: autoBond calls .toUpperCase() on atom elem.
-    { id: 20, a: 'CU', b: 'CU', min: 2.0, max: 3.2, order: 1, enabled: true },
-    { id: 21, a: 'FE', b: 'FE', min: 2.0, max: 3.2, order: 1, enabled: true },
-    { id: 22, a: 'NI', b: 'NI', min: 2.0, max: 3.2, order: 1, enabled: true },
-    { id: 23, a: 'PT', b: 'PT', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 24, a: 'AU', b: 'AU', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 25, a: 'AG', b: 'AG', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 26, a: 'AL', b: 'AL', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 27, a: 'ZN', b: 'ZN', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 28, a: 'TI', b: 'TI', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 29, a: 'CO', b: 'CO', min: 2.0, max: 3.2, order: 1, enabled: true },
-    { id: 30, a: 'PD', b: 'PD', min: 2.0, max: 3.5, order: 1, enabled: true },
+    // Canonical IUPAC case for display; autoBond matches case-insensitively.
+    { id: 20, a: 'Cu', b: 'Cu', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 21, a: 'Fe', b: 'Fe', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 22, a: 'Ni', b: 'Ni', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 23, a: 'Pt', b: 'Pt', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 24, a: 'Au', b: 'Au', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 25, a: 'Ag', b: 'Ag', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 26, a: 'Al', b: 'Al', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 27, a: 'Zn', b: 'Zn', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 28, a: 'Ti', b: 'Ti', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 29, a: 'Co', b: 'Co', min: 2.0, max: 3.2, order: 1, enabled: true },
+    { id: 30, a: 'Pd', b: 'Pd', min: 2.0, max: 3.5, order: 1, enabled: true },
     { id: 31, a: 'W', b: 'W', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 32, a: 'MO', b: 'MO', min: 2.0, max: 3.5, order: 1, enabled: true },
-    { id: 33, a: 'MG', b: 'MG', min: 2.0, max: 4.0, order: 1, enabled: true },
+    { id: 32, a: 'Mo', b: 'Mo', min: 2.0, max: 3.5, order: 1, enabled: true },
+    { id: 33, a: 'Mg', b: 'Mg', min: 2.0, max: 4.0, order: 1, enabled: true },
   ]
   let nextRuleId = 34
   const [bondRules, setBondRules] = useState<BondRule[]>(DEFAULT_RULES)
@@ -1108,6 +1108,26 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [boundaryOpen, setBoundaryOpen] = useState(false)
   const cellBtnRef = useRef<HTMLButtonElement>(null)
   const boundaryBtnRef = useRef<HTMLButtonElement>(null)
+  // Cmd/Ctrl+B (Bonding) and Cmd/Ctrl+Shift+B (Boundary) must fire from ANY
+  // focus — Console prompt, source editor, rich-text canvas, IME — and beat
+  // capture-phase handlers in other modules. Register on window in the CAPTURE
+  // phase and match ev.code as well as ev.key (IME can report 'Process').
+  useEffect(() => {
+    const onBondShortcut = (ev: KeyboardEvent) => {
+      if (!(ev.metaKey || ev.ctrlKey) || ev.altKey) return
+      if (ev.code !== 'KeyB' && ev.key.toLowerCase() !== 'b') return
+      ev.preventDefault()
+      ev.stopImmediatePropagation()
+      if (ev.shiftKey) {
+        setBoundaryOpen((o) => !o)
+        setCellMenuOpen(false)
+      } else {
+        setBondModalOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onBondShortcut, true)
+    return () => window.removeEventListener('keydown', onBondShortcut, true)
+  }, [])
   const [selectedRing, setSelectedRing] = useState<string | null>(null)
   const [sourceText, setSourceText] = useState('')
   // Extra-info source editor: which format to parse the edited text as.
@@ -2093,11 +2113,12 @@ export default function Moleculer({ docId }: { docId: string }) {
         const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
         if (d < 0.4) continue
-        const rule = rules.find((r) =>
-          (r.a === ea && r.b === eb) || (r.a === eb && r.b === ea) ||
-          (r.a === '*' && (r.b === eb || r.b === '*')) ||
-          (r.b === '*' && (r.a === ea || r.a === '*'))
-        )
+        const rule = rules.find((r) => {
+          const ra = r.a.toUpperCase(), rb = r.b.toUpperCase()
+          return (ra === ea && rb === eb) || (ra === eb && rb === ea) ||
+            (ra === '*' && (rb === eb || rb === '*')) ||
+            (rb === '*' && (ra === ea || ra === '*'))
+        })
         if (rule && d >= rule.min && d <= rule.max) {
           if (!b.bonds) b.bonds = []
           if (!b.bondOrder) b.bondOrder = []
@@ -3413,21 +3434,6 @@ export default function Moleculer({ docId }: { docId: string }) {
 
     const onKey = (ev: KeyboardEvent) => {
       const key = ev.key.toLowerCase()
-      // Modifier-driven Moleculer shortcuts must work even when the Console
-      // prompt or the source editor has focus: those fields auto-focus on
-      // startup, so a blanket "typing target" guard used to swallow Cmd/Ctrl+B
-      // and make the Bonding panel appear broken.
-      if (key === 'b' && (ev.metaKey || ev.ctrlKey)) {
-        if (ev.shiftKey) {
-          setBoundaryOpen((o) => !o)
-          setCellMenuOpen(false)
-        } else {
-          setBondModalOpen(true)
-        }
-        ev.preventDefault()
-        ev.stopImmediatePropagation()
-        return
-      }
       // Ignore if user is typing in an input/textarea
       const tag = (ev.target as HTMLElement)?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea') return
@@ -4840,7 +4846,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         title={`${t('moleculer.toolbar.bonding')} (Ctrl/Cmd+B)`}
         aria-label={t('moleculer.toolbar.bonding')}
       >
-        <Link2 size={16} />
+        <Waypoints size={16} />
       </button>
       {cellMenuOpen && cellSupported && (
         <PortalFlyout mode="anchor-below" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
@@ -6106,8 +6112,8 @@ export default function Moleculer({ docId }: { docId: string }) {
                           fontSize: 12
                         }}>
                         <span style={{ width: 32 }}>{idx + 1}</span>
-                        <span style={{ width: 56 }}>{r.a}</span>
-                        <span style={{ width: 56 }}>{r.b}</span>
+                        <span style={{ width: 56 }}>{elementSymbol(r.a)}</span>
+                        <span style={{ width: 56 }}>{elementSymbol(r.b)}</span>
                         <span style={{ width: 60 }}>{r.min.toFixed(2)}</span>
                         <span style={{ width: 60 }}>{r.max.toFixed(2)}</span>
                         <span style={{ width: 44 }}>{r.order}</span>
@@ -6159,8 +6165,8 @@ export default function Moleculer({ docId }: { docId: string }) {
               }
               return (
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 12, padding: '8px 0', borderTop: '1px solid var(--border-tertiary)' }}>
-                  <label>A1: <input value={r.a} onChange={(e) => upd({ a: e.target.value.toUpperCase() })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
-                  <label>A2: <input value={r.b} onChange={(e) => upd({ b: e.target.value.toUpperCase() })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
+                  <label>A1: <input value={r.a} onChange={(e) => upd({ a: elementSymbol(e.target.value) })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
+                  <label>A2: <input value={r.b} onChange={(e) => upd({ b: elementSymbol(e.target.value) })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
                   <label>Min: <ClearableNumber step={0.01} min={0} max={5} value={r.min} onChange={(v) => upd({ min: v })} style={{ width: 56, fontSize: 12 }} /></label>
                   <label>Max: <ClearableNumber step={0.01} min={0} max={5} value={r.max} onChange={(v) => upd({ max: v })} style={{ width: 56, fontSize: 12 }} /></label>
                   <label>Order: <ClearableNumber min={1} max={3} value={r.order} onChange={(v) => upd({ order: v })} style={{ width: 40, fontSize: 12 }} /></label>
