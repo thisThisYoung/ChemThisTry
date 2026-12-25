@@ -1052,9 +1052,8 @@ export default function Moleculer({ docId }: { docId: string }) {
   const origSerialsRef = useRef(new Set<number>())
   // serial → group label ("Cu0", "Fe1", ...) built in computeInfo from atomGroups
   const serialLabelRef = useRef(new Map<number, string>())
-  // Stable user-facing atom labels (Cu.001, Cu.002 …) shared by the Outliner,
-  // Properties, Bonds, Polyhedra and on-screen indices. 3Dmol's internal serial
-  // is never shown to the user.
+  // User-facing atom labels based on 3Dmol's internal serial (Cu0, Cu1 …),
+  // shared by the Outliner, Properties, Bonds, Polyhedra and on-screen labels.
   const displayLabelRef = useRef(new Map<number, string>())
   // serial → group index, built ONCE in computeInfo so both the 3D labels and
   // the Outliner atom list use the exact same grouping (1:1 correspondence).
@@ -1630,18 +1629,18 @@ export default function Moleculer({ docId }: { docId: string }) {
     for (const a of matAll) {
       const serial = a.serial as number
       // Two independent toggles: "Show atom labels" (element symbol, e.g. "Cu")
-      // and "Show atom indices" (Outliner index, e.g. ".001"). Both on yields
-      // the exact same display label as the Outliner ("Cu.001"). Hidden atom
-      // spheres (Stick/Line) must NOT suppress labels: the label is offset to
-      // the camera-facing surface before each render (see renderer.render hook)
+      // and "Show atom indices" (3Dmol internal serial, e.g. "0"). Both on
+      // yields the exact same display label as the Outliner ("Cu0"). Hidden
+      // atom spheres (Stick/Line) must NOT suppress labels: the label is offset
+      // to the camera-facing surface before each render (renderer.render hook)
       // and depth-tested against other geometry.
       if (!s.showAtomLabels && !s.showAtomIndices) continue
       if (!orig.has(serial) && !s.showBoundaryAtoms) continue
       if (s.atomOverrides[serial]?.visible === false) continue
-      const disp = displayLabelRef.current.get(serial) ?? `${elementSymbol((a.elem as string) || 'X')}.---`
-      const dot = disp.indexOf('.')
-      const elemPart = dot >= 0 ? disp.slice(0, dot) : disp
-      const idxPart = dot >= 0 ? disp.slice(dot) : ''
+      const disp = displayLabelRef.current.get(serial) ?? `${elementSymbol((a.elem as string) || 'X')}${serial}`
+      const m = disp.match(/^([A-Za-z]+)(\d+)$/)
+      const elemPart = m ? m[1] : disp
+      const idxPart = m ? m[2] : String(serial)
       const parts: string[] = []
       if (s.showAtomLabels) parts.push(elemPart)
       if (s.showAtomIndices) parts.push(idxPart)
@@ -1724,16 +1723,13 @@ export default function Moleculer({ docId }: { docId: string }) {
     const atoms = v.selectedAtoms({})
     atomsRef.current = atoms
     setAtomsList(atoms.map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X' })))
-    // Assign per-element display labels over ALL atoms in model order so the
-    // numbering stays identical when Show boundary atoms is toggled.
+    // Use 3Dmol's own internal serial for every user-facing atom label
+    // (Cu0, Cu1 …), consistent across Outliner, Properties, Bonds, Polyhedra
+    // and on-screen labels.
     {
-      const counter = new Map<string, number>()
       const m = new Map<number, string>()
       for (const a of atoms) {
-        const el = elementSymbol((a.elem as string) || 'X')
-        const n = (counter.get(el) ?? 0) + 1
-        counter.set(el, n)
-        m.set(a.serial as number, `${el}.${String(n).padStart(3, '0')}`)
+        m.set(a.serial as number, `${elementSymbol((a.elem as string) || 'X')}${a.serial}`)
       }
       displayLabelRef.current = m
     }
@@ -5239,7 +5235,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                         >
                           <span className="swatch" style={{ background: effectiveColor(a.elem, a.serial) }} />
                           <span className="elem">{label}</span>
-                          <span className="serial" title={atom ? `${label} · serial #${a.serial} · (${atom.x.toFixed(3)}, ${atom.y.toFixed(3)}, ${atom.z.toFixed(3)})` : undefined} />
+                          <span className="serial" title={atom ? `${label} · (${atom.x.toFixed(3)}, ${atom.y.toFixed(3)}, ${atom.z.toFixed(3)})` : undefined} />
                           <span className="ico" onClick={(e) => e.stopPropagation()}>
                             <input type="checkbox" checked={visible} title={t('moleculer.visible')} onChange={(e2) => toggleAtomVisible(a.serial, e2.target.checked)} />
                           </span>

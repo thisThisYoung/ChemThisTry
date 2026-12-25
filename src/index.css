@@ -2079,7 +2079,7 @@ select {
 }
 .bond-row .elem {
   font-weight: 600;
-  width: 50px;
+  width: 34px;
 }
 .bond-row .bond-dash {
   color: var(--text-tertiary);
