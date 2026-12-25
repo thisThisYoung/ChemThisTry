@@ -998,6 +998,11 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [measurements, setMeasurements] = useState<Measurement[]>([])
   const [pendingCount, setPendingCount] = useState(0)
   const [activeAtom, setActiveAtom] = useState<number | null>(null)
+  // Properties shows the attributes of whichever single atom is selected.
+  const syncActiveAtom = () => {
+    const sel = selectedRef.current
+    setActiveAtom(sel.size === 1 ? [...sel][0] : null)
+  }
   const [symResult, setSymResult] = useState<import('../../lib/pointGroup').SymmetryResult | null>(null)
   const [siteInfo, setSiteInfo] = useState<Map<number, AtomSiteInfo> | null>(null)
   const [anisoCount, setAnisoCount] = useState(0)
@@ -1391,12 +1396,20 @@ export default function Moleculer({ docId }: { docId: string }) {
     try {
       const atoms = atomsRef.current
       if (!atoms.length) return
+      const s = viewRef.current
+      const orig = origSerialsRef.current
+      const hideBoundary = s.showBoundaryAtoms === false && orig.size > 0
+      const visibleAtom = (x: any) =>
+        Boolean(x)
+        && (!hideBoundary || orig.has(x.serial as number))
+        && viewRef.current.atomOverrides[x.serial as number]?.visible !== false
       for (const a of atoms) {
+        if (!visibleAtom(a)) continue
         const isCentral = METALS.has((a.elem || '').toUpperCase()) || (a.bonds && a.bonds.length >= 4)
         if (!isCentral) continue
         const neigh = (a.bonds || [])
           .map((bi: number) => atoms[bi])
-          .filter(Boolean)
+          .filter(visibleAtom)
           .map((b: any) => ({ x: b.x as number, y: b.y as number, z: b.z as number }))
         if (neigh.length < 3) continue
         const c = { x: a.x as number, y: a.y as number, z: a.z as number }
@@ -1682,6 +1695,14 @@ export default function Moleculer({ docId }: { docId: string }) {
     const atoms = v.selectedAtoms({})
     atomsRef.current = atoms
     setAtomsList(atoms.map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X' })))
+    // Visible atoms follow Show boundary atoms: periodic image copies are kept
+    // in the model (and restored when re-enabled) but excluded from the
+    // Outliner, bond list, polyhedra and Properties atom count.
+    const orig = origSerialsRef.current
+    const hideBoundary = viewRef.current.showBoundaryAtoms === false && orig.size > 0
+    const isShownAtom = (a: any) => !hideBoundary || orig.has(a.serial as number)
+    const shown = atoms.filter(isShownAtom)
+    const primary = atoms.filter((a: any) => orig.has(a.serial as number))
     // Group atoms by fractional position within the unit cell — crystallographically
     // equivalent positions collapse into a single row with a count. Uses the cell
     // vectors from the model (if available) or estimates from the atom bounding box.
@@ -1878,6 +1899,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     const bl: any[] = []
     for (let ii = 0; ii < matoms.length; ii++) {
       const a1 = matoms[ii]
+      if (!isShownAtom(a1)) continue
       const nbs = a1.bonds || []
       for (let k = 0; k < nbs.length; k++) {
         const bidx = nbs[k] as number
@@ -1885,7 +1907,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         if (seenB.has(key)) continue
         seenB.add(key)
         const a2 = matoms[bidx]
-        if (!a2) continue
+        if (!a2 || !isShownAtom(a2)) continue
         bl.push({
           i: a1.serial as number,
           j: a2.serial as number,
@@ -1905,7 +1927,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       for (const db of docBonds) {
         const a1 = matoms[db.i - 1]
         const a2 = matoms[db.j - 1]
-        if (!a1 || !a2) continue
+        if (!a1 || !a2 || !isShownAtom(a1) || !isShownAtom(a2)) continue
         const si = a1.serial as number
         const sj = a2.serial as number
         const key = si < sj ? `${si}-${sj}` : `${sj}-${si}`
@@ -1922,7 +1944,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     setBondsList(bl)
     bondsListRef.current = bl
-    const centers = atoms
+    const centers = shown
       .filter((a: any) => METALS.has((a.elem || '').toUpperCase()) || (a.bonds && a.bonds.length >= 4))
       .map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X', cn: (a.bonds?.length as number) || 0 }))
     setPolyCenters(centers)
@@ -1930,8 +1952,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     // Formula describes the crystallographic unit cell content, not the
     // display-only boundary/periodic image copies. The displayed atom count
     // follows Show boundary atoms, matching the Outliner row count.
-    const primary = atoms.filter((a: any) => origSerialsRef.current.has(a.serial as number))
-    const shown = viewRef.current.showBoundaryAtoms === false ? primary : atoms
     setInfo({ formula: computeFormula(primary.length ? primary : atoms), atoms: shown.length, format: savedModel.current.format })
     // Log crystal structure info to ChemThisTry console — one call per line
     // so the console panel renders newlines correctly.
@@ -2740,6 +2760,8 @@ export default function Moleculer({ docId }: { docId: string }) {
     // addH & deleteAtom: act on the clicked atom directly
     if (mode === 'addH' || mode === 'deleteAtom') {
       selectedRef.current = new Set([pick.serial])
+      selectedBondsRef.current = new Set()
+      syncActiveAtom()
       consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
       applyAllStyles(viewerRef.current)
       // Small delay so the highlight flash is visible before the scene rebuild
@@ -2751,6 +2773,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
 
     if (mode === 'select') {
+      selectedBondsRef.current = new Set()
       if (ctrlKey) {
         // Additive toggle (Ctrl / Cmd held)
         const set = selectedRef.current
@@ -2771,6 +2794,7 @@ export default function Moleculer({ docId }: { docId: string }) {
           consoleLog(`Selected ${pick.elem}${pick.serial}  (${pick.x.toFixed(3)}, ${pick.y.toFixed(3)}, ${pick.z.toFixed(3)})`)
         }
       }
+      syncActiveAtom()
       applyAllStyles(viewerRef.current)
       rebuildScene()
       persistView()
@@ -2829,6 +2853,9 @@ export default function Moleculer({ docId }: { docId: string }) {
         if (set.has(bkey)) set.delete(bkey)
         else set.add(bkey)
       } else {
+        // Selecting a bond clears any previous atom selection.
+        selectedRef.current = new Set()
+        setActiveAtom(null)
         const set = selectedBondsRef.current
         if (set.size === 1 && set.has(bkey)) {
           // Clicking the already-sole-selected bond again → toggle it off
@@ -5122,10 +5149,16 @@ export default function Moleculer({ docId }: { docId: string }) {
                     <div
                       className={`atom-group-row${selCount > 0 ? ' active' : ''}`}
                       data-testid="atom-group-row"
-                      onClick={() => {
-                        const set = selectedRef.current
-                        if (selCount === serials.length) serials.forEach((s) => set.delete(s))
-                        else serials.forEach((s) => set.add(s))
+                      onClick={(ev) => {
+                        selectedBondsRef.current = new Set()
+                        setActiveAtom(null)
+                        if (ev.ctrlKey || ev.metaKey) {
+                          const set = selectedRef.current
+                          if (selCount === serials.length) serials.forEach((s) => set.delete(s))
+                          else serials.forEach((s) => set.add(s))
+                        } else {
+                          selectedRef.current = new Set(serials)
+                        }
                         applyAllStyles(viewerRef.current); persistView()
                       }}
                     >
@@ -5148,17 +5181,22 @@ export default function Moleculer({ docId }: { docId: string }) {
                           key={a.serial}
                           className={`atom-row atom-child${selectedRef.current.has(a.serial) ? ' active' : ''}`}
                           data-testid="atom-child-row"
-                          onClick={() => {
-                            const set = selectedRef.current
-                            if (set.has(a.serial)) set.delete(a.serial)
-                            else set.add(a.serial)
+                          onClick={(ev) => {
+                            selectedBondsRef.current = new Set()
+                            if (ev.ctrlKey || ev.metaKey) {
+                              const set = selectedRef.current
+                              if (set.has(a.serial)) set.delete(a.serial)
+                              else set.add(a.serial)
+                            } else {
+                              selectedRef.current = new Set([a.serial])
+                            }
+                            syncActiveAtom()
                             applyAllStyles(viewerRef.current); persistView()
                           }}
-                          onDoubleClick={(e) => { e.stopPropagation(); setActiveAtom(a.serial) }}
                         >
                           <span className="swatch" style={{ background: effectiveColor(a.elem, a.serial) }} />
                           <span className="elem">{label}</span>
-                          <span className="serial" title={atom ? `(${atom.x.toFixed(3)}, ${atom.y.toFixed(3)}, ${atom.z.toFixed(3)})` : undefined}>#{a.serial}</span>
+                          <span className="serial" title={atom ? `${label} · serial #${a.serial} · (${atom.x.toFixed(3)}, ${atom.y.toFixed(3)}, ${atom.z.toFixed(3)})` : undefined} />
                           <span className="ico" onClick={(e) => e.stopPropagation()}>
                             <input type="checkbox" checked={visible} title={t('moleculer.visible')} onChange={(e2) => toggleAtomVisible(a.serial, e2.target.checked)} />
                           </span>
@@ -5193,11 +5231,17 @@ export default function Moleculer({ docId }: { docId: string }) {
                   <div
                     key={`${b.i}-${b.j}-${idx}`}
                     className={`bond-row${both || bondSel ? ' active' : ''}`}
-                    onClick={() => {
-                      // Toggle this bond's selection
+                    onClick={(ev) => {
+                      // Selecting a bond clears any previous atom selection.
+                      selectedRef.current = new Set()
+                      setActiveAtom(null)
                       const set = selectedBondsRef.current
-                      if (set.has(bkey)) set.delete(bkey)
-                      else set.add(bkey)
+                      if (ev.ctrlKey || ev.metaKey) {
+                        if (set.has(bkey)) set.delete(bkey)
+                        else set.add(bkey)
+                      } else {
+                        selectedBondsRef.current = new Set([bkey])
+                      }
                       rebuildScene(viewerRef.current)
                       persistView()
                     }}
@@ -5234,9 +5278,19 @@ export default function Moleculer({ docId }: { docId: string }) {
               {polyCenters.map((p) => (
                 <div
                   key={p.serial}
-                  className={`atom-row${activeAtom === p.serial ? ' active' : ''}`}
-                  onClick={() => { const set = selectedRef.current; if (set.has(p.serial)) set.delete(p.serial); else set.add(p.serial); applyAllStyles(viewerRef.current); persistView() }}
-                  onDoubleClick={(e) => { e.stopPropagation(); setActiveAtom(p.serial) }}
+                  className={`atom-row${selectedRef.current.has(p.serial) ? ' active' : ''}`}
+                  onClick={(ev) => {
+                    selectedBondsRef.current = new Set()
+                    if (ev.ctrlKey || ev.metaKey) {
+                      const set = selectedRef.current
+                      if (set.has(p.serial)) set.delete(p.serial)
+                      else set.add(p.serial)
+                    } else {
+                      selectedRef.current = new Set([p.serial])
+                    }
+                    syncActiveAtom()
+                    applyAllStyles(viewerRef.current); persistView()
+                  }}
                 >
                   <span className="swatch" style={{ background: cpkColor(p.elem) }} />
                   <span className="elem">{p.elem}</span>
@@ -5248,80 +5302,6 @@ export default function Moleculer({ docId }: { docId: string }) {
         </div>
       </div>
 
-      {/* Per-atom property editor */}
-      {activeAtom != null && (
-        <div className="atom-prop">
-          {(() => {
-            const cur = (atomsList.find((a) => a.serial === activeAtom)?.elem || 'X')
-            const opts = COMMON_ELEMENTS.includes(cur) ? COMMON_ELEMENTS : [cur, ...COMMON_ELEMENTS]
-            return (
-              <>
-                <div className="panel-label">Atom {cur} #{activeAtom}</div>
-                <div className="row">
-                  <span>Element</span>
-                  <select
-                    className="elem-select"
-                    value={cur}
-                    onChange={(e) => changeAtomElement(activeAtom, e.target.value)}
-                  >
-                    {opts.map((el) => (
-                      <option key={el} value={el}>{el}</option>
-                    ))}
-                  </select>
-                </div>
-              </>
-            )
-          })()}
-          <div className="row">
-            <span>Color</span>
-            <ColorField
-              value={activeOverride?.color || effectiveColor(atomsList.find((a) => a.serial === activeAtom)?.elem || 'X', activeAtom)}
-              onChange={(v) => setAtomOverride(activeAtom, { color: v })}
-              allowTransparent={false}
-            />
-            {activeOverride?.color && <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-tertiary)', fontSize: 11 }} onClick={() => setAtomOverride(activeAtom, { color: undefined })}>reset</button>}
-          </div>
-          <div className="row">
-            <span>Radius</span>
-            <input type="range" min={0.1} max={1.5} step={0.05} value={activeOverride?.scale ?? ui.atomScale} onChange={(e) => setAtomOverride(activeAtom, { scale: Number(e.target.value) })} />
-            <span style={{ width: 32, textAlign: 'right' }}>{(activeOverride?.scale ?? ui.atomScale).toFixed(2)}</span>
-          </div>
-          <label className="panel-check">
-            <input type="checkbox" checked={activeOverride?.visible !== false} onChange={(e) => toggleAtomVisible(activeAtom, e.target.checked)} />
-            Visible
-          </label>
-        </div>
-      )}
-      {activeAtom != null && siteInfo?.get(activeAtom) && (() => {
-        const si = siteInfo.get(activeAtom)!
-        const fmt3 = (v: [number, number, number]) => v.map((x) => x.toFixed(4)).join(', ')
-        return (
-          <div className="atom-prop" data-testid="site-details">
-            <div className="panel-label">Crystallographic site</div>
-            <div className="row"><span>Site</span><span>{si.siteLabel}</span></div>
-            <div className="row">
-              <span>Wyckoff</span>
-              <span>{si.wyckoff}{si.wyckoffEstimated ? ' (est.)' : ''}</span>
-            </div>
-            <div className="row"><span>Multiplicity</span><span>{si.multiplicity}</span></div>
-            <div className="row"><span>Site symmetry</span><span>order {si.siteSymmetryOrder}</span></div>
-            <div className="row"><span>Operation</span><span style={{ fontSize: 10 }}>{si.symop}</span></div>
-            <div className="row"><span>Translation</span><span>{fmt3(si.translation)}</span></div>
-            <div className="row"><span>Fractional (x,y,z)</span><span style={{ fontSize: 10 }}>{fmt3(si.frac)}</span></div>
-            {si.uiso != null && <div className="row"><span>Uiso (Å²)</span><span>{si.uiso.toFixed(4)}</span></div>}
-            {si.aniso && (
-              <div className="row">
-                <span>Aniso {si.aniso.kind === 'beta' ? 'β' : 'U'}ij</span>
-                <span style={{ fontSize: 10 }}>
-                  {[si.aniso.u11, si.aniso.u22, si.aniso.u33, si.aniso.u12, si.aniso.u13, si.aniso.u23]
-                    .map((x) => x.toFixed(3)).join(', ')}
-                </span>
-              </div>
-            )}
-            {si.occupancy != null && <div className="row"><span>Occupancy</span><span>{si.occupancy.toFixed(3)}</span></div>}
-          </div>
-        )
-      })()}
       </div>
     </div>
   )
@@ -5396,6 +5376,87 @@ export default function Moleculer({ docId }: { docId: string }) {
               </div>
             </div>
 
+            {/* Selected-atom properties */}
+            {activeAtom != null && (
+              <div className="prop-group">
+                <div className="prop-group-head">{t('moleculer.structure.selectedAtom')}</div>
+                <div className="prop-group-body">
+                  {activeAtom != null && (
+                    <div className="atom-prop">
+                      {(() => {
+                        const cur = (atomsList.find((a) => a.serial === activeAtom)?.elem || 'X')
+                        const opts = COMMON_ELEMENTS.includes(cur) ? COMMON_ELEMENTS : [cur, ...COMMON_ELEMENTS]
+                        return (
+                          <>
+                            <div className="panel-label">Atom {cur} #{activeAtom}</div>
+                            <div className="row">
+                              <span>Element</span>
+                              <select
+                                className="elem-select"
+                                value={cur}
+                                onChange={(e) => changeAtomElement(activeAtom, e.target.value)}
+                              >
+                                {opts.map((el) => (
+                                  <option key={el} value={el}>{el}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </>
+                        )
+                      })()}
+                      <div className="row">
+                        <span>Color</span>
+                        <ColorField
+                          value={activeOverride?.color || effectiveColor(atomsList.find((a) => a.serial === activeAtom)?.elem || 'X', activeAtom)}
+                          onChange={(v) => setAtomOverride(activeAtom, { color: v })}
+                          allowTransparent={false}
+                        />
+                        {activeOverride?.color && <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-tertiary)', fontSize: 11 }} onClick={() => setAtomOverride(activeAtom, { color: undefined })}>reset</button>}
+                      </div>
+                      <div className="row">
+                        <span>Radius</span>
+                        <input type="range" min={0.1} max={1.5} step={0.05} value={activeOverride?.scale ?? ui.atomScale} onChange={(e) => setAtomOverride(activeAtom, { scale: Number(e.target.value) })} />
+                        <span style={{ width: 32, textAlign: 'right' }}>{(activeOverride?.scale ?? ui.atomScale).toFixed(2)}</span>
+                      </div>
+                      <label className="panel-check">
+                        <input type="checkbox" checked={activeOverride?.visible !== false} onChange={(e) => toggleAtomVisible(activeAtom, e.target.checked)} />
+                        Visible
+                      </label>
+                    </div>
+                  )}
+                  {activeAtom != null && siteInfo?.get(activeAtom) && (() => {
+                    const si = siteInfo.get(activeAtom)!
+                    const fmt3 = (v: [number, number, number]) => v.map((x) => x.toFixed(4)).join(', ')
+                    return (
+                      <div className="atom-prop" data-testid="site-details">
+                        <div className="panel-label">Crystallographic site</div>
+                        <div className="row"><span>Site</span><span>{si.siteLabel}</span></div>
+                        <div className="row">
+                          <span>Wyckoff</span>
+                          <span>{si.wyckoff}{si.wyckoffEstimated ? ' (est.)' : ''}</span>
+                        </div>
+                        <div className="row"><span>Multiplicity</span><span>{si.multiplicity}</span></div>
+                        <div className="row"><span>Site symmetry</span><span>order {si.siteSymmetryOrder}</span></div>
+                        <div className="row"><span>Operation</span><span style={{ fontSize: 10 }}>{si.symop}</span></div>
+                        <div className="row"><span>Translation</span><span>{fmt3(si.translation)}</span></div>
+                        <div className="row"><span>Fractional (x,y,z)</span><span style={{ fontSize: 10 }}>{fmt3(si.frac)}</span></div>
+                        {si.uiso != null && <div className="row"><span>Uiso (Å²)</span><span>{si.uiso.toFixed(4)}</span></div>}
+                        {si.aniso && (
+                          <div className="row">
+                            <span>Aniso {si.aniso.kind === 'beta' ? 'β' : 'U'}ij</span>
+                            <span style={{ fontSize: 10 }}>
+                              {[si.aniso.u11, si.aniso.u22, si.aniso.u33, si.aniso.u12, si.aniso.u13, si.aniso.u23]
+                                .map((x) => x.toFixed(3)).join(', ')}
+                            </span>
+                          </div>
+                        )}
+                        {si.occupancy != null && <div className="row"><span>Occupancy</span><span>{si.occupancy.toFixed(3)}</span></div>}
+                      </div>
+                    )
+                  })()}
+                </div>
+              </div>
+            )}
             <div className="prop-group">
               <div className="prop-group-head">{t('moleculer.symmetry')}</div>
               <div className="prop-group-body">

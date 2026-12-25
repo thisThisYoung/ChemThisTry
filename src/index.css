@@ -2094,6 +2094,11 @@ select {
   flex-direction: column;
   gap: 6px;
 }
+.prop-group-body .atom-prop {
+  padding: 0;
+  border-top: none;
+  background: transparent;
+}
 .atom-prop .row {
   display: flex;
   align-items: center;

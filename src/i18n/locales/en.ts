@@ -521,6 +521,7 @@ const en = {
   'moleculer.structure.format': 'Format',
   'moleculer.structure.atoms': 'Atoms',
   'moleculer.structure.formula': 'Formula',
+  'moleculer.structure.selectedAtom': 'Selected atom',
   // Moleculer display panel
   'moleculer.display': 'Display',
   'moleculer.display.rendering': 'Rendering',

@@ -480,6 +480,7 @@ const ja = {
   'moleculer.structure.format': '形式',
   'moleculer.structure.atoms': '原子',
   'moleculer.structure.formula': '化学式',
+  'moleculer.structure.selectedAtom': '選択中の原子',
   // Moleculer display panel
   'moleculer.display': '表示',
   'moleculer.display.rendering': 'レンダリング',

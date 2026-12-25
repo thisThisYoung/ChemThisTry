@@ -480,6 +480,7 @@ const es = {
   'moleculer.structure.format': 'Formato',
   'moleculer.structure.atoms': 'Átomos',
   'moleculer.structure.formula': 'Fórmula',
+  'moleculer.structure.selectedAtom': 'Átomo seleccionado',
   // Moleculer display panel
   'moleculer.display': 'Visualización',
   'moleculer.display.rendering': 'Renderizado',

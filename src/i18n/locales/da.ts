@@ -480,6 +480,7 @@ const da = {
   'moleculer.structure.format': 'Format',
   'moleculer.structure.atoms': 'Atomer',
   'moleculer.structure.formula': 'Formel',
+  'moleculer.structure.selectedAtom': 'Valgt atom',
   // Moleculer display panel
   'moleculer.display': 'Visning',
   'moleculer.display.rendering': 'Gengivelse',

@@ -612,6 +612,7 @@ const zhCN = {
   'moleculer.structure.format': '格式',
   'moleculer.structure.atoms': '原子',
   'moleculer.structure.formula': '分子式',
+  'moleculer.structure.selectedAtom': '选中的原子',
   // Moleculer display panel
   'moleculer.display': '显示',
   'moleculer.display.rendering': '渲染',

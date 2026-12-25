@@ -480,6 +480,7 @@ const zhTW = {
   'moleculer.structure.format': '格式',
   'moleculer.structure.atoms': '原子',
   'moleculer.structure.formula': '分子式',
+  'moleculer.structure.selectedAtom': '選取的原子',
   // Moleculer display panel
   'moleculer.display': '顯示',
   'moleculer.display.rendering': '渲染',
