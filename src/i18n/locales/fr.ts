@@ -1449,6 +1449,7 @@ const fr = {
   'moleculer.supercell.apply': 'Étendre',
   'moleculer.supercell.hint': 'Extension pour l’affichage uniquement — la structure source reste inchangée.',
   'moleculer.toolbar.edit': 'Modifier',
+  'moleculer.toolbar.bonding': 'Liaisons',
   'moleculer.boundary': 'Limites',
   'moleculer.boundary.apply': 'Appliquer',
   'moleculer.boundary.reset': 'Réinitialiser',

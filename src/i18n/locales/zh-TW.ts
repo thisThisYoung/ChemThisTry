@@ -1454,6 +1454,7 @@ const zhTW = {
   'moleculer.supercell.apply': '擴胞',
   'moleculer.supercell.hint': '僅顯示層展開，不修改原始結構。',
   'moleculer.toolbar.edit': '編輯',
+  'moleculer.toolbar.bonding': '成鍵',
   'moleculer.boundary': '邊界',
   'moleculer.boundary.apply': '套用',
   'moleculer.boundary.reset': '重設',

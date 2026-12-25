@@ -1449,6 +1449,7 @@ const da = {
   'moleculer.supercell.apply': 'Udvid',
   'moleculer.supercell.hint': 'Kun visning — den oprindelige struktur ændres ikke.',
   'moleculer.toolbar.edit': 'Rediger',
+  'moleculer.toolbar.bonding': 'Bindinger',
   'moleculer.boundary': 'Grænser',
   'moleculer.boundary.apply': 'Anvend',
   'moleculer.boundary.reset': 'Nulstil',

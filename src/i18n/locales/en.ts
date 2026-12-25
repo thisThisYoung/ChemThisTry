@@ -1536,6 +1536,7 @@ const en = {
   'moleculer.supercell.apply': 'Expand',
   'moleculer.supercell.hint': 'Display-level only — source structure stays unchanged.',
   'moleculer.toolbar.edit': 'Edit',
+  'moleculer.toolbar.bonding': 'Bonding',
   'moleculer.boundary': 'Boundary',
   'moleculer.boundary.apply': 'Apply',
   'moleculer.boundary.reset': 'Reset',

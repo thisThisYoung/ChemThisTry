@@ -1449,6 +1449,7 @@ const es = {
   'moleculer.supercell.apply': 'Expandir',
   'moleculer.supercell.hint': 'Solo a nivel de vista: la estructura original no cambia.',
   'moleculer.toolbar.edit': 'Editar',
+  'moleculer.toolbar.bonding': 'Enlaces',
   'moleculer.boundary': 'Límites',
   'moleculer.boundary.apply': 'Aplicar',
   'moleculer.boundary.reset': 'Restablecer',

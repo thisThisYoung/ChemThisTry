@@ -1449,6 +1449,7 @@ const ja = {
   'moleculer.supercell.apply': '拡張',
   'moleculer.supercell.hint': '表示のみの拡張です。元の構造は変更されません。',
   'moleculer.toolbar.edit': '編集',
+  'moleculer.toolbar.bonding': '結合',
   'moleculer.boundary': '境界',
   'moleculer.boundary.apply': '適用',
   'moleculer.boundary.reset': 'リセット',

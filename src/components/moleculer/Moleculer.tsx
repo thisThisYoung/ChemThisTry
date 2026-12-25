@@ -25,6 +25,7 @@ import {
   Grid3x3,
   PencilRuler,
   BoxSelect,
+  Link2,
   Layers,
   Square,
   Atom,
@@ -699,6 +700,36 @@ const volFormatOf = (name: string): { fmt: string; binary: boolean } | null => {
   return null
 }
 
+// VESTA-style selection highlight: keep the native CPK colour, bond order and
+// two-tone bond colours intact, and mark selection only with thin outline
+// geometry (contour rings around atoms, contour rails alongside bonds).
+const SELECTION_OUTLINE = '#ff8c00'
+const PENDING_OUTLINE = '#00e5ff'
+
+type Vec3 = { x: number; y: number; z: number }
+
+// Camera-facing outline sprite drawn as a crisp hollow circle: the atom's own
+// CPK sphere stays visible inside, with only a thin coloured rim around it
+// (VESTA-style selection outline). Cached per colour.
+const outlineRingCache = new Map<string, HTMLCanvasElement | null>()
+const outlineRingCanvas = (color: string): HTMLCanvasElement | null => {
+  if (outlineRingCache.has(color)) return outlineRingCache.get(color) ?? null
+  if (typeof document === 'undefined') return null
+  const c = document.createElement('canvas')
+  c.width = 64
+  c.height = 64
+  const ctx = c.getContext('2d')
+  if (ctx) {
+    ctx.strokeStyle = color
+    ctx.lineWidth = 3.5
+    ctx.beginPath()
+    ctx.arc(32, 32, 30, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  outlineRingCache.set(color, ctx ? c : null)
+  return ctx ? c : null
+}
+
 // Build the 3Dmol per-atom style spec from the current UI state.
 // NOTE: bonds are drawn by drawBonds() (in rebuildScene) rather than by
 // 3Dmol's built-in stick/line, so that individual bonds can be toggled.
@@ -1082,62 +1113,127 @@ export default function Moleculer({ docId }: { docId: string }) {
   const { requestExport, notify, modal } = useCanvasExport()
 
   // ---- Scene helpers ----------------------------------------------------
-  const applyHighlights = (v: any) => {
-    if (!v) return
-    const sel = [...selectedRef.current]
-    if (sel.length) {
-      // NOTE: we must keep stick:hidden + line:hidden here. 3Dmol's setStyle
-      // MERGES into the atom's style, so omitting stick would leave the
-      // built-in bond rendering enabled and draw orange sticks on top of our
-      // cylinders (the "yellow lines" artifact, follow-ups #99/#101). Bond highlighting
-      // is already handled by drawBonds (orange two-tone cylinders).
-      v.setStyle(
-        { serial: { $in: sel } },
-        { sphere: { scale: 1.0, color: '#ff8c00' }, stick: { hidden: true }, line: { hidden: true } }
-      )
-    }
-    const pend = pendingRef.current.map((a) => a.serial)
-    if (pend.length) {
-      v.setStyle(
-        { serial: { $in: pend } },
-        { sphere: { scale: 0.9, color: '#00e5ff' }, stick: { hidden: true }, line: { hidden: true } }
-      )
-    }
-  }
-
-  // Draw orange crosshair lines centered on each selected atom.
-  // Also draws a translucent orange halo sphere for the outline effect.
+  // Draw VESTA-style outline-only highlights: thin contour rings around
+  // selected/pending atoms and thin contour rails alongside selected bonds.
+  // Nothing tints or covers the atom sphere or the two-tone bond cylinders, so
+  // the original element colour, sphere size and bond order remain readable.
   const drawSelectionOverlay = (v: any) => {
     if (!v) return
-    const sel = [...selectedRef.current]
-    if (!sel.length) return
-    const col = '#ff8c00'
-    const hl = 0.6  // half-length of crosshair arms (Å)
-    const cr = 0.03 // crosshair cylinder radius
-
-    // We need model.atoms — find the viewer's first model
     const model: any = modelRef.current
     if (!model?.atoms) return
-    for (const serial of sel) {
-      const a = model.atoms.find((x: any) => x.serial === serial)
-      if (!a) continue
-      const c = { x: a.x, y: a.y, z: a.z }
+    const bySerial = new Map<number, any>()
+    for (const a of model.atoms) bySerial.set(a.serial as number, a)
+    const s = viewRef.current
+    const gm = typeof v.getModel === 'function' ? v.getModel() : null
 
-      // Crosshairs: 3 perpendicular cylinders along X, Y, Z
-      v.addCylinder({ start: { x: c.x - hl, y: c.y, z: c.z }, end: { x: c.x + hl, y: c.y, z: c.z }, color: col, radius: cr })
-      v.addCylinder({ start: { x: c.x, y: c.y - hl, z: c.z }, end: { x: c.x, y: c.y + hl, z: c.z }, color: col, radius: cr })
-      v.addCylinder({ start: { x: c.x, y: c.y, z: c.z - hl }, end: { x: c.x, y: c.y, z: c.z + hl }, color: col, radius: cr })
+    const atomRings = (serials: number[], color: string) => {
+      const img = outlineRingCanvas(color)
+      if (!img) return
+      for (const serial of serials) {
+        const a = bySerial.get(serial)
+        if (!a || a.style?.sphere?.hidden) continue
+        let radius = 0.6 * (s?.atomScale ?? 1)
+        try {
+          if (gm && typeof gm.getRadiusFromStyle === 'function' && a.style?.sphere) {
+            const rr = gm.getRadiusFromStyle(a, a.style.sphere)
+            if (Number.isFinite(rr) && rr > 0) radius = rr
+          }
+        } catch { /* use fallback radius */ }
+        const c: Vec3 = { x: a.x as number, y: a.y as number, z: a.z as number }
+        // World-space sprites always face the camera, so the hollow ring
+        // hugs the sphere silhouette from every viewing angle.
+        const outer = radius + Math.max(0.05, radius * 0.1)
+        try {
+          const label = v.addLabel('', {
+            position: c,
+            showBackground: false,
+            backgroundImage: img,
+            backgroundWidth: 64,
+            backgroundHeight: 64,
+            fontOpacity: 0,
+            fontSize: 1,
+            padding: 0,
+            inFront: true,
+            alignment: 'center',
+          })
+          label.__cttOutline = true
+          label.sprite.scale.set(outer * 2, outer * 2, 1)
+        } catch (e) {
+          console.warn('[Moleculer] selection outline failed', e)
+        }
+      }
+    }
 
-      // Halo: translucent orange sphere slightly larger than the atom
-      v.addSphere({ center: c, radius: 0.6, color: col })
+    atomRings([...selectedRef.current], SELECTION_OUTLINE)
+    const pend = pendingRef.current.map((a) => a.serial).filter((x) => !selectedRef.current.has(x))
+    if (pend.length) atomRings(pend, PENDING_OUTLINE)
+
+    // Selected bond outlines: two thin rails alongside each bond cylinder
+    // (plus two out-of-plane rails for full silhouette coverage) so the
+    // original two-tone element colours and line multiplicity stay visible.
+    const selBonds = selectedBondsRef.current
+    if (selBonds.size && s?.showBonds !== false) {
+      const r = s.style === 'line' ? 0.045 : s.bondRadius
+      const railR = Math.max(0.014, r * 0.12)
+      const gap = Math.max(0.03, r * 0.16)
+      for (const key of selBonds) {
+        const [ia, ib] = key.split('-').map(Number)
+        const a1 = bySerial.get(ia)
+        const a2 = bySerial.get(ib)
+        if (!a1 || !a2) continue
+        const p1: Vec3 = { x: a1.x as number, y: a1.y as number, z: a1.z as number }
+        const p2: Vec3 = { x: a2.x as number, y: a2.y as number, z: a2.z as number }
+        const dir = { x: p2.x - p1.x, y: p2.y - p1.y, z: p2.z - p1.z }
+        const len = Math.hypot(dir.x, dir.y, dir.z)
+        if (len < 1e-6) continue
+        const d = { x: dir.x / len, y: dir.y / len, z: dir.z / len }
+        // cross(d, z) = (d.y, -d.x, 0); fall back to cross(d, y) when parallel to z
+        let perp = { x: d.y, y: -d.x, z: 0 }
+        if (Math.hypot(perp.x, perp.y, perp.z) < 1e-6) perp = { x: 0, y: -d.z, z: d.y }
+        const pl = Math.hypot(perp.x, perp.y, perp.z) || 1
+        const u = { x: perp.x / pl, y: perp.y / pl, z: perp.z / pl }
+        const w = { x: d.y * u.z - d.z * u.y, y: d.z * u.x - d.x * u.z, z: d.x * u.y - d.y * u.x }
+        const bd = bondsListRef.current.find((b) => `${Math.min(b.i, b.j)}-${Math.max(b.i, b.j)}` === key)
+        const order = Math.max(1, Math.min(3, bd?.order || 1))
+        const off = r * 2.4
+        const rail = (q1: Vec3, q2: Vec3, n: Vec3, dist: number) => {
+          const dx = n.x * dist, dy = n.y * dist, dz = n.z * dist
+          const sh = v.addCylinder({
+            start: { x: q1.x + dx, y: q1.y + dy, z: q1.z + dz },
+            end: { x: q2.x + dx, y: q2.y + dy, z: q2.z + dz },
+            color: SELECTION_OUTLINE, radius: railR,
+          })
+          if (sh) sh.__cttOutline = true
+        }
+        for (let k = 0; k < order; k++) {
+          const shift = (k - (order - 1) / 2) * off
+          const q1: Vec3 = { x: p1.x + u.x * shift, y: p1.y + u.y * shift, z: p1.z + u.z * shift }
+          const q2: Vec3 = { x: p2.x + u.x * shift, y: p2.y + u.y * shift, z: p2.z + u.z * shift }
+          rail(q1, q2, u, r + gap)
+          rail(q1, q2, u, -(r + gap))
+        }
+        rail(p1, p2, w, r + gap)
+        rail(p1, p2, w, -(r + gap))
+      }
     }
   }
 
-  // Remove selection overlay shapes (crosshairs + halo) from the viewer.
-  // We don't use removeAllShapes here because that would clear measurements too.
-  // Instead, the overlay is drawn fresh on every rebuildScene call, so old
-  // shapes get overwritten — shapes are removed first in rebuildScene anyway.
-  // But we need a dedicated cleanup for intermediate style-only calls.
+  // Refresh only the outline shapes (used by Outliner clicks and mode changes
+  // that call applyAllStyles without a full rebuildScene).
+  const refreshSelectionOutline = (v: any) => {
+    if (!v) return
+    for (const lbl of [...(v.labels || [])]) {
+      if (lbl?.__cttOutline) { try { v.removeLabel(lbl) } catch { /* ignore */ } }
+    }
+    const shapes: any[] = v.shapes || []
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      if (!shapes[i]?.__cttOutline) continue
+      try { shapes[i].removegl?.(v.modelGroup) } catch { /* ignore */ }
+      shapes.splice(i, 1)
+    }
+    for (let i = 0; i < shapes.length; i++) if (shapes[i]) shapes[i].shapePosition = i
+    drawSelectionOverlay(v)
+  }
 
   // Safely re-render, catching any 3Dmol exception and scheduling a deferred
   // frame as a belt-and-braces refresh after a model mutation. A thrown
@@ -1178,7 +1274,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     // of the trace. Selection highlights (applyHighlights) still run so chosen
     // residues remain visible.
     if (s.style === 'cartoon' || s.style === 'ribbon') {
-      applyHighlights(v)
+      refreshSelectionOutline(v)
       safeRender(v, 'applyAllStyles')
       return
     }
@@ -1221,7 +1317,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       if (anisoLabels.size > 0 && siteLabel && anisoLabels.has(siteLabel)) sphere.hidden = true
       v.setStyle({ serial }, { sphere, stick: hideBond, line: hideBond })
     }
-    applyHighlights(v)
+    refreshSelectionOutline(v)
     safeRender(v, 'applyAllStyles')
   }
 
@@ -1330,9 +1426,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     const bySerial = new Map<number, any>()
     for (const a of matoms) bySerial.set(a.serial as number, a)
     const r = s.style === 'line' ? 0.045 : s.bondRadius
-    const selBonds = selectedBondsRef.current
-    const hlColor = '#ff8c00'   // orange — matches atom selection highlight
-    const hlR = Math.max(r * 2.2, 0.22)   // selected bonds are noticeably thicker
     for (const b of bondsListRef.current) {
       const key = b.i < b.j ? `${b.i}-${b.j}` : `${b.j}-${b.i}`
       if (s.bondVis[key] === false) continue
@@ -1344,10 +1437,11 @@ export default function Moleculer({ docId }: { docId: string }) {
         const orig = origSerialsRef.current
         if (orig.size > 0 && (!orig.has(b.i) || !orig.has(b.j))) continue
       }
-      const isSelected = selBonds.has(key)
-      const c1 = isSelected ? hlColor : atomColorOf(s, b.i, a1.elem)
-      const c2 = isSelected ? hlColor : atomColorOf(s, b.j, a2.elem)
-      const br = isSelected ? hlR : r
+      // Selected bonds keep their native two-tone colours and radius;
+      // drawSelectionOverlay adds the outline rails after this pass.
+      const c1 = atomColorOf(s, b.i, a1.elem)
+      const c2 = atomColorOf(s, b.j, a2.elem)
+      const br = r
       const p1 = { x: a1.x as number, y: a1.y as number, z: a1.z as number }
       const p2 = { x: a2.x as number, y: a2.y as number, z: a2.z as number }
       const order = b.order || 1
@@ -3167,18 +3261,29 @@ export default function Moleculer({ docId }: { docId: string }) {
     host.addEventListener('contextmenu', onCtx, true)
 
     const onKey = (ev: KeyboardEvent) => {
+      const key = ev.key.toLowerCase()
+      // Modifier-driven Moleculer shortcuts must work even when the Console
+      // prompt or the source editor has focus: those fields auto-focus on
+      // startup, so a blanket "typing target" guard used to swallow Cmd/Ctrl+B
+      // and make the Bonding panel appear broken.
+      if (key === 'b' && (ev.metaKey || ev.ctrlKey)) {
+        if (ev.shiftKey) {
+          setBoundaryOpen((o) => !o)
+          setCellMenuOpen(false)
+        } else {
+          setBondModalOpen(true)
+        }
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+        return
+      }
       // Ignore if user is typing in an input/textarea
       const tag = (ev.target as HTMLElement)?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea') return
-      const key = ev.key.toLowerCase()
       if (key === 's') setMode('select')
       else if (key === 'd') setMode('distance')
       else if (key === 'a') setMode('angle')
       else if (key === 'w') setMode('dihedral')
-      else if (key === 'b' && (ev.metaKey || ev.ctrlKey) && ev.shiftKey) {
-        setBoundaryOpen((o) => !o); setCellMenuOpen(false); ev.preventDefault(); ev.stopPropagation(); return
-      }
-      else if (key === 'b' && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey) { setBondModalOpen(true); ev.preventDefault(); ev.stopPropagation(); return }
       else if (key === 'escape' && armedRef.current) { armFragment(null); ev.preventDefault(); ev.stopPropagation(); return }
       else return
       ev.preventDefault()
@@ -4556,6 +4661,16 @@ export default function Moleculer({ docId }: { docId: string }) {
           <ChevronDown className="tool-btn-caret-icon" size={9} strokeWidth={2.5} aria-hidden />
         </button>
       )}
+      <button
+        type="button"
+        data-testid="toolbar-bonding"
+        className={`icon-btn${bondModalOpen ? ' active' : ''}`}
+        onClick={() => setBondModalOpen(true)}
+        title={`${t('moleculer.toolbar.bonding')} (Ctrl/Cmd+B)`}
+        aria-label={t('moleculer.toolbar.bonding')}
+      >
+        <Link2 size={16} />
+      </button>
       {cellMenuOpen && cellSupported && (
         <PortalFlyout mode="anchor-below" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
           <div data-testid="cell-transform-flyout" className="no-spinner" style={{
@@ -5708,7 +5823,7 @@ export default function Moleculer({ docId }: { docId: string }) {
             background: 'var(--bg-primary,#fff)', borderRadius: 10, padding: '20px 24px',
             width: 720, maxHeight: '90vh', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', gap: 14
           }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontSize: 15, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 8 }}>{t('moleculer.bondSearchSettings')} (Cmd+B)</div>
+            <div style={{ fontSize: 15, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 8 }}>{t('moleculer.bondSearchSettings')} (Ctrl/Cmd+B)</div>
             <div style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
               {/* Rule table */}
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>

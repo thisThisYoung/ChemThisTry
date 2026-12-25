@@ -1535,6 +1535,7 @@ const zhCN = {
   'moleculer.supercell.apply': '扩胞',
   'moleculer.supercell.hint': '仅显示层展开，不修改原始结构。',
   'moleculer.toolbar.edit': '编辑',
+  'moleculer.toolbar.bonding': '成键',
   'moleculer.boundary': '边界',
   'moleculer.boundary.apply': '应用',
   'moleculer.boundary.reset': '重置',
