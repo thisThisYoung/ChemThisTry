@@ -444,6 +444,22 @@ function isValidCamera(cam: unknown): cam is number[] {
     && cam.every((x) => typeof x === 'number' && Number.isFinite(x))
 }
 
+/** Rotate a 3-vector by a unit quaternion (q * v * q⁻¹). */
+function rotateByQuat(
+  q: { x: number; y: number; z: number; w: number },
+  vx: number, vy: number, vz: number,
+): { x: number; y: number; z: number } {
+  const ux = q.x, uy = q.y, uz = q.z, uw = q.w
+  const cx = uy * vz - uz * vy
+  const cy = uz * vx - ux * vz
+  const cz = ux * vy - uy * vx
+  return {
+    x: vx + 2 * (uw * cx + uy * cz - uz * cy),
+    y: vy + 2 * (uw * cy + uz * cx - ux * cz),
+    z: vz + 2 * (uw * cz + ux * cy - uy * cx),
+  }
+}
+
 function detectFormat(name: string): string {
   const n = name.toLowerCase()
   if (n.endsWith('.cif')) return 'cif'
@@ -1036,6 +1052,10 @@ export default function Moleculer({ docId }: { docId: string }) {
   const origSerialsRef = useRef(new Set<number>())
   // serial → group label ("Cu0", "Fe1", ...) built in computeInfo from atomGroups
   const serialLabelRef = useRef(new Map<number, string>())
+  // Stable user-facing atom labels (Cu.001, Cu.002 …) shared by the Outliner,
+  // Properties, Bonds, Polyhedra and on-screen indices. 3Dmol's internal serial
+  // is never shown to the user.
+  const displayLabelRef = useRef(new Map<number, string>())
   // serial → group index, built ONCE in computeInfo so both the 3D labels and
   // the Outliner atom list use the exact same grouping (1:1 correspondence).
   const serialGiRef = useRef(new Map<number, number>())
@@ -1596,11 +1616,9 @@ export default function Moleculer({ docId }: { docId: string }) {
     v.removeAllLabels()
     const s = viewRef.current
     const matAll: any[] = modelRef.current?.atoms || []
-    // Labels read the SAME serial→group map as the Outliner
-    // (serialGiRef / serialLabelRef, built once in computeInfo). No grouping
-    // recomputation here, so each atom's on-screen label and the list row it
-    // belongs to always match exactly.
-    const giMap = serialGiRef.current
+    // Labels read the SAME serial→display-label map as the Outliner
+    // (displayLabelRef, built once in computeInfo), so each atom's on-screen
+    // label and the list row it belongs to always match exactly.
     const orig = origSerialsRef.current
     // Render label canvases at devicePixelRatio so text stays razor-sharp on
     // HiDPI screens, then shrink the sprite quad by 1/dpr to keep the same
@@ -1611,24 +1629,31 @@ export default function Moleculer({ docId }: { docId: string }) {
     const labelFontColor = isLightBg(bgForText) ? '#111827' : '#f8fafc'
     for (const a of matAll) {
       const serial = a.serial as number
-      // Two independent toggles: "Show atom labels" (chemical identity /
-      // site name, e.g. "Cu") and "Show atom indices" (sequential 1-based
-      // number, e.g. "3"). Either or both can be on; we combine them into one
-      // on-screen label ("Cu 3") when both are enabled.
+      // Two independent toggles: "Show atom labels" (element symbol, e.g. "Cu")
+      // and "Show atom indices" (Outliner index, e.g. ".001"). Both on yields
+      // the exact same display label as the Outliner ("Cu.001"). Hidden atom
+      // spheres (Stick/Line) must NOT suppress labels: the label is offset to
+      // the camera-facing surface before each render (see renderer.render hook)
+      // and depth-tested against other geometry.
       if (!s.showAtomLabels && !s.showAtomIndices) continue
       if (!orig.has(serial) && !s.showBoundaryAtoms) continue
-      if (a.style?.sphere?.hidden) continue
-      const gi = giMap.get(serial)
+      if (s.atomOverrides[serial]?.visible === false) continue
+      const disp = displayLabelRef.current.get(serial) ?? `${elementSymbol((a.elem as string) || 'X')}.---`
+      const dot = disp.indexOf('.')
+      const elemPart = dot >= 0 ? disp.slice(0, dot) : disp
+      const idxPart = dot >= 0 ? disp.slice(dot) : ''
       const parts: string[] = []
-      if (s.showAtomLabels) {
-        const base =
-          serialLabelRef.current.get(serial) ??
-          (gi !== undefined ? `${a.elem || 'X'}${gi}` : `${a.elem || 'X'}`)
-        parts.push(base)
-      }
-      if (s.showAtomIndices) parts.push(String(serial + 1))
-      const lbl = parts.join(' ')
+      if (s.showAtomLabels) parts.push(elemPart)
+      if (s.showAtomIndices) parts.push(idxPart)
+      const lbl = parts.join('')
       if (!lbl) continue
+      const sp = a.style?.sphere
+      // getRadiusFromStyle lives on GLModel (not GLViewer). 3Dmol's sphere
+      // imposter uses a 1.1× billboard slop, so clear its front surface by
+      // 1.15×radius + epsilon; in Stick/Line (no sphere) clear the bond cylinder.
+      const model = v.models?.[0] ?? modelRef.current
+      const radius = sp && !sp.hidden && typeof model?.getRadiusFromStyle === 'function'
+        ? model.getRadiusFromStyle(a, sp) : 0
       const label = v.addLabel(lbl, {
         position: { x: a.x, y: a.y, z: a.z },
         fontSize: Math.round(14 * dpr),
@@ -1642,6 +1667,10 @@ export default function Moleculer({ docId }: { docId: string }) {
       })
       label.sprite.scale.set(1 / dpr, 1 / dpr, 1)
       label.sprite.material.depthWrite = false
+      // Anchor for the per-render camera-facing offset (keeps depth-tested
+      // labels visible on their own atom from any viewing angle).
+      label.__cttLabelBase = { x: a.x, y: a.y, z: a.z }
+      label.__cttLabelOffset = radius > 0 ? radius * 1.15 + 0.08 : 0.95
     }
     // Unit-cell box. We draw it ourselves (drawUnitCell) because our CIF path
     // feeds 3Dmol a plain XYZ document that carries no cell metadata, so the
@@ -1695,6 +1724,19 @@ export default function Moleculer({ docId }: { docId: string }) {
     const atoms = v.selectedAtoms({})
     atomsRef.current = atoms
     setAtomsList(atoms.map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X' })))
+    // Assign per-element display labels over ALL atoms in model order so the
+    // numbering stays identical when Show boundary atoms is toggled.
+    {
+      const counter = new Map<string, number>()
+      const m = new Map<number, string>()
+      for (const a of atoms) {
+        const el = elementSymbol((a.elem as string) || 'X')
+        const n = (counter.get(el) ?? 0) + 1
+        counter.set(el, n)
+        m.set(a.serial as number, `${el}.${String(n).padStart(3, '0')}`)
+      }
+      displayLabelRef.current = m
+    }
     // Visible atoms follow Show boundary atoms: periodic image copies are kept
     // in the model (and restored when re-enabled) but excluded from the
     // Outliner, bond list, polyhedra and Properties atom count.
@@ -3462,6 +3504,23 @@ export default function Moleculer({ docId }: { docId: string }) {
                 if (mat) mat.outline = true
               }
             }
+            // Depth-tested labels sit on the camera-facing surface of their own
+            // atom (not at its center, where the sphere's depth buffer would
+            // hide them completely). Recompute the offset every render so it
+            // tracks rotation/zoom while nearer atoms still occlude correctly.
+            try {
+              const cam = viewer.getView?.()
+              if (isValidCamera(cam)) {
+                const q = { x: cam[4], y: cam[5], z: cam[6], w: cam[7] }
+                const dir = rotateByQuat({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, 0, 0, 1)
+                for (const l of viewer.labels || []) {
+                  const base = l.__cttLabelBase
+                  if (!base) continue
+                  const off = l.__cttLabelOffset ?? 0.12
+                  l.sprite.position.set(base.x + dir.x * off, base.y + dir.y * off, base.z + dir.z * off)
+                }
+              }
+            } catch { /* noop */ }
             return origGLRender(...args)
           }
         } catch (e) {
@@ -4239,30 +4298,11 @@ export default function Moleculer({ docId }: { docId: string }) {
     void insertIntoPowerPoint(uri)
   }
 
-  // Rotate a vector by a quaternion (3Dmol Quaternion exposes {x,y,z,w}).
-
   // For "Molecule Only" export mode: make the molecule fill the frame with EQUAL
   // margins on all four sides.
   //
   // CRITICAL INVARIANT: this function assumes the caller has already translated
-  // all atoms so that their geometric centroid is at the ORIGIN (0,0,0).  When
-  // Rotate a vector (vx,vy,vz) by the unit quaternion q = (x,y,z,w).
-  // Used to convert a world-space pan into the modelGroup's local frame
-  // (world shift = R·dModel, so dModel = R⁻¹·Δ).
-  const rotateByQuat = (
-    q: { x: number; y: number; z: number; w: number },
-    vx: number, vy: number, vz: number,
-  ): { x: number; y: number; z: number } => {
-    const ux = q.x, uy = q.y, uz = q.z, uw = q.w
-    const cx = uy * vz - uz * vy
-    const cy = uz * vx - ux * vz
-    const cz = ux * vy - uy * vx
-    return {
-      x: vx + 2 * (uw * cx + uy * cz - uz * cy),
-      y: vy + 2 * (uw * cy + uz * cx - ux * cz),
-      z: vz + 2 * (uw * cz + ux * cy - uy * cx),
-    }
-  }
+  // all atoms so that their geometric centroid is at the ORIGIN (0,0,0).
 
   // Capture the viewer at the requested mode/size. Synchronous: all DOM/canvas
   // writes happen within one JS frame, so there is no visible flash. Restores
@@ -5120,6 +5160,9 @@ export default function Moleculer({ docId }: { docId: string }) {
   }
   const outlinerAtomBySerial = new Map<number, any>()
   for (const a of (modelRef.current?.atoms || [])) outlinerAtomBySerial.set(a.serial as number, a)
+  // Single display-label map shared by Outliner, Properties, Bonds, Polyhedra
+  // and on-screen labels — no panel exposes 3Dmol's internal serial any more.
+  const labelOf = (serial: number) => displayLabelRef.current.get(serial) ?? '—'
 
   const outliner = (
     <div className="panel-section">
@@ -5172,9 +5215,9 @@ export default function Moleculer({ docId }: { docId: string }) {
                         <input type="checkbox" checked={allVisible} title={t('moleculer.visible')} onChange={(e2) => { eg.atoms.forEach((a) => toggleAtomVisible(a.serial, e2.target.checked)) }} />
                       </span>
                     </div>
-                    {expanded && eg.atoms.map((a, idx) => {
+                    {expanded && eg.atoms.map((a) => {
                       const atom = outlinerAtomBySerial.get(a.serial)
-                      const label = `${eg.elem}.${String(idx + 1).padStart(3, '0')}`
+                      const label = labelOf(a.serial)
                       const visible = viewRef.current.atomOverrides[a.serial]?.visible !== false
                       return (
                         <div
@@ -5246,11 +5289,11 @@ export default function Moleculer({ docId }: { docId: string }) {
                       persistView()
                     }}
                   >
-                    <span className="swatch" style={{ background: cpkColor(b.ei) }} />
-                    <span className="elem">{b.ei}{b.i}</span>
+                    <span className="swatch" style={{ background: effectiveColor(b.ei, b.i) }} />
+                    <span className="elem">{labelOf(b.i)}</span>
                     <span className="bond-dash">{b.order === 3 ? '≡' : b.order === 2 ? '=' : '–'}</span>
-                    <span className="swatch" style={{ background: cpkColor(b.ej) }} />
-                    <span className="elem">{b.ej}{b.j}</span>
+                    <span className="swatch" style={{ background: effectiveColor(b.ej, b.j) }} />
+                    <span className="elem">{labelOf(b.j)}</span>
                     <span className="ico" onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={bvis} title={t('moleculer.visible')} onChange={(e) => toggleBond(bkey, e.target.checked)} />
                     </span>
@@ -5292,9 +5335,9 @@ export default function Moleculer({ docId }: { docId: string }) {
                     applyAllStyles(viewerRef.current); persistView()
                   }}
                 >
-                  <span className="swatch" style={{ background: cpkColor(p.elem) }} />
-                  <span className="elem">{p.elem}</span>
-                  <span className="serial">{p.serial}</span>
+                  <span className="swatch" style={{ background: effectiveColor(p.elem, p.serial) }} />
+                  <span className="elem">{labelOf(p.serial)}</span>
+                  <span className="serial">CN {p.cn}</span>
                 </div>
               ))}
             </div>
@@ -5388,7 +5431,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                         const opts = COMMON_ELEMENTS.includes(cur) ? COMMON_ELEMENTS : [cur, ...COMMON_ELEMENTS]
                         return (
                           <>
-                            <div className="panel-label">Atom {cur} #{activeAtom}</div>
+                            <div className="panel-label">Atom {labelOf(activeAtom)}</div>
                             <div className="row">
                               <span>Element</span>
                               <select
