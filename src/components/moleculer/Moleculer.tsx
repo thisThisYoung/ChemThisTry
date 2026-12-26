@@ -236,6 +236,7 @@ type SurfaceKey = 'none' | 'sas' | 'ses' | 'vdw'
 type RenderStyleKey = 'standard' | 'outline'
 type MeasureMode = 'select' | 'distance' | 'angle' | 'dihedral' | 'addH' | 'deleteAtom' | 'fragment'
 
+type ExplicitBond = { i: number; j: number; order?: number }
 type AtomPick = { serial: number; x: number; y: number; z: number; elem: string }
 type Measurement = {
   id: number
@@ -942,7 +943,34 @@ export default function Moleculer({ docId }: { docId: string }) {
   const savedCamRef = useRef<Record<string, unknown> | undefined>(undefined)
   const fileRef = useRef<HTMLInputElement>(null)
   const modelRef = useRef<any>(null)
-  const savedModel = useRef<{ text: string; format: string; bonds?: Array<{ i: number; j: number; order?: number }> }>({ text: DEFAULT_MOL, format: DEFAULT_MOL_FORMAT })
+  const savedModel = useRef<{ text: string; format: string; bonds?: ExplicitBond[] }>({ text: DEFAULT_MOL, format: DEFAULT_MOL_FORMAT })
+  // Explicit bonds use 1-based positions into the source atom list. Structural
+  // edits remove/append atoms in modelRef.current.atoms, so capture the old
+  // serial-at-position map before the edit and resolve every surviving bond to
+  // its new 1-based position afterwards. 3Dmol preserves `serial` on surviving
+  // atoms across removeAtoms/addAtoms, so serial is the stable identity.
+  const captureBondRemapper = () => {
+    const oldAtoms: any[] = [...(modelRef.current?.atoms || [])]
+    const oldBonds = savedModel.current.bonds
+    return (): ExplicitBond[] | undefined => {
+      if (!oldBonds?.length) return undefined
+      const newAtoms: any[] = modelRef.current?.atoms || []
+      const posBySerial = new Map<number, number>()
+      newAtoms.forEach((a, idx) => {
+        const s = a.serial as number
+        if (!posBySerial.has(s)) posBySerial.set(s, idx + 1)
+      })
+      const out: ExplicitBond[] = []
+      for (const db of oldBonds) {
+        const ni = posBySerial.get(oldAtoms[db.i - 1]?.serial as number)
+        const nj = posBySerial.get(oldAtoms[db.j - 1]?.serial as number)
+        if (ni != null && nj != null) {
+          out.push({ i: ni, j: nj, ...(db.order != null ? { order: db.order } : {}) })
+        }
+      }
+      return out.length ? out : undefined
+    }
+  }
   const atomsRef = useRef<any[]>([])
   const $3dmolRef = useRef<any>(null)
   // Fixed anchor point for clickWorldPoint — saved at model load time so it
@@ -2652,6 +2680,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     if (!center) return
     const elem = (center.elem || '').toUpperCase()
     if (elem === 'H') { notify?.(t('moleculer.cannotAddHtoH')); return }
+    const remapBonds = captureBondRemapper()
     // Collect neighbours: existing H atoms vs non-H neighbours
     const existingH: any[] = []
     const nonHDirs: V3[] = []
@@ -2714,7 +2743,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
       .join('\n')
     const xyzText = `${allAtoms.length}\nChemThisTry added H\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz' }
+    savedModel.current = { text: xyzText, format: 'xyz', bonds: remapBonds() }
     selectedRef.current = new Set()
     selectedBondsRef.current = new Set()
     setActiveAtom(null)
@@ -2737,7 +2766,11 @@ export default function Moleculer({ docId }: { docId: string }) {
     const existingH = model.atoms.filter(
       (a: any) => (a.elem || '').toUpperCase() === 'H' && (a.bonds || []).includes(center.index),
     )
-    if (existingH.length > 0) model.removeAtoms(existingH)
+    if (existingH.length > 0) {
+      const remapBonds = captureBondRemapper()
+      model.removeAtoms(existingH)
+      savedModel.current = { ...savedModel.current, bonds: remapBonds() }
+    }
     addHydrogens(serial, h)
   }
 
@@ -2753,6 +2786,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     const target = atoms.find((x: any) => x.serial === serial)
     if (!target) return
     const elem = (target.elem || 'X').toUpperCase()
+    const remapBonds = captureBondRemapper()
     model.removeAtoms([target])
     // Persist as XYZ
     const allAtoms: any[] = model.atoms
@@ -2760,7 +2794,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
       .join('\n')
     const xyzText = `${allAtoms.length}\nChemThisTry deleted atom\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz' }
+    savedModel.current = { text: xyzText, format: 'xyz', bonds: remapBonds() }
     selectedRef.current = new Set()
     selectedBondsRef.current = new Set()
     setActiveAtom(null)
@@ -3578,7 +3612,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         if (savedDoc?.view) applyMlclView(savedDoc.view)
         // Apply any saved rendering style (outline / AO) on the freshly created viewer.
         applyRenderStyle(viewerRef.current, viewRef.current.renderStyle, viewRef.current.outlineColor, viewRef.current.outlineWidth)
-        await loadModel(text, format, true)
+        await loadModel(text, format, true, savedDoc?.bonds)
         setStatus('ready')
         // Capture the "home" view the very first time the model is shown, and
         // force it to read as a right-handed frame so the reset button always
@@ -3896,7 +3930,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
       .join('\n')
     const xyzText = `${allAtoms.length}\nChemThisTry element change\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz' }
+    savedModel.current = { text: xyzText, format: 'xyz', bonds: savedModel.current.bonds }
     computeInfo(v)
     applyAllStyles(v)
     rebuildScene(v)
@@ -3968,7 +4002,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
       .join('\n')
     const xyzText = `${allAtoms.length}\nChemThisTry fragment\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz' }
+    savedModel.current = { text: xyzText, format: 'xyz', bonds: savedModel.current.bonds }
     selectedRef.current = new Set()
     selectedBondsRef.current = new Set()
     setActiveAtom(null)
@@ -4149,7 +4183,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         const mlcl = tryParseMlcl(content)
         if (mlcl) {
           if (mlcl.view) applyMlclView(mlcl.view)
-          loadModel(mlcl.molecule.text, mlcl.molecule.format)
+          loadModel(mlcl.molecule.text, mlcl.molecule.format, false, mlcl.molecule.bonds)
           return
         }
       }
@@ -4193,7 +4227,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     e.target.value = ''
   }
-  const tryParseMlcl = (text: string): { molecule: { text: string; format: string }; view?: MoleculeView } | null => {
+  const tryParseMlcl = (text: string): { molecule: { text: string; format: string; bonds?: ExplicitBond[] }; view?: MoleculeView } | null => {
     try {
       const obj = JSON.parse(text)
       if (obj && obj.format === 'mlcl' && obj.molecule && obj.molecule.text) return obj
@@ -4213,7 +4247,12 @@ export default function Moleculer({ docId }: { docId: string }) {
         measurements: measurementsRef.current,
       } as MoleculeView
     })()
-    const obj = { format: 'mlcl', version: 1, molecule: { text: savedModel.current.text, format: savedModel.current.format }, view }
+    const molecule: { text: string; format: string; bonds?: ExplicitBond[] } = {
+      text: savedModel.current.text,
+      format: savedModel.current.format,
+    }
+    if (savedModel.current.bonds?.length) molecule.bonds = savedModel.current.bonds
+    const obj = { format: 'mlcl', version: 1, molecule, view }
     const content = JSON.stringify(obj, null, 2)
     try {
       const ipc = (window as any).electron?.ipcRenderer
