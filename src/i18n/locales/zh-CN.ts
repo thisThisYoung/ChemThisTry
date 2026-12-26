@@ -593,6 +593,7 @@ const zhCN = {
   'moleculer.exportStructTitle': '导出为 .mlcl / PDB / CIF / XYZ / …',
   'moleculer.formatHint': '用于解析上方文本的格式',
   'moleculer.coordAxes': '坐标轴（X 红色 · Y 绿色 · Z 蓝色）',
+  'moleculer.coordAxesLattice': '晶格基矢坐标轴（a 红色 · b 绿色 · c 蓝色）',
   'moleculer.standardRH': '标准右手视角',
   'moleculer.standardRHTitle': '重置为标准右手坐标系（X→右，Y→上，Z→朝外）',
   'moleculer.axisHanded': '当前视角：{h} 手系（旋转视角会切换）',

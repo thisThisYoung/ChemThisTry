@@ -502,6 +502,7 @@ const en = {
   'moleculer.exportStructTitle': 'Export as .mlcl / PDB / CIF / XYZ / …',
   'moleculer.formatHint': 'Format used to parse the text above',
   'moleculer.coordAxes': 'Coordinate axes (X red · Y green · Z blue)',
+  'moleculer.coordAxesLattice': 'Lattice axes (a red · b green · c blue)',
   'moleculer.standardRH': 'Standard RH view',
   'moleculer.standardRHTitle': 'Reset to the standard right-handed view (X→right, Y→up, Z→out of screen)',
   'moleculer.axisHanded': 'Current view: {h}-handed (rotating the view toggles it)',

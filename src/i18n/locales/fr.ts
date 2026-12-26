@@ -453,6 +453,7 @@ const fr = {
   'moleculer.exportStructTitle': 'Exporter en .mlcl / PDB / CIF / XYZ / …',
   'moleculer.formatHint': 'Format utilisé pour analyser le texte ci-dessus',
   'moleculer.coordAxes': 'Axes de coordonnées (X rouge · Y vert · Z bleu)',
+  'moleculer.coordAxesLattice': 'Axes de maille (a rouge · b vert · c bleu)',
   'moleculer.standardRH': 'Vue droitière standard',
   'moleculer.standardRHTitle': 'Réinitialiser à la vue droitière standard (X→droite, Y→haut, Z→vers l\'écran)',
   'moleculer.axisHanded': 'Vue actuelle : {h}-handed (la rotation bascule)',

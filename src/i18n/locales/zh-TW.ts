@@ -453,6 +453,7 @@ const zhTW = {
   'moleculer.exportStructTitle': '匯出為 .mlcl / PDB / CIF / XYZ / …',
   'moleculer.formatHint': '用於解析上方文字的格式',
   'moleculer.coordAxes': '座標軸（X 紅色 · Y 綠色 · Z 藍色）',
+  'moleculer.coordAxesLattice': '晶格基矢座標軸（a 紅色 · b 綠色 · c 藍色）',
   'moleculer.standardRH': '標準右手視角',
   'moleculer.standardRHTitle': '重置為標準右手座標系（X→右，Y→上，Z→朝外）',
   'moleculer.axisHanded': '目前視角：{h} 手系（旋轉視角會切換）',

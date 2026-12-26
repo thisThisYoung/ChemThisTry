@@ -453,6 +453,7 @@ const ja = {
   'moleculer.exportStructTitle': '.mlcl / PDB / CIF / XYZ / … としてエクスポート',
   'moleculer.formatHint': '上記テキストの解析に使用する形式',
   'moleculer.coordAxes': '座標軸（X 赤 · Y 緑 · Z 青）',
+  'moleculer.coordAxesLattice': '結晶軸（a 赤 · b 緑 · c 青）',
   'moleculer.standardRH': '標準右手座標',
   'moleculer.standardRHTitle': '標準の右手系ビューにリセット（X→右、Y→上、Z→手前）',
   'moleculer.axisHanded': '現在の視点：{h} 系（視点を回転すると切り替わります）',
