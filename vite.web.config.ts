@@ -26,6 +26,15 @@ const HARMONY = !!process.env.CTT_HARMONY_BUILD
 export default defineConfig({
   // Root is the renderer source directory, same as the electron-vite renderer.
   root: 'src',
+  // Dedicated dep-optimizer cache: `electron.vite.config.ts` (Electron dev) uses
+  // the default `node_modules/.vite`, while `vite.renderer.standalone.config.ts`
+  // uses `node_modules/.vite-standalone`. Sharing the default cache meant a
+  // `--force` restart of ANY other dev server wiped/rewrote the pre-bundled
+  // Ketcher chunk (e.g. index.modern-7545f4b2-<hash>.js), leaving this server's
+  // already-open tabs requesting the old hash → "Failed to fetch dynamically
+  // imported module: .../index.modern-...js" in Sketcher. Isolating the cache
+  // makes each dev server's chunk URLs stable across the others' restarts.
+  cacheDir: resolve(__dirname, 'node_modules/.vite-web'),
   // Relative base so the bundle works from any sub-path or static host.
   base: './',
   resolve: {
