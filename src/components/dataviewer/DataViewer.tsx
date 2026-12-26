@@ -275,7 +275,7 @@ function AxisListView({
             placeholder={t('dataviewer.colSearchPlaceholder')}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') onSearchToggle()
+              if (e.key === 'Escape') onSearchToggle?.()
             }}
             style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '14px', padding: '1px 6px', height: 18, border: '0.5px solid var(--border-tertiary)', borderRadius: 4, background: 'transparent', color: 'var(--text-primary)', outline: 'none' }}
           />

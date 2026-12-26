@@ -17,7 +17,7 @@
  * editor.
  */
 import { Decoration, EditorView, WidgetType, ViewPlugin, type DecorationSet } from '@codemirror/view'
-import { StateField, StateEffect, type EditorState } from '@codemirror/state'
+import { StateField, StateEffect, type EditorState, type Range } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import {
   shouldShowSource,
@@ -130,7 +130,7 @@ export class ImageWidget extends WidgetType {
 }
 
 function build(state: EditorState, opts: Required<ImageFieldOptions>): DecorationSet {
-  const decorations: Decoration[] = []
+  const decorations: Range<Decoration>[] = []
   const isDrag = state.field(mouseSelectingField, false)
   syntaxTree(state).iterate({
     enter: (node) => {
@@ -170,7 +170,7 @@ export function cmImageField(options: ImageFieldOptions = {}) {
   return StateField.define({
     create: (state) => build(state, opts),
     update: (deco, tr) => {
-      if (tr.docChanged || tr.reconfigured || tr.selectionSet) return build(tr.state, opts)
+      if (tr.docChanged || tr.reconfigured || tr.selection) return build(tr.state, opts)
       if (tr.effects.some((e) => e.is(refreshEffect))) return build(tr.state, opts)
       const isDragging = tr.state.field(mouseSelectingField, false)
       const wasDragging = tr.startState.field(mouseSelectingField, false)

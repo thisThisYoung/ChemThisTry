@@ -1401,13 +1401,14 @@ export default function GraphViewer({ docId }: { docId: string }) {
     // Legend clicks (#1364): mirror the selected map so re-renders replay the
     // toggled state — and labelCols category entries genuinely hide their
     // points (build-time filtering in graphRender's legendSelected path).
-    const onLegendSelectChanged = (p: { selected: Record<string, boolean> }) => {
+    const onLegendSelectChanged = (p: unknown) => {
+      const selected = (p as { selected?: Record<string, boolean> } | null)?.selected ?? {}
       // #1367: capture axis extents BEFORE the first filtered rebuild (the
       // chart still shows the pre-toggle range at this point). Uses ECharts'
       // internal model — wrapped, degrades to unpinned behaviour if the
       // internals ever move. Released when every entry is visible again.
       try {
-        const anyOff = Object.values(p.selected).some((v) => v === false)
+        const anyOff = Object.values(selected).some((v) => v === false)
         if (!anyOff) {
           axisPinRef.current = { x: null, y: [] }
         } else if (axisPinRef.current.x === null) {
@@ -1427,7 +1428,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
           }
         }
       } catch { /* degrade gracefully */ }
-      setLegendSel({ ...p.selected })
+      setLegendSel({ ...selected })
     }
     chart.on('legendselectchanged', onLegendSelectChanged)
 
@@ -1826,8 +1827,8 @@ export default function GraphViewer({ docId }: { docId: string }) {
         layerVis,
         dimension,
         chartType,
-        xMin,
-        xMax,
+        xMin: xMin.trim() ? Number(xMin) : undefined,
+        xMax: xMax.trim() ? Number(xMax) : undefined,
       }, t),
     [dataset, xId, yIds, zId, errCols, labelColsUi, dimension, chartType, layerVis, xMin, xMax, t],
   )
@@ -4072,7 +4073,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
           <ClearableNumber
             placeholder={t('graph.auto')}
             value={legendW !== '' ? Number(legendW) : ''}
-            onChange={(v) => setLegendW(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
+            onChange={(v) => setLegendW(String(Math.max(20, Math.round(v))))}
             onEmpty={() => setLegendW('')}
             allowEmpty
             min={20}
@@ -4086,7 +4087,7 @@ export default function GraphViewer({ docId }: { docId: string }) {
           <ClearableNumber
             placeholder={t('graph.auto')}
             value={legendH !== '' ? Number(legendH) : ''}
-            onChange={(v) => setLegendH(v !== '' ? String(Math.max(20, Math.round(v))) : '')}
+            onChange={(v) => setLegendH(String(Math.max(20, Math.round(v))))}
             onEmpty={() => setLegendH('')}
             allowEmpty
             min={20}

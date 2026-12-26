@@ -116,7 +116,7 @@ function forwardToRenderer<T = unknown>(
       pending.delete(reqId)
       reject(new Error(`agent call timed out after ${timeoutMs / 1000}s`))
     }, timeoutMs)
-    pending.set(reqId, { resolve: (v: T) => { clearTimeout(timer); resolve(v) } })
+    pending.set(reqId, { resolve: (v: unknown) => { clearTimeout(timer); resolve(v as T) } })
     win.webContents.send('agent:invoke', reqId, kind, payload)
   })
 }

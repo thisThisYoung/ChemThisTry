@@ -947,7 +947,7 @@ function imageParagraphStyle(node: PMNode): Record<string, unknown> {
   }
   if (Object.keys(spacing).length) out.spacing = spacing
   if (ml != null || mr != null)
-    out.indent = { left: Math.round((ml ?? 0) * 20), right: Math.round((mr ?? 0) * 20) }
+    out.indent = { left: Math.round(Number(ml ?? 0) * 20), right: Math.round(Number(mr ?? 0) * 20) }
   return out
 }
 
@@ -964,7 +964,7 @@ function imageToParagraph(node: PMNode, pb: boolean, layout: ArticleLayout, svgF
   const width =
     typeof node.attrs?.width === 'number'
       ? (node.attrs.width as number)
-      : (widthFromTitle(node.attrs?.title) ?? null)
+      : (widthFromTitle(node.attrs?.title == null ? null : String(node.attrs.title)) ?? null)
   // Block-level paragraph layout (alignment / spacing / indent) the user set
   // in the Properties panel — applied to the wrapping image paragraph.
   const para = imageParagraphStyle(node)

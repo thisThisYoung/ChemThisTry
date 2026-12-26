@@ -45,8 +45,6 @@ export function chartDataTsv(
   const dimension = pc?.dimension
   const chartType = pc?.chartType
   const errCols = pc?.errorCols ?? {}
-  const xMinRaw = pc?.xMin ?? ''
-  const xMaxRaw = pc?.xMax ?? ''
   // Only emit the columns actually plotted in the chart: the X axis plus the
   // currently-visible Y series, plus the Z column (3D / heatmap) and any error
   // columns. Series hidden via the eye toggle in the Outliner are excluded, so
@@ -101,8 +99,8 @@ export function chartDataTsv(
   // indices, not values.
   const xColObj = dataset.columns.find((c) => c.id === xId)
   const xIsValue = (xColObj?.type ?? 'number') === 'number'
-  const xLoRaw = xIsValue && xMinRaw.trim() ? Number(xMinRaw) : NaN
-  const xHiRaw = xIsValue && xMaxRaw.trim() ? Number(xMaxRaw) : NaN
+  const xLoRaw = xIsValue && pc?.xMin != null ? Number(pc.xMin) : NaN
+  const xHiRaw = xIsValue && pc?.xMax != null ? Number(pc.xMax) : NaN
   const xLo = Number.isFinite(xLoRaw) ? xLoRaw : undefined
   const xHi = Number.isFinite(xHiRaw) ? xHiRaw : undefined
   const xIdx = cols.findIndex((c) => c.id === xId)

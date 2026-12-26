@@ -48,6 +48,10 @@ interface SidecarMessage {
   cairosvg?: boolean
   scipy?: boolean
   pydfig?: boolean
+  payload?: Record<string, unknown> | null
+  points?: Array<Record<string, unknown>>
+  errors?: string[]
+  warnings?: string[]
 }
 
 let proc: ChildProcessWithoutNullStreams | null = null

@@ -146,13 +146,17 @@ export function dispatchMenuAction(action: string): void {
               reader.readAsDataURL(file)
             })
           } else {
-            const picked = (await window.electron.ipcRenderer.invoke('file:pickForExtract')) as { name: string; base64: string } | null
+            const electron = window.electron
+            if (!electron) return
+            const picked = (await electron.ipcRenderer.invoke('file:pickForExtract')) as { name: string; base64: string } | null
             if (!picked) return
             name = picked.name
             base64 = picked.base64
           }
           if (!base64) return
-          const res = (await window.electron.ipcRenderer.invoke('chem:decodeDfig', { data: base64, name })) as
+          const electron = window.electron
+          if (!electron) return
+          const res = (await electron.ipcRenderer.invoke('chem:decodeDfig', { data: base64, name })) as
             | ({ ok: true } & DfigDecodeResult)
             | { ok: false; error: string }
           if (!res?.ok) {

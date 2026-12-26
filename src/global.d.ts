@@ -22,7 +22,7 @@ declare global {
       ipcRenderer: {
         send: (channel: string, ...args: unknown[]) => void
         invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
-        on: (channel: string, listener: (...args: unknown[]) => void) => () => void
+        on: <T extends unknown[] = unknown[]>(channel: string, listener: (...args: T) => void) => () => void
       }
     }
     /** Stable plugin host API entry point (see src/plugins). */

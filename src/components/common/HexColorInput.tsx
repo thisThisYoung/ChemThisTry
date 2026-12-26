@@ -58,7 +58,7 @@ export default function HexColorInput({
           commit()
           ;(e.target as HTMLInputElement).blur()
         } else if (e.key === 'Escape') {
-          setDraft(value)
+          setDraft(value ?? '')
           setInvalid(false)
           ;(e.target as HTMLInputElement).blur()
         }

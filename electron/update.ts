@@ -229,7 +229,7 @@ async function runUpdateCheck(): Promise<void> {
     return
   } catch (githubErr) {
     if (feedMode !== 'github' || officialFallbackTried) {
-      console.warn('[updater] check failed:', githubErr?.message ?? githubErr)
+      console.warn('[updater] check failed:', (githubErr as { message?: string })?.message ?? githubErr)
       return
     }
   }
@@ -238,6 +238,6 @@ async function runUpdateCheck(): Promise<void> {
   try {
     await autoUpdater.checkForUpdates()
   } catch (mirrorErr) {
-    console.warn('[updater] official-mirror check also failed:', mirrorErr?.message ?? mirrorErr)
+    console.warn('[updater] official-mirror check also failed:', (mirrorErr as { message?: string })?.message ?? mirrorErr)
   }
 }

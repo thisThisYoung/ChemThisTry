@@ -200,7 +200,7 @@ function makeBarLabelFormatter(bar: BarOptions): (v: any) => string {
  */
 export function makeBarLabelOverlay(
   bar: BarOptions | undefined,
-  pts: Array<[number | string, number | null]>,
+  pts: Array<[number | string, number | string | null]>,
   vals: number[],
   opts: { horizontal?: boolean; color?: string; yAxisIndex?: number; z?: number } = {},
 ): Record<string, any> | null {
@@ -2969,7 +2969,7 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
   // value labels must sit on the segment's cumulative top (not its own raw
   // value, which lands mid-stack under the segment above). Series stack in
   // yCols order, mirroring ECharts' `stack: 'total'` accumulation.
-  const stackedTops = new Map<string, (number | null)[]>()
+  const stackedTops = new Map<string, (number | null)[] | null>()
   {
     const run: number[] = []
     for (const yId of yCols) {
@@ -3217,7 +3217,7 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
       }
       seriesData = pairs.map((p, i) => {
         const k = pairLbls[i] || '—'
-        return { value: p, itemStyle: { color: catColor.get(k) }, symbol: catSym.get(k) }
+        return { value: p, itemStyle: { color: catColor!.get(k) }, symbol: catSym!.get(k) }
       })
       // The styling IS the points — draw markers even on line types whose
       // default hides them, otherwise the per-point styles would be invisible.
@@ -3308,7 +3308,7 @@ export async function buildGraphOption(dataset: Dataset, cfg: PlotConfig): Promi
       // Bar-family error bars get a lightness-shifted stroke so the caps stay
       // readable where they cross the bar fill (user bug #1333); line/scatter
       // overlays keep the series colour (caps don't cross a thin line).
-      const errC = (plotType === 'bar' || plotType === 'stacked-bar') ? errorBarColor(color) : color
+      const errC = plotType === 'bar' ? errorBarColor(color) : color
       series.push({
         name: `${seriesName} ± ${colDisplayName(errCol)}`,
         // Distinct id from the parent data series (which also uses `key`).
@@ -5264,7 +5264,7 @@ async function buildGroupedBarOption(d: Dataset, cfg: PlotConfig): Promise<echar
       // top cap when an error column is bound, else at the segment's
       // cumulative top; z sits above the error-bar series. ──
       if (cfg.bar?.labelShow) {
-        const lblPts: Array<[number | string, number | null]> = []
+        const lblPts: Array<[number | string, number | string | null]> = []
         const lblVals: number[] = []
         for (let ci = 0; ci < nCat; ci++) {
           const cat = catOrder[ci]
@@ -6026,7 +6026,7 @@ async function buildCategoricalBarOption(d: Dataset, cfg: PlotConfig): Promise<e
       // cap when statistical error bars are drawn, else at the bar top; z
       // above the error-bar custom series so caps never cross the text. ──
       if (cfg.bar?.labelShow) {
-        const lblPts: Array<[number | string, number | null]> = []
+        const lblPts: Array<[number | string, number | string | null]> = []
         const lblVals: number[] = []
         for (let ci = 0; ci < catOrder.length; ci++) {
           const cat = catOrder[ci]
