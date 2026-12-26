@@ -1091,6 +1091,36 @@ export default function Moleculer({ docId }: { docId: string }) {
   // CIF ourselves via buildCrystal(). Mirrors the role of 3Dmol's unreliable
   // getCrystData()/modelData.cryst: preferred by computeInfo for grouping.
   const cellRef = useRef<CellParams | null>(null)
+  // Re-serialize the live 3Dmol model after a structural edit (add-H, delete
+  // atom, element change, fragment tools). Periodic structures must stay
+  // periodic: write P1 CIF with the preserved unit cell instead of collapsing
+  // to XYZ (which used to drop the lattice on reload). Non-periodic structures
+  // follow the .mlcl convention and use XYZ.
+  const serializeEditedModel = (comment: string, bonds?: ExplicitBond[]) => {
+    const allAtoms: any[] = modelRef.current?.atoms || []
+    const uc = cellRef.current
+      ?? (modelRef.current as any)?.getCrystData?.()
+      ?? (modelRef.current as any)?.modelData?.cryst
+      ?? cellOfText(savedModel.current.text, savedModel.current.format)
+      ?? null
+    const cell: CellParams | null = uc ? (() => {
+      const c: CellParams = {
+        a: Number(uc.a), b: Number(uc.b), c: Number(uc.c),
+        alpha: Number(uc.alpha ?? 90), beta: Number(uc.beta ?? 90), gamma: Number(uc.gamma ?? 90),
+      }
+      return isValidCell(c) ? c : null
+    })() : null
+    if (cell) {
+      const atoms: [string, number, number, number][] = allAtoms.map((a: any) => [
+        String(a.elem || 'X'), Number(a.x) || 0, Number(a.y) || 0, Number(a.z) || 0,
+      ])
+      return { text: writeCif(atoms, cell), format: 'cif', bonds }
+    }
+    const xyzBody = allAtoms
+      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
+      .join('\n')
+    return { text: `${allAtoms.length}\n${comment}\n${xyzBody}`, format: 'xyz', bonds }
+  }
   const polyCentersRef = useRef<Array<{ serial: number; elem: string; cn: number }>>([])
   interface BondRule { id: number; a: string; b: string; min: number; max: number; order: number; enabled: boolean }
   const DEFAULT_RULES: BondRule[] = [
@@ -2739,20 +2769,15 @@ export default function Moleculer({ docId }: { docId: string }) {
       cAtom.bonds.push(hAtom.index)
       cAtom.bondOrder.push(1)
     }
-    // Persist as XYZ
-    const allAtoms: any[] = model.atoms
-    const xyzBody = allAtoms
-      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
-      .join('\n')
-    const xyzText = `${allAtoms.length}\nChemThisTry added H\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz', bonds: remapBonds() }
+    const edited = serializeEditedModel('ChemThisTry added H', remapBonds())
+    savedModel.current = edited
     selectedRef.current = new Set()
     selectedBondsRef.current = new Set()
     setActiveAtom(null)
     computeInfo(v)
     applyAllStyles(v)
     rebuildScene(v)
-    setSourceText(xyzText)
+    setSourceText(edited.text)
     persistView()
     notify?.(`Added ${count} hydrogen${count > 1 ? 's' : ''} to ${elem}${serial}`)
     consoleLog(`Add H: +${count} H on ${elem}${serial}`)
@@ -2790,20 +2815,15 @@ export default function Moleculer({ docId }: { docId: string }) {
     const elem = (target.elem || 'X').toUpperCase()
     const remapBonds = captureBondRemapper()
     model.removeAtoms([target])
-    // Persist as XYZ
-    const allAtoms: any[] = model.atoms
-    const xyzBody = allAtoms
-      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
-      .join('\n')
-    const xyzText = `${allAtoms.length}\nChemThisTry deleted atom\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz', bonds: remapBonds() }
+    const edited = serializeEditedModel('ChemThisTry deleted atom', remapBonds())
+    savedModel.current = edited
     selectedRef.current = new Set()
     selectedBondsRef.current = new Set()
     setActiveAtom(null)
     computeInfo(v)
     applyAllStyles(v)
     rebuildScene(v)
-    setSourceText(xyzText)
+    setSourceText(edited.text)
     persistView()
     notify?.(t('moleculer.deletedAtom').replace('{elem}',elem).replace('{serial}',String(serial)))
   }
@@ -3915,8 +3935,8 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
   }
 
-  // Change the element of an atom in the live 3Dmol model, then rebuild the
-  // source text as XYZ so the change persists in the document / .mlcl export.
+  // Change the element of an atom in the live 3Dmol model, then re-serialize
+  // the structure block so the change persists in the document / .mlcl export.
   const changeAtomElement = (serial: number, newElem: string) => {
     const v: any = viewerRef.current
     const model: any = modelRef.current
@@ -3928,16 +3948,12 @@ export default function Moleculer({ docId }: { docId: string }) {
     if ((atom.elem || '').toUpperCase() === elem.toUpperCase()) return
     atom.elem = elem
     rescaleBondedNeighbors(serial)
-    const allAtoms: any[] = model.atoms
-    const xyzBody = allAtoms
-      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
-      .join('\n')
-    const xyzText = `${allAtoms.length}\nChemThisTry element change\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz', bonds: savedModel.current.bonds }
+    const edited = serializeEditedModel('ChemThisTry element change', savedModel.current.bonds)
+    savedModel.current = edited
     computeInfo(v)
     applyAllStyles(v)
     rebuildScene(v)
-    setSourceText(xyzText)
+    setSourceText(edited.text)
     persistView()
     consoleLog(`Changed atom ${serial} → ${elem}`)
   }
@@ -3994,25 +4010,22 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     return out
   }
-  // Common tail for every structural edit: re-serialize to XYZ, refresh all
-  // derived state, redraw, persist and log.
+  // Common tail for every structural edit: re-serialize (P1 CIF for periodic
+  // structures, XYZ for non-periodic), refresh all derived state, redraw,
+  // persist and log.
   const afterEdit = (msg: string) => {
     const v: any = viewerRef.current
     const model: any = modelRef.current
     if (!v || !model) return
-    const allAtoms: any[] = model.atoms
-    const xyzBody = allAtoms
-      .map((x: any) => `${(x.elem || 'X').padEnd(2)} ${x.x.toFixed(4)} ${x.y.toFixed(4)} ${x.z.toFixed(4)}`)
-      .join('\n')
-    const xyzText = `${allAtoms.length}\nChemThisTry fragment\n${xyzBody}`
-    savedModel.current = { text: xyzText, format: 'xyz', bonds: savedModel.current.bonds }
+    const edited = serializeEditedModel('ChemThisTry fragment', savedModel.current.bonds)
+    savedModel.current = edited
     selectedRef.current = new Set()
     selectedBondsRef.current = new Set()
     setActiveAtom(null)
     computeInfo(v)
     applyAllStyles(v)
     rebuildScene(v)
-    setSourceText(xyzText)
+    setSourceText(edited.text)
     persistView()
     notify?.(msg)
     consoleLog(msg)
