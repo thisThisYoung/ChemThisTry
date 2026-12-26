@@ -311,19 +311,6 @@ function pickTextFile(accept: string): Promise<{ name: string; text: string } | 
   })
 }
 
-function detectStructureFormat(name: string): string {
-  const lower = name.toLowerCase()
-  if (lower.endsWith('.cif')) return 'cif'
-  if (lower.endsWith('.xyz')) return 'xyz'
-  if (lower.endsWith('.mol') || lower.endsWith('.mol2')) return 'mol'
-  if (lower.endsWith('.sdf')) return 'sdf'
-  if (lower.endsWith('.pqr')) return 'pqr'
-  if (lower.endsWith('.mlcl')) return 'mlcl'
-  if (lower.endsWith('.vasp') || lower.endsWith('.poscar') || lower.endsWith('.contcar') || lower.endsWith('.vesta'))
-    return 'poscar'
-  return 'pdb'
-}
-
 // ── The single invoke dispatcher ─────────────────────────────────────────────
 async function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   switch (channel) {

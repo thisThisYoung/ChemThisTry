@@ -19,6 +19,7 @@ import { useCanvasExportStore } from './canvasExport'
 import { setPendingDropFiles } from './pendingDropImport'
 import { setPendingSketchImport } from './sketcherDrop'
 import { extractVestaStructure } from '../components/moleculer/symmetry'
+import { normalizeMlclDoc } from './mlcl'
 import { sanitizeDocName } from './sanitize'
 
 export const MOLECULE_EXTS = ['.cif', '.pdb', '.xyz', '.mol', '.mol2', '.sdf', '.pqr', '.mlcl', '.vesta', '.vasp', '.poscar', '.contcar', '.gjf']
@@ -121,6 +122,28 @@ export const importOsFiles = async (files: File[]): Promise<void> => {
       continue
     }
 
+    // .mlcl is our canonical scene envelope (structure + complete view). Unpack
+    // it into the same `doc.molecule` shape that Moleculer persists, so global
+    // import and in-viewer File ▸ Open produce identical results.
+    if (lower.endsWith('.mlcl')) {
+      try {
+        const content = await file.text()
+        const mlcl = content ? normalizeMlclDoc(JSON.parse(content)) : undefined
+        if (!mlcl) {
+          useConsoleStore.getState().log(`[Import] Invalid .mlcl scene: ${name}`)
+          continue
+        }
+        const doc = p.addDoc('molecule', sanitizeDocName(`Molecule - ${name}`))
+        p.setMolecule(doc.id, mlcl)
+        w.openDoc(doc)
+        p.requestSelectDoc(doc.id)
+        useConsoleStore.getState().log(`[Import] Routed ${name} to Moleculer (.mlcl scene)`)
+      } catch {
+        useConsoleStore.getState().log(`[Import] Invalid .mlcl scene: ${name}`)
+      }
+      continue
+    }
+
     let format: string = moleculeFormat(lower, base)
     let text: string
 
@@ -200,7 +223,6 @@ const moleculeFormat = (lower: string, base: string): string => {
   if (lower.endsWith('.mol') || lower.endsWith('.mol2')) return 'mol'
   if (lower.endsWith('.sdf')) return 'sdf'
   if (lower.endsWith('.pqr')) return 'pqr'
-  if (lower.endsWith('.mlcl')) return 'mlcl'
   if (lower.endsWith('.gjf')) return 'gjf'
   if (lower.endsWith('.vesta')) return 'vesta'
   if (lower.endsWith('.vasp') || lower.endsWith('.poscar') || lower.endsWith('.contcar')) return 'poscar'

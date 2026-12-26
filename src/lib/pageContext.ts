@@ -10,6 +10,7 @@
 import { useProjectStore, materializePlotConfig } from '../store/projectStore'
 import { useDatasetStore } from '../store/datasetStore'
 import { captureViewerThumb } from './docThumb'
+import { readMoleculeFields } from './mlcl'
 import type { ProjectDoc } from '../types'
 
 /** How many data rows / columns we inline for a sheet or graph dataset so the
@@ -80,7 +81,7 @@ function describeActiveDoc(docId: string, type: string): string {
     case 'sketch':
       return `${header}\nMOLfile (truncated):\n${(doc.structure ?? '(no structure)').slice(0, MAX_STRUCT_CHARS)}`
     case 'molecule': {
-      const m = doc.molecule
+      const m = readMoleculeFields(doc.molecule)
       const txt = m?.text ? m.text.slice(0, MAX_STRUCT_CHARS) : '(no molecule text)'
       return `${header}\nFormat: ${m?.format ?? '?'}\n${txt}`
     }

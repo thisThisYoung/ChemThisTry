@@ -24,6 +24,7 @@ import { fitCurveIpc } from '../chemFit'
 import { renderGraphToSVGString } from '../../lib/graphRender'
 import { svgToPngDataUrl, svgToPdfBytesClient } from '../../lib/vectorExport'
 import { sanitizeDocName } from '../sanitize'
+import { readMoleculeFields } from '../mlcl'
 import { molToSvg } from '../../lib/rdkitUtils'
 import { embedGraphPdfBase64, embedGraphPngDataUrl, embedGraphSvg } from '../dfigEmbed'
 import { isTouchWeb } from '../../lib/webExport'
@@ -1118,15 +1119,15 @@ export async function runTool(name: string, args: Args): Promise<ToolResult> {
         const hit = resolveDoc('molecule', ref)
         if (!hit) return { ok: false, error: `Molecule not found: ${ref}` }
         const doc = useProjectStore.getState().docs[hit.id]
-        const m = (doc.molecule ?? {}) as { text?: string; format?: string; view?: unknown; bonds?: unknown }
+        const m = readMoleculeFields(doc.molecule)
         return {
           ok: true,
           moleculeId: doc.id,
           moleculeName: doc.name,
-          text: m.text ?? '',
-          format: m.format ?? '',
-          view: m.view ?? null,
-          bonds: m.bonds ?? null,
+          text: m?.text ?? '',
+          format: m?.format ?? '',
+          view: m?.view ?? null,
+          bonds: m?.bonds ?? null,
         }
       }
 

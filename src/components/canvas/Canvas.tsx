@@ -54,6 +54,7 @@ if (!_ITextProto.__cttPendingPatched) {
 
 import { useCanvasExportStore, moleculerLinkBus, CanvasExportUI, type ExportKind, type ExportMeta, type ExportSourceType } from '../../lib/canvasExport'
 import { chartDataTsv } from '../../lib/chartDataText'
+import { readMoleculeFields } from '../../lib/mlcl'
 import { flowAbstractText, parseFlowLite } from '../../lib/flowText'
 import { exportVector, svgToPngDataUrl, insertIntoPowerPoint, type VectorFormat } from '../../lib/vectorExport'
 import { requestArticlerInsert, useArticlerExportStore } from '../../lib/articlerExport'
@@ -2823,7 +2824,7 @@ export default function Canvas({ docId }: { docId: string }) {
           if (data !== (c.data ?? '')) upd(i, { data: data || undefined })
         }
       } else if (c.kind === 'molecule') {
-        const txt = (src.molecule?.text ?? '').trim()
+        const txt = (readMoleculeFields(src.molecule)?.text ?? '').trim()
         if (txt && txt !== (c.data ?? '')) upd(i, { data: txt })
       } else if (c.kind === 'flow') {
         const model = parseFlowLite(src.flow)

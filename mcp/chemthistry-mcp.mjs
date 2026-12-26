@@ -243,6 +243,30 @@ function resolveDoc(project, ref, type) {
  * node type) and a `position` if missing; node shape kind lives in
  * `data.shape` (rect / ellipse / diamond / …).
  */
+/** Normalize legacy flat molecule docs and canonical .mlcl envelopes alike. */
+function normalizeMlclDoc(input) {
+  if (!input || typeof input !== 'object') return null
+  const isMlcl = input.format === 'mlcl' && input.molecule && typeof input.molecule.text === 'string'
+  const molSrc = isMlcl ? input.molecule : input
+  if (typeof molSrc.text !== 'string') return null
+  const molecule = { text: molSrc.text, format: molSrc.format || 'xyz' }
+  if (Array.isArray(molSrc.bonds) && molSrc.bonds.length) molecule.bonds = molSrc.bonds.map((b) => ({ ...b }))
+  const out = { format: 'mlcl', version: 1, molecule }
+  if (input.view) out.view = input.view
+  return out
+}
+
+function readMoleculeFields(input) {
+  const doc = normalizeMlclDoc(input)
+  if (!doc) return null
+  return {
+    text: doc.molecule.text,
+    format: doc.molecule.format,
+    ...(doc.molecule.bonds?.length ? { bonds: doc.molecule.bonds } : {}),
+    ...(doc.view ? { view: doc.view } : {}),
+  }
+}
+
 function normalizeFlow(flow) {
   let obj
   if (typeof flow === 'string') {
@@ -615,26 +639,30 @@ const handlers = {
     const existing = Object.values(project.docs).filter((d) => d.type === 'molecule').length
     const id = uid('mol')
     const name = (args.name && String(args.name).trim()) || `Molecule ${existing + 1}`
-    const molecule = { text: String(args.text), format: (args.format && String(args.format).trim()) || 'mol' }
-    if (args.view != null && typeof args.view === 'object') molecule.view = args.view
-    if (Array.isArray(args.bonds)) molecule.bonds = args.bonds
+    const payload = {
+      text: String(args.text),
+      format: (args.format && String(args.format).trim()) || 'mol',
+      ...(args.view != null && typeof args.view === 'object' ? { view: args.view } : {}),
+      ...(Array.isArray(args.bonds) ? { bonds: args.bonds } : {}),
+    }
+    const molecule = normalizeMlclDoc(payload)
     project.docs[id] = { id, type: 'molecule', name, modified: false, molecule }
     writeProject(file, project)
-    return { ok: true, moleculeId: id, moleculeName: name, format: molecule.format }
+    return { ok: true, moleculeId: id, moleculeName: name, format: molecule.molecule.format }
   },
 
   read_molecule(args) {
     const project = readProject(String(args.file))
     const doc = resolveDoc(project, args.molecule, 'molecule')
     if (!doc) throw new Error(`Molecule not found: ${args.molecule}`)
-    const m = doc.molecule ?? {}
+    const m = readMoleculeFields(doc.molecule)
     return {
       id: doc.id,
       name: doc.name,
-      text: m.text ?? '',
-      format: m.format ?? '',
-      view: m.view ?? null,
-      bonds: m.bonds ?? null,
+      text: m?.text ?? '',
+      format: m?.format ?? '',
+      view: m?.view ?? null,
+      bonds: m?.bonds ?? null,
     }
   },
 

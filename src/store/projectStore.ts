@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { DocType, GraphBinding, MoleculeView, ProjectDoc, ProjectFolder, ThemeMode, PlotConfig, ExplorerSort, ArticleLayout, CanvasNoteChunk } from '../types'
+import type { DocType, GraphBinding, MoleculeView, MoleculePayload, ProjectDoc, ProjectFolder, ThemeMode, PlotConfig, ExplorerSort, ArticleLayout, CanvasNoteChunk } from '../types'
+import { normalizeMlclDoc } from '../lib/mlcl'
 import { useDatasetStore } from './datasetStore'
 import type { Dataset } from './datasetStore'
 import { useWorkspaceStore } from './workspaceStore'
@@ -240,7 +241,7 @@ interface ProjectState {
   /** Persist a Canvas's Fabric JSON (objects only) without polluting Undo/Redo history. */
   setCanvasContent: (id: string, content: string) => void
   /** Persist a 3D model (raw text + optional view state) for `molecule` docs. Pass skipHistory to avoid recording an undo step (e.g. when reloading from an already-historic snapshot). */
-  setMolecule: (id: string, payload: { text: string; format: string; view?: MoleculeView; bonds?: Array<{ i: number; j: number; order?: number }> }, skipHistory?: boolean) => void
+  setMolecule: (id: string, payload: MoleculePayload, skipHistory?: boolean) => void
   /** Persist the React Flow diagram model for `flow` docs (a JSON string
    *  `{nodes, edges}`). The Flow viewer pushes its own history entries on
    *  meaningful gestures, so like setSketcherView this only flips the dirty
@@ -814,11 +815,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       }
     }),
   setMolecule: (id, payload, skipHistory = false) => {
+    const mlcl = normalizeMlclDoc(payload)
+    if (!mlcl) return
     if (!skipHistory) history.push()
     set((s) => {
       const doc = s.docs[id]
       if (!doc) return {}
-      return { docs: { ...s.docs, [id]: { ...doc, molecule: payload, modified: true } } }
+      return { docs: { ...s.docs, [id]: { ...doc, molecule: mlcl, modified: true } } }
     })
   },
   setFlow: (id, model) =>

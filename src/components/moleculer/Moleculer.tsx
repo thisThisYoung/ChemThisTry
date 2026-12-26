@@ -9,7 +9,8 @@ import { useProjectStore } from '../../store/projectStore'
 import { useConsoleStore } from '../../store/consoleStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
 import { parseCif, assignAtomsToSites, computeOrbits, orbitDetails, formatSymop, cartToFrac, cellFromCif, buildCrystal, applyBoundary, DEFAULT_BOUNDARY, isValidBoundary, applyCutoffPlanes, cutoffHalfSpaces, bestPlaneFromPoints, dSpacing, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, transformLattice, ellipsoidAxes, ellipsoidGeometry, type CellParams, type BuiltCrystal, type Matrix3, type AnisoU, type BoundaryRange, type CutoffPlane } from './symmetry'
-import type { MoleculeView } from '../../types'
+import type { MoleculeView, MlclDoc, ExplicitBond } from '../../types'
+import { normalizeMlclDoc, readMoleculeFields, serializeMlcl } from '../../lib/mlcl'
 import { optimize3D, exportStructure } from '../../lib/rdkitUtils'
 import { exportFormatRegistry } from '../../plugins/registry'
 import {
@@ -236,7 +237,6 @@ type SurfaceKey = 'none' | 'sas' | 'ses' | 'vdw'
 type RenderStyleKey = 'standard' | 'outline'
 type MeasureMode = 'select' | 'distance' | 'angle' | 'dihedral' | 'addH' | 'deleteAtom' | 'fragment'
 
-type ExplicitBond = { i: number; j: number; order?: number }
 type AtomPick = { serial: number; x: number; y: number; z: number; elem: string }
 type Measurement = {
   id: number
@@ -940,7 +940,7 @@ export default function Moleculer({ docId }: { docId: string }) {
 
   const hostRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<any>(null)
-  const savedCamRef = useRef<Record<string, unknown> | undefined>(undefined)
+  const savedCamRef = useRef<number[] | undefined>(undefined)
   const fileRef = useRef<HTMLInputElement>(null)
   const modelRef = useRef<any>(null)
   const savedModel = useRef<{ text: string; format: string; bonds?: ExplicitBond[] }>({ text: DEFAULT_MOL, format: DEFAULT_MOL_FORMAT })
@@ -2111,16 +2111,18 @@ export default function Moleculer({ docId }: { docId: string }) {
       })(),
       frame: traj.count > 1 ? traj.current : undefined,
     }
-    useProjectStore.getState().setMolecule(
-      docId,
-      {
+    const mlcl: MlclDoc = {
+      format: 'mlcl',
+      version: 1,
+      molecule: {
         text: savedModel.current.text,
         format: savedModel.current.format,
-        view,
-        bonds: savedModel.current.bonds,
+        ...(savedModel.current.bonds?.length ? { bonds: savedModel.current.bonds } : {}),
       },
-      skipHistory,
-    )
+      view,
+    }
+    useProjectStore.getState().setMolecule(docId, mlcl, skipHistory)
+    return mlcl
   }
 
   // Sliders (`cellLineWidth`, `atomScale`, `bondRadius`, …) fire on every tick
@@ -3552,7 +3554,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         const $3Dmol: any = (mod as any).default ?? mod
         $3dmolRef.current = $3Dmol
         if (cancelled || !hostRef.current) return
-        const savedDoc = useProjectStore.getState().docs[docId]?.molecule
+        const savedDoc = readMoleculeFields(useProjectStore.getState().docs[docId]?.molecule)
         const text = savedDoc?.text ?? DEFAULT_MOL
         const format = savedDoc?.format ?? DEFAULT_MOL_FORMAT
         // Re-resolve a saved *auto* background to the current theme; only a
@@ -3651,7 +3653,8 @@ export default function Moleculer({ docId }: { docId: string }) {
   // than a previous store snapshot: our own persistView() writes the same text
   // and scene fields back, so those must be ignored (otherwise they would
   // rebuild the scene twice and wipe density/ellipsoid geometry).
-  const moleculeDoc = useProjectStore((s) => s.docs[docId]?.molecule)
+  const moleculeDocRaw = useProjectStore((s) => s.docs[docId]?.molecule)
+  const moleculeDoc = readMoleculeFields(moleculeDocRaw)
   useEffect(() => {
     if (!moleculeDoc || viewerRef.current == null) return
     const ownText = savedModel.current.text === moleculeDoc.text
@@ -4179,13 +4182,11 @@ export default function Moleculer({ docId }: { docId: string }) {
     const reader = new FileReader()
     reader.onload = () => {
       const content = String(reader.result ?? '')
-      if (lower.endsWith('.mlcl') || (content.trim().startsWith('{') && tryParseMlcl(content))) {
-        const mlcl = tryParseMlcl(content)
-        if (mlcl) {
-          if (mlcl.view) applyMlclView(mlcl.view)
-          loadModel(mlcl.molecule.text, mlcl.molecule.format, false, mlcl.molecule.bonds)
-          return
-        }
+      const mlcl = tryParseMlcl(content)
+      if (mlcl) {
+        if (mlcl.view) applyMlclView(mlcl.view)
+        loadModel(mlcl.molecule.text, mlcl.molecule.format, false, mlcl.molecule.bonds)
+        return
       }
       // Trajectory (multi-frame) files must load via addModelsAsFrames so the
       // viewer exposes getNumFrames()/setFrame()/animate().
@@ -4227,33 +4228,18 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     e.target.value = ''
   }
-  const tryParseMlcl = (text: string): { molecule: { text: string; format: string; bonds?: ExplicitBond[] }; view?: MoleculeView } | null => {
+  const tryParseMlcl = (text: string): MlclDoc | null => {
     try {
-      const obj = JSON.parse(text)
-      if (obj && obj.format === 'mlcl' && obj.molecule && obj.molecule.text) return obj
-      return null
+      return normalizeMlclDoc(JSON.parse(text)) ?? null
     } catch {
       return null
     }
   }
   const exportMlcl = async () => {
-    const view = (() => {
-      const v = viewRef.current
-      return {
-        style: v.style, atomScale: v.atomScale, bondRadius: v.bondRadius, colorScheme: v.colorScheme,
-        uniformColor: v.uniformColor, showUnitCell: v.showUnitCell, showAxes: v.showAxes, spin: v.spin,
-        spinSpeed: v.spinSpeed, bgColor: v.bgColor, showAtoms: v.showAtoms, showBonds: v.showBonds,
-        showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices, atomOverrides: v.atomOverrides, surface: v.surface, surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle, outlineColor: v.outlineColor, outlineWidth: v.outlineWidth, boundary: v.boundary, ...(v.cutoffPlanes?.length ? { cutoffPlanes: v.cutoffPlanes } : {}), showThermalEllipsoids: v.showThermalEllipsoids, ellipsoidProbability: v.ellipsoidProbability, selected: [...selectedRef.current],
-        measurements: measurementsRef.current,
-      } as MoleculeView
-    })()
-    const molecule: { text: string; format: string; bonds?: ExplicitBond[] } = {
-      text: savedModel.current.text,
-      format: savedModel.current.format,
-    }
-    if (savedModel.current.bonds?.length) molecule.bonds = savedModel.current.bonds
-    const obj = { format: 'mlcl', version: 1, molecule, view }
-    const content = JSON.stringify(obj, null, 2)
+    // The store document is the single source of truth: persistView() captures
+    // the live scene (including camera, bonds, frame, selectedBonds,
+    // cellLineWidth, boundary/cutoff planes, …) into the canonical .mlcl shape.
+    const content = serializeMlcl(persistView(true))
     try {
       const ipc = (window as any).electron?.ipcRenderer
       if (ipc) {

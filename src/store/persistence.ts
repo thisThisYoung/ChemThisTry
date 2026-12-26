@@ -3,6 +3,7 @@ import { useDatasetStore } from './datasetStore'
 import { useWorkspaceStore } from './workspaceStore'
 import { setHistoryEnabled } from './historyStore'
 import type { ProjectDoc } from '../types'
+import { normalizeMlclDoc } from '../lib/mlcl'
 
 export interface ProjectFile {
   version: 1
@@ -79,6 +80,13 @@ export function loadProject(data: ProjectFile) {
         // FlowViewer. Future saves persist the migrated value.
         if (doc.type === 'diagram' || doc.type === 'drawer' || doc.type === 'flow') {
           doc.type = 'flowviewer'
+        }
+        // Backward-compat: old .ctt projects stored `doc.molecule` as a flat
+        // { text, format, view?, bonds? } object. Migrate to the canonical
+        // .mlcl envelope so every loaded molecule doc has one shape.
+        if (doc.type === 'molecule' && doc.molecule) {
+          const mlcl = normalizeMlclDoc(doc.molecule as any)
+          if (mlcl) doc.molecule = mlcl
         }
         return [k, doc]
       }),

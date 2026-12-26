@@ -123,7 +123,7 @@ UI. The server name is `chemthistry`.
 | `export_sheet_csv` | Return a sheet as CSV text. |
 | `add_sketch` | Add a 2D chemical structure (Sketch) document from a MOLfile V2000 (or Ketcher-parseable) structure string. |
 | `read_sketch` | Read a Sketch document's MOLfile structure and optional viewport. |
-| `add_molecule` | Add a 3D molecular structure (Molecule) document from raw structure text + format (cif / xyz / mol / pdb / sdf / mlcl). |
+| `add_molecule` | Add a 3D molecular structure (Molecule) document from raw structure text + format (cif / xyz / mol / pdb / sdf / …), stored as a canonical `.mlcl` envelope. |
 | `read_molecule` | Read a Molecule document's structure text, format, view and explicit bonds. |
 | `add_flow` | Add a Flow diagram (FlowViewer) document from a React Flow model `{ nodes, edges }`. |
 | `read_flow` | Read a Flow diagram document's React Flow model. |
@@ -140,7 +140,7 @@ The server can write and read all six document types:
 
 - **Data**: `sheet` (data grid) + `graph` (plot bound to a sheet).
 - **Structures**: `sketch` (2D structure, stores a MOLfile in `structure`),
-  `molecule` (3D structure, stores `{ text, format, view?, bonds? }` in `molecule`).
+  `molecule` (3D scene, stores canonical `.mlcl` `{ format: 'mlcl', version: 1, molecule: { text, format, bonds? }, view? }` in `molecule`; legacy flat docs are migrated on read).
 - **Diagrams / canvas**: `flowviewer` (React Flow model in `flow`), `canvas`
   (Fabric JSON in `content`, read via `read_canvas` / created via `add_canvas`).
 

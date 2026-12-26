@@ -32,7 +32,7 @@ ChemThisTry 提供**三条**互补的智能体接入通道，覆盖「应用运�
 | 曲线拟合 | `fit_curve` | — | Python 侧车 `chem:fit` |
 | 打开文档 | `open_document` | — | `useWorkspaceStore.openDoc` |
 | 新建 2D 结构 (Sketch) | — | `add_sketch` | `setStructure`（molfile V2000） |
-| 新建 3D 结构 (Molecule) | — | `add_molecule` | `setMolecule`（3Dmol；cif/xyz/mol/pdb/sdf/mlcl） |
+| 新建 3D 结构 (Molecule) | — | `add_molecule` | `setMolecule`（3Dmol；结构块 cif/xyz/mol/pdb/sdf，统一写入 `.mlcl` 文档） |
 | 新建流程图 (FlowViewer) | `add_flow` | `add_flow` | React Flow 模型（`doc.flow` JSON） |
 | 读取流程图 | `read_flow` | — | `doc.flow` |
 | 新建文章 (Articler) | `add_article` | — | `setArticleText` / `setArticleLayout` |
@@ -183,7 +183,7 @@ ChemThisTry 提供**三条**互补的智能体接入通道，覆盖「应用运�
 #### `add_molecule`
 新建一个 3D 分子文档（Moleculer）并打开为活动标签页。
 - `text*`：原始结构文本（CIF / XYZ / MOL / PDB / SDF / …）
-- `format`：3Dmol 可解析的格式（`cif | xyz | mol | pdb | sdf | mlcl`，默认 `mol`）
+- `format`：结构块格式（`cif | xyz | mol | pdb | sdf | …`，默认 `mol`；`doc.molecule` 本身统一为 `.mlcl` 封装）
 - `name`：分子名（省略则自动编号）
 - `view`：可选 `MoleculeView` 状态对象（样式、相机等）
 - `bonds`：可选显式键列表 `[{ i, j, order? }]`（原子索引从 1 起）
@@ -317,7 +317,7 @@ npm run mcp:test   # 端到端冒烟测试（32 断言，含 .ctt 往返、Canva
 
 结构类工具说明：
 - `add_sketch` 的 `structure` 是 MOLfile V2000（Ketcher 可解析）字符串，写入 `doc.structure`；`view` 为 Ketcher 视口状态 JSON（可选）。
-- `add_molecule` 的 `text` 是原始结构文本，`format` 取值 `cif / xyz / mol / pdb / sdf / mlcl`（3Dmol 可解析）；写入 `doc.molecule = { text, format, view?, bonds? }`。
+- `add_molecule` 的 `text` 是原始结构文本，`format` 取值 `cif / xyz / mol / pdb / sdf / …`（结构块格式）；写入规范 `.mlcl` 封装 `doc.molecule = { format: 'mlcl', version: 1, molecule: { text, format, bonds? }, view? }`，旧扁平结构读取时自动迁移。
 - `add_flow` 的 `flow` 是 React Flow 模型（对象或 JSON 串），节点形如 `{ id, position:{x,y}, data:{ shape, label }, type:'shape' }`、边形如 `{ id, source, target, data? }`，写入 `doc.flow`（JSON 串）。`read_flow` 返回解析后的模型。
 - `add_canvas` 的 `content` 是 `fabric.Canvas#toJSON()` 的输出（Fabric JSON 对象，或其 JSON 字符串），写入 `doc.content`；省略则 `content` 为空、App 打开时初始化空画布。`read_canvas` 返回 `content` 原串与 `objectCount`（解析 `objects.length`）。
 

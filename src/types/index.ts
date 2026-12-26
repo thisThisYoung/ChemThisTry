@@ -61,7 +61,7 @@ export interface ProjectDoc {
   sketcherStyle?: 'default' | 'acs1996'
   /** Persisted Fabric canvas JSON for `canvas` docs (objects only; the page border is excluded). */
   content?: string
-  /** Persisted 3D model for `molecule` docs: raw structure text + optional view state (.mlcl). */
+  /** Persisted 3D scene for `molecule` docs: canonical .mlcl envelope (structure + view). */
   molecule?: MoleculeDoc
   /** Persisted React Flow diagram model for `flow` docs, stored as a JSON
    *  string `{ "nodes": [...], "edges": [...] }` (Node/Edge objects from
@@ -196,7 +196,7 @@ export interface MoleculeView {
   /** Ellipsoid probability contour (0.3 / 0.5 / 0.9). */
   ellipsoidProbability?: number
   /** Opaque camera state from 3Dmol.getView(). Survives tab switches + reload. */
-  camera?: Record<string, unknown>
+  camera?: number[]
   /** Active frame of a multi-frame document (0-based). Omitted for single
    *  structures; restored after a multi-frame model finishes loading. */
   frame?: number
@@ -244,14 +244,35 @@ export interface YAxisSettings {
   tickStep?: number
 }
 
-/** Persisted molecule document (molecule docs). */
-export interface MoleculeDoc {
+/** Explicit bond using 1-based positions into the structure's atom list. */
+export type ExplicitBond = { i: number; j: number; order?: number }
+
+/** Structure portion of an .mlcl scene: a standard structure format + optional explicit bonds. */
+export interface MlclMolecule {
+  text: string
+  format: string
+  bonds?: ExplicitBond[]
+}
+
+/** Canonical .mlcl document — also the on-disk shape of `doc.molecule`. */
+export interface MlclDoc {
+  format: 'mlcl'
+  version: 1
+  molecule: MlclMolecule
+  view?: MoleculeView
+}
+
+/** Legacy flat shape kept only for backwards compatibility with old .ctt files / callers. */
+export interface LegacyMoleculeDoc {
   text: string
   format: string
   view?: MoleculeView
-  /** Explicit bonds (1-based source-atom indices) carried from a .vesta file. */
-  bonds?: Array<{ i: number; j: number; order?: number }>
+  bonds?: ExplicitBond[]
 }
+
+export type MoleculePayload = MlclDoc | LegacyMoleculeDoc
+/** Canonical alias used by ProjectDoc.molecule. */
+export type MoleculeDoc = MlclDoc
 
 /** Describes how a GraphViewer is bound to a dataset (set by the Plot Console). */
 export interface GraphBinding {
