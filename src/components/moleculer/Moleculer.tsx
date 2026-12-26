@@ -1206,9 +1206,12 @@ export default function Moleculer({ docId }: { docId: string }) {
   useEffect(() => { setCutoffDraft(ui.cutoffPlanes ?? []) }, [ui.cutoffPlanes])
   useEffect(() => { setCutoffSelected(null) }, [docId])
   // Live overlays: cursor coordinate readout + on-screen coordinate triad.
-  // `x/y/z/rh` are always the Cartesian world frame (used by the home-view
-  // handedness check); `basis` is present for periodic structures and replaces
-  // the triad with the unit-cell basis vectors a/b/c.
+  // The coordinate system is ALWAYS right-handed (Cartesian X/Y/Z for
+  // non-periodic structures, right-handed cell basis a/b/c for periodic ones).
+  // `rh` is an internal flag used only to normalise the initial "home" view to
+  // a right-handed-looking projection; the triad itself never shows a view-
+  // dependent RH/LH tag — looking at a right-handed frame from behind does not
+  // turn it into a left-handed one.
   type AxisDirs = {
     x: [number, number]; y: [number, number]; z: [number, number]; rh: boolean
     /** +1 = world X/Y/Z points toward the viewer, -1 = away. */
@@ -1217,7 +1220,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       vecs: [[number, number], [number, number], [number, number]]
       /** +1 = basis vector points toward the viewer, -1 = away (for ⊙/⊗ glyphs). */
       depth: [number, number, number]
-      rh: boolean
     }
   }
   const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
@@ -3234,11 +3236,9 @@ export default function Moleculer({ docId }: { docId: string }) {
       const vecs = raw.map(([dx, dy]) => [dx * scale, dy * scale]) as [
         [number, number], [number, number], [number, number],
       ]
-      const bc = vecs[0][0] * vecs[1][1] - vecs[0][1] * vecs[1][0]
       basis = {
         vecs,
         depth: [va, vb, vc].map(depthOf) as [number, number, number],
-        rh: Math.abs(bc) < 1e-3 ? true : bc < 0,
       }
     }
     const next = { x, y, z, rh, depth, basis }
@@ -6039,84 +6039,106 @@ export default function Moleculer({ docId }: { docId: string }) {
               X/Y/Z unit axes; periodic structures use the unit-cell basis
               vectors a/b/c, so the arrows follow the box edges (including
               non-orthogonal angles and relative edge lengths). */}
-          {ui.showAxes && axisDirs && (
-            <div
-              className="mol-axes"
-              data-testid="moleculer-coordinate-axes"
-              data-mode={axisDirs.basis ? 'lattice' : 'cartesian'}
-              title={t(axisDirs.basis ? 'moleculer.coordAxesLattice' : 'moleculer.coordAxes')}
-            >
-              <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
-                <circle cx="32" cy="32" r="2.5" fill="#cfd3d8" />
-                {(
-                  axisDirs.basis
-                    ? ([
-                        ['a', axisDirs.basis.vecs[0], '#e5484d'],
-                        ['b', axisDirs.basis.vecs[1], '#46a758'],
-                        ['c', axisDirs.basis.vecs[2], '#3b82f6'],
-                      ] as const)
-                    : ([
-                        ['X', axisDirs.x, '#e5484d'],
-                        ['Y', axisDirs.y, '#46a758'],
-                        ['Z', axisDirs.z, '#3b82f6'],
-                      ] as const)
-                ).map(([name, d, col], i) => {
-                  const L = axisDirs.basis ? 1 : 26
-                  const ex = 32 + d[0] * L
-                  const ey = 32 + d[1] * L
-                  const len = Math.hypot(ex - 32, ey - 32)
-                  // A basis vector along the line of sight has no 2D direction;
-                  // show ⊙ (toward viewer) / ⊗ (away) with its label instead.
-                  if (len < 4) {
-                    const toward = (axisDirs.basis?.depth ?? axisDirs.depth)[i] >= 0
-                    const tx = 32 + (i - 1) * 9
-                    const ty = 32 + (i === 1 ? 12 : -9)
+          {ui.showAxes && axisDirs && (() => {
+            // One fixed right-handed basis: Cartesian X/Y/Z for non-periodic
+            // structures, or the right-handed unit-cell vectors a/b/c (= a×b→c)
+            // for periodic ones. No view-dependent handedness badge — looking
+            // at a right-handed frame from behind is still right-handed.
+            const axes = axisDirs.basis
+              ? ([
+                  ['a', axisDirs.basis.vecs[0], axisDirs.basis.depth[0], '#e5484d'],
+                  ['b', axisDirs.basis.vecs[1], axisDirs.basis.depth[1], '#46a758'],
+                  ['c', axisDirs.basis.vecs[2], axisDirs.basis.depth[2], '#3b82f6'],
+                ] as const)
+              : ([
+                  ['X', axisDirs.x, axisDirs.depth[0], '#e5484d'],
+                  ['Y', axisDirs.y, axisDirs.depth[1], '#46a758'],
+                  ['Z', axisDirs.z, axisDirs.depth[2], '#3b82f6'],
+                ] as const)
+            const L = axisDirs.basis ? 1 : 26
+            const ends = axes.map(([, d]) => [32 + d[0] * L, 32 + d[1] * L] as const)
+            const collapsed = axes
+              .map((_, i) => Math.hypot(ends[i][0] - 32, ends[i][1] - 32) < 4 ? i : -1)
+              .filter((i) => i >= 0)
+            // Spread ⊙/⊗ glyphs around the origin when several axes collapse
+            // along the line of sight, so they never stack on top of each other.
+            const glyphPos = (i: number): [number, number] => {
+              if (collapsed.length <= 1) return [32, 32]
+              const ang = -Math.PI / 2 + (collapsed.indexOf(i) * 2 * Math.PI) / collapsed.length
+              return [32 + Math.cos(ang) * 11, 32 + Math.sin(ang) * 11]
+            }
+            return (
+              <div
+                className="mol-axes"
+                data-testid="moleculer-coordinate-axes"
+                data-mode={axisDirs.basis ? 'lattice' : 'cartesian'}
+                data-handedness="right"
+                title={t(axisDirs.basis ? 'moleculer.coordAxesLattice' : 'moleculer.coordAxes')}
+              >
+                <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+                  <circle cx="32" cy="32" r="2.2" fill="var(--text-tertiary)" />
+                  {axes.map(([name, , depth, col], i) => {
+                    const [ex, ey] = ends[i]
+                    const len = Math.hypot(ex - 32, ey - 32)
+                    // An axis along the line of sight has no 2D direction;
+                    // show ⊙ (toward viewer) / ⊗ (away) with its label instead.
+                    if (len < 4) {
+                      const [gx, gy] = glyphPos(i)
+                      const toward = depth >= 0
+                      const out = collapsed.length > 1
+                        ? Math.atan2(gy - 32, gx - 32)
+                        : (i - 1) * 0.9 - Math.PI / 2
+                      return (
+                        <g key={name} data-axis={name} data-foreshortened="1">
+                          <circle cx={gx} cy={gy} r="5" fill="var(--bg-elevated)" stroke={col} strokeWidth="1.8" />
+                          {toward
+                            ? <circle cx={gx} cy={gy} r="1.8" fill={col} />
+                            : <path
+                                d={`M${gx - 2.4},${gy - 2.4} L${gx + 2.4},${gy + 2.4} M${gx + 2.4},${gy - 2.4} L${gx - 2.4},${gy + 2.4}`}
+                                stroke={col} strokeWidth="1.5" />}
+                          <text
+                            x={gx + Math.cos(out) * 10} y={gy + Math.sin(out) * 10 + 3}
+                            fontSize="11" fontWeight={700} fill={col} textAnchor="middle"
+                            paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2"
+                          >
+                            {name}
+                          </text>
+                        </g>
+                      )
+                    }
+                    const ux = (ex - 32) / len
+                    const uy = (ey - 32) / len
+                    const px = -uy
+                    const py = ux
+                    // Thin open chevron arrowhead, matching the app's UI arrow
+                    // convention (no solid triangles).
+                    const head = Math.min(6, len * 0.45)
+                    const wing = Math.min(3.5, head * 0.62)
+                    const lx = ex - ux * head + px * wing
+                    const ly = ey - uy * head + py * wing
+                    const rx = ex - ux * head - px * wing
+                    const ry = ey - uy * head - py * wing
                     return (
-                      <g key={name} data-axis={name} data-foreshortened="1">
-                        <circle cx="32" cy="32" r="5" fill="var(--bg-elevated)" stroke={col} strokeWidth="1.8" />
-                        {toward
-                          ? <circle cx="32" cy="32" r="1.8" fill={col} />
-                          : <path d="M29.6,29.6 L34.4,34.4 M34.4,29.6 L29.6,34.4" stroke={col} strokeWidth="1.5" />}
-                        <text x={tx} y={ty} fontSize="11" fontWeight={700} fill={col} textAnchor="middle">
+                      <g key={name} data-axis={name}>
+                        <line x1={32} y1={32} x2={ex} y2={ey} stroke={col} strokeWidth="2" strokeLinecap="round" />
+                        <polyline
+                          points={`${lx},${ly} ${ex},${ey} ${rx},${ry}`}
+                          fill="none" stroke={col} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                        />
+                        <text
+                          x={ex + ux * 6} y={ey + uy * 6 + 3}
+                          fontSize="11" fontWeight={700} fill={col} textAnchor="middle"
+                          paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2"
+                        >
                           {name}
                         </text>
                       </g>
                     )
-                  }
-                  const ux = (ex - 32) / len
-                  const uy = (ey - 32) / len
-                  const head = Math.min(6, len * 0.45)
-                  const hx = ex - ux * head
-                  const hy = ey - uy * head
-                  const px = -uy
-                  const py = ux
-                  const lx = hx + px * Math.min(4, head * 0.7)
-                  const ly = hy + py * Math.min(4, head * 0.7)
-                  const rx = hx - px * Math.min(4, head * 0.7)
-                  const ry = hy - py * Math.min(4, head * 0.7)
-                  return (
-                    <g key={name} data-axis={name}>
-                      <line x1={32} y1={32} x2={ex} y2={ey} stroke={col} strokeWidth="2.2" />
-                      <polygon points={`${ex},${ey} ${lx},${ly} ${rx},${ry}`} fill={col} />
-                      <text x={ex + ux * 4} y={ey + uy * 4 + 3} fontSize="11" fontWeight={700} fill={col} textAnchor="middle">
-                        {name}
-                      </text>
-                    </g>
-                  )
-                })}
-              </svg>
-              {/* Live RH/LH tag: the triad is a view-dependent projection of a
-                  right-handed frame, so it reads left-handed when viewed from
-                  behind. This just makes that explicit instead of looking
-                  like a bug. */}
-              <div
-                className="mol-axes-handed"
-                title={t('moleculer.axisHanded').replace('{h}', (axisDirs.basis?.rh ?? axisDirs.rh) ? 'R' : 'L')}
-              >
-                {(axisDirs.basis?.rh ?? axisDirs.rh) ? 'RH' : 'LH'}
+                  })}
+                </svg>
               </div>
-            </div>
-          )}
+            )
+          })()}
         </div>
       </div>
       {/* Bottom timeline — multi-frame scrub/play controls. Only shown when the

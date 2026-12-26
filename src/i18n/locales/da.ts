@@ -452,11 +452,10 @@ const da = {
   'moleculer.saveScene': 'Gem scene som .mlcl',
   'moleculer.exportStructTitle': 'Eksporter som .mlcl / PDB / CIF / XYZ / …',
   'moleculer.formatHint': 'Format brugt til at parse teksten ovenfor',
-  'moleculer.coordAxes': 'Koordinatakser (X rød · Y grøn · Z blå)',
-  'moleculer.coordAxesLattice': 'Gitterakser (a rød · b grøn · c blå)',
+  'moleculer.coordAxes': 'Højrehåndede koordinatakser (X rød · Y grøn · Z blå)',
+  'moleculer.coordAxesLattice': 'Højrehåndede gitterakser (a rød · b grøn · c blå)',
   'moleculer.standardRH': 'Standard højrehånds-visning',
   'moleculer.standardRHTitle': 'Nulstil til standard højrehånds-visning (X→højre, Y→op, Z→ud af skærmen)',
-  'moleculer.axisHanded': 'Aktuel visning: {h}-håndet (rotation skifter det)',
   // Moleculer molekylære overflade (SAS / SES / VDW)
   'moleculer.surface': 'Overflade',
   'moleculer.surface.type': 'Type',

@@ -452,11 +452,10 @@ const es = {
   'moleculer.saveScene': 'Guardar escena como .mlcl',
   'moleculer.exportStructTitle': 'Exportar como .mlcl / PDB / CIF / XYZ / …',
   'moleculer.formatHint': 'Formato usado para analizar el texto de arriba',
-  'moleculer.coordAxes': 'Ejes de coordenadas (X rojo · Y verde · Z azul)',
-  'moleculer.coordAxesLattice': 'Ejes de red (a rojo · b verde · c azul)',
+  'moleculer.coordAxes': 'Ejes de coordenadas diestros (X rojo · Y verde · Z azul)',
+  'moleculer.coordAxesLattice': 'Ejes de red diestros (a rojo · b verde · c azul)',
   'moleculer.standardRH': 'Vista diestra estándar',
   'moleculer.standardRHTitle': 'Restablecer a la vista diestra estándar (X→derecha, Y→arriba, Z→hacia fuera)',
-  'moleculer.axisHanded': 'Vista actual: sistema {h}-handed (rotar lo alterna)',
   // Moleculer superficie molecular (SAS / SES / VDW)
   'moleculer.surface': 'Superficie',
   'moleculer.surface.type': 'Tipo',

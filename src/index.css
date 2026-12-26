@@ -1055,16 +1055,10 @@ select {
   pointer-events: none;
   z-index: 6;
 }
-.mol-axes-handed {
-  margin: 2px auto 0;
-  width: fit-content;
-  font: 700 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 0.5px;
-  color: var(--text-secondary);
-  background: color-mix(in srgb, var(--bg-elevated) 80%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
+/* Axis labels sit past the arrow tips (26px from the 32px origin); allow them
+   to bleed just outside the 64x64 viewBox instead of being clipped. */
+.mol-axes svg {
+  overflow: visible;
 }
 .viewer-panel .viewer-collapse {
   left: -1px;
