@@ -2212,6 +2212,11 @@ export default function Moleculer({ docId }: { docId: string }) {
   const autoBond = (model: any) => {
     const atoms = model?.atoms
     if (!atoms || !atoms.length) return
+    // 3Dmol's SDF/MOL parser can return placeholder empty strings on malformed
+    // V2000 input. Reject those with a clear error instead of crashing on
+    // `a.bonds = []` (which would roll loadModel back to the previous structure).
+    if (!atoms.every((a: any) => a && typeof a === 'object' && Number.isFinite(a.x)))
+      throw new Error('Invalid atom records in structure')
     if (atoms.some((a: any) => a.bonds && a.bonds.length)) return
     const rules = bondRulesRef.current.filter((r) => r.enabled)
     const n = atoms.length
