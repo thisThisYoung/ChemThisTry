@@ -6155,7 +6155,7 @@ export default function Moleculer({ docId }: { docId: string }) {
             const collapsed = axes
               .map((_, i) => {
                 const len = Math.hypot(ends[i][0] - C, ends[i][1] - C)
-                return Math.abs(depthCue[i]) > PARALLEL_COS || len < 1.2 * k ? i : -1
+                return Math.abs(depthCue[i]) > PARALLEL_COS || len < 1.5 * k ? i : -1
               })
               .filter((i) => i >= 0)
             // Spread ⊙/⊗ glyphs around the origin when several axes collapse
@@ -6190,9 +6190,10 @@ export default function Moleculer({ docId }: { docId: string }) {
               const len = Math.hypot(ex - C, ey - C)
               const depthF = (depthCue[i] + 1) / 2
               const opacity = 0.68 + 0.32 * depthF
-              // Slim lit cylinder (VESTA compass proportions): the cone must
-              // be clearly wider than the shaft to read as an arrowhead.
-              const shaftW = (1.5 + 0.7 * depthF) * k
+              // Slim lit cylinder with a CONSTANT transverse width: foreshortening
+              // only shortens the axis, never shrinks its thickness, arrowhead
+              // width or label size (orthographic projection of a 3D arrow).
+              const shaftW = 1.9 * k
               // An axis along the line of sight has no 2D direction;
               // show a shaded ⊙ (toward viewer) / ⊗ (away) disc instead.
               if (collapsed.includes(i)) {
@@ -6224,8 +6225,10 @@ export default function Moleculer({ docId }: { docId: string }) {
               const uy = (ey - C) / (len || 1)
               const px = -uy
               const py = ux
-              const head = Math.min(8.5 * k, len * 0.45)
-              const wing = Math.min(4.4 * k, head * 0.58)
+              // Only the axial dimension foreshortens; the cone's lateral wing
+              // stays fixed so a near-parallel axis simply becomes shorter.
+              const head = Math.min(8.5 * k, len * 0.85)
+              const wing = 4.4 * k
               // Shaft stops at the cone base so the arrowhead sits squarely at
               // the axis tip instead of the rod poking through the cone.
               const shaftEndX = ex - ux * (head * 0.92)
