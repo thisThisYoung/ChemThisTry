@@ -3370,6 +3370,25 @@ export default function Moleculer({ docId }: { docId: string }) {
         font: 'sans-serif', fontSize: Math.round(9 * k), fontColor: '#64748b',
         showBackground: false, inFront: true, alignment: 'center',
       })
+      // 3Dmol paints label textures at 1x CSS pixels regardless of display DPR,
+      // so on HiDPI screens the letters get upscaled and look blurry. Redraw
+      // every compass label at s× resolution and shrink its sprite scale by 1/s
+      // to keep the same on-screen size with a crisp texture.
+      const s = Math.max(3, Math.ceil(av.renderer?.devicePixelRatio || 1))
+      for (const label of (av.labels || []) as any[]) {
+        const spec = label.stylespec || {}
+        const fs = spec.fontSize, pad = spec.padding, border = spec.borderThickness
+        const oldTex = label.sprite?.material?.map
+        spec.fontSize = Math.round(fs * s)
+        if (pad !== undefined) spec.padding = pad * s
+        if (border !== undefined) spec.borderThickness = border * s
+        label.setContext()
+        spec.fontSize = fs
+        if (pad !== undefined) spec.padding = pad
+        if (border !== undefined) spec.borderThickness = border
+        label.sprite.scale.set(1 / s, 1 / s, 1)
+        try { oldTex?.dispose?.() } catch {}
+      }
       // 3Dmol orthographic camera uses right = center * tan(fov°) (not fov/2).
       // center ≈ 13.7 -> half-width ≈ 5 world units, so the 3-unit arrows
       // occupy ~60% of the compass half-box; the 64 × axesScale CSS px box
@@ -6220,7 +6239,9 @@ export default function Moleculer({ docId }: { docId: string }) {
               and relative length); non-periodic use Cartesian X/Y/Z. */}
           {(() => {
             const k = clampAxesScale(ui.axesScale)
-            const S = 64 * k
+            // Integer CSS size so the 3Dmol canvas buffer maps 1:1 to device
+            // pixels (no subpixel resampling blur).
+            const S = Math.round(64 * k)
             const periodic = !!(cellRef.current && isValidCell(cellRef.current))
             return (
               <div
