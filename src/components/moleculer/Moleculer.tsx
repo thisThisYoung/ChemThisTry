@@ -6210,7 +6210,8 @@ export default function Moleculer({ docId }: { docId: string }) {
                           stroke={pal.dark} strokeWidth={1.4 * k} strokeLinecap="round" />}
                     <text
                       x={gx + Math.cos(out) * 10 * k} y={gy + Math.sin(out) * 10 * k + 3 * k}
-                      fontSize={11 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                      fontSize={11 * k} fontWeight={700} fontStyle="italic"
+                      style={{ fontFamily: 'var(--font-sans)' }}
                       fill={pal.base} textAnchor="middle"
                       paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
                     >
@@ -6264,7 +6265,8 @@ export default function Moleculer({ docId }: { docId: string }) {
                     stroke={pal.dark} strokeWidth={0.55 * k} strokeLinejoin="round" />
                   <text
                     x={ex + ux * 8.5 * k} y={ey + uy * 8.5 * k + 3 * k}
-                    fontSize={11 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                    fontSize={11 * k} fontWeight={700} fontStyle="italic"
+                    style={{ fontFamily: 'var(--font-sans)' }}
                     fill={pal.base} textAnchor="middle"
                     paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
                   >
@@ -6288,7 +6290,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                   x={C + Math.cos(originLabelAng) * 9 * k}
                   y={C + Math.sin(originLabelAng) * 9 * k + 3 * k}
                   fontSize={9.5 * k} fontWeight={700} fontStyle="italic"
-                  fontFamily="Georgia, 'Times New Roman', serif"
+                  style={{ fontFamily: 'var(--font-sans)' }}
                   fill="#64748b" textAnchor="middle"
                   paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2 * k}
                 >
