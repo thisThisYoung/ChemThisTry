@@ -6159,11 +6159,26 @@ export default function Moleculer({ docId }: { docId: string }) {
               })
               .filter((i) => i >= 0)
             // Spread ⊙/⊗ glyphs around the origin when several axes collapse
-            // along the line of sight, so they never stack on top of each other.
+            // along the line of sight, so they never stack on top of each other
+            // or cover the origin marker.
+            const angleDist = (a: number, b: number): number =>
+              Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+            const freeAngle = (avoid: number[]): number => {
+              const cands = [0, -Math.PI / 2, Math.PI, Math.PI / 2,
+                -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4, Math.PI / 4]
+              let best = cands[0], bestScore = -1
+              for (const a of cands) {
+                const score = avoid.reduce((s, o) => s + angleDist(a, o), 0)
+                if (score > bestScore) { bestScore = score; best = a }
+              }
+              return best
+            }
             const glyphPos = (i: number): [number, number] => {
-              if (collapsed.length <= 1) return [C, C]
-              const ang = -Math.PI / 2 + (collapsed.indexOf(i) * 2 * Math.PI) / collapsed.length
-              return [C + Math.cos(ang) * 11 * k, C + Math.sin(ang) * 11 * k]
+              const ang = collapsed.length <= 1
+                ? freeAngle([0, 1, 2].filter(j => j !== i)
+                    .map(j => Math.atan2(ends[j][1] - C, ends[j][0] - C)))
+                : -Math.PI / 2 + (collapsed.indexOf(i) * 2 * Math.PI) / collapsed.length
+              return [C + Math.cos(ang) * 12 * k, C + Math.sin(ang) * 12 * k]
             }
             // SVG z-order = DOM order: paint far axes first, near axes last so
             // the nearer arrow genuinely occludes the farther one (3D depth).
@@ -6175,27 +6190,27 @@ export default function Moleculer({ docId }: { docId: string }) {
               const len = Math.hypot(ex - C, ey - C)
               const depthF = (depthCue[i] + 1) / 2
               const opacity = 0.68 + 0.32 * depthF
-              const shaftW = (3.2 + 1.5 * depthF) * k
+              // Slim lit cylinder (VESTA compass proportions): the cone must
+              // be clearly wider than the shaft to read as an arrowhead.
+              const shaftW = (1.5 + 0.7 * depthF) * k
               // An axis along the line of sight has no 2D direction;
               // show a shaded ⊙ (toward viewer) / ⊗ (away) disc instead.
               if (collapsed.includes(i)) {
                 const [gx, gy] = glyphPos(i)
                 const toward = depth >= 0
-                const out = collapsed.length > 1
-                  ? Math.atan2(gy - C, gx - C)
-                  : (i - 1) * 0.9 - Math.PI / 2
+                const out = Math.atan2(gy - C, gx - C)
                 return (
                   <g key={name} data-axis={name} data-depth={depthCue[i]} data-foreshortened="1" opacity={opacity}>
-                    <circle cx={gx} cy={gy} r={5.4 * k} fill={`url(#${axesUid}-orb)`} stroke={pal.dark} strokeWidth={1.2 * k} />
-                    <circle cx={gx} cy={gy} r={4.2 * k} fill="none" stroke={pal.base} strokeWidth={1.6 * k} />
+                    <circle cx={gx} cy={gy} r={5 * k} fill={`url(#${axesUid}-orb)`} stroke={pal.dark} strokeWidth={1.1 * k} />
+                    <circle cx={gx} cy={gy} r={3.8 * k} fill="none" stroke={pal.base} strokeWidth={1.4 * k} />
                     {toward
-                      ? <circle cx={gx} cy={gy} r={1.9 * k} fill={pal.base} />
+                      ? <circle cx={gx} cy={gy} r={1.7 * k} fill={pal.base} />
                       : <path
-                          d={`M${gx - 2.3 * k},${gy - 2.3 * k} L${gx + 2.3 * k},${gy + 2.3 * k} M${gx + 2.3 * k},${gy - 2.3 * k} L${gx - 2.3 * k},${gy + 2.3 * k}`}
-                          stroke={pal.dark} strokeWidth={1.6 * k} strokeLinecap="round" />}
+                          d={`M${gx - 2.1 * k},${gy - 2.1 * k} L${gx + 2.1 * k},${gy + 2.1 * k} M${gx + 2.1 * k},${gy - 2.1 * k} L${gx - 2.1 * k},${gy + 2.1 * k}`}
+                          stroke={pal.dark} strokeWidth={1.4 * k} strokeLinecap="round" />}
                     <text
-                      x={gx + Math.cos(out) * 11 * k} y={gy + Math.sin(out) * 11 * k + 3 * k}
-                      fontSize={12 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                      x={gx + Math.cos(out) * 10 * k} y={gy + Math.sin(out) * 10 * k + 3 * k}
+                      fontSize={11 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
                       fill={pal.base} textAnchor="middle"
                       paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
                     >
@@ -6208,10 +6223,12 @@ export default function Moleculer({ docId }: { docId: string }) {
               const uy = (ey - C) / (len || 1)
               const px = -uy
               const py = ux
-              const head = Math.min(7.5 * k, len * 0.42)
-              const wing = Math.min(4.2 * k, head * 0.62)
-              const shaftEndX = ex - ux * (head * 0.72)
-              const shaftEndY = ey - uy * (head * 0.72)
+              const head = Math.min(8.5 * k, len * 0.45)
+              const wing = Math.min(4.4 * k, head * 0.58)
+              // Shaft stops at the cone base so the arrowhead sits squarely at
+              // the axis tip instead of the rod poking through the cone.
+              const shaftEndX = ex - ux * (head * 0.92)
+              const shaftEndY = ey - uy * (head * 0.92)
               const mx = (C + shaftEndX) / 2
               const my = (C + shaftEndY) / 2
               const gradId = `${axesUid}-ax-${i}`
@@ -6232,20 +6249,22 @@ export default function Moleculer({ docId }: { docId: string }) {
                       <stop offset="100%" stopColor={pal.dark} />
                     </linearGradient>
                   </defs>
-                  {/* Dark rim + lit cylinder shaft (the second line carries the
-                      true tip coordinates used by the geometry checks). */}
+                  {/* Dark rim + lit cylinder shaft, both ending at the cone base. */}
                   <line x1={C} y1={C} x2={shaftEndX} y2={shaftEndY}
-                    stroke={pal.dark} strokeWidth={shaftW + 1.2 * k} strokeLinecap="round" />
-                  <line x1={C} y1={C} x2={ex} y2={ey} data-axis-line="1"
+                    stroke={pal.dark} strokeWidth={shaftW + 0.8 * k} strokeLinecap="round" />
+                  <line x1={C} y1={C} x2={shaftEndX} y2={shaftEndY}
                     stroke={`url(#${gradId})`} strokeWidth={shaftW} strokeLinecap="round" />
-                  {/* Two-facet cone arrowhead: light facet + shaded facet. */}
+                  {/* Invisible geometry line carrying the true tip coordinates
+                      (used by tests and accessible tooling). */}
+                  <line x1={C} y1={C} x2={ex} y2={ey} data-axis-line="1" stroke="none" />
+                  {/* Two-facet cone arrowhead strictly at the axis tip. */}
                   <polygon points={`${ex},${ey} ${coneL} ${baseC}`} fill={pal.light}
-                    stroke={pal.dark} strokeWidth={0.6 * k} strokeLinejoin="round" />
+                    stroke={pal.dark} strokeWidth={0.55 * k} strokeLinejoin="round" />
                   <polygon points={`${ex},${ey} ${baseC} ${coneR}`} fill={pal.base}
-                    stroke={pal.dark} strokeWidth={0.6 * k} strokeLinejoin="round" />
+                    stroke={pal.dark} strokeWidth={0.55 * k} strokeLinejoin="round" />
                   <text
-                    x={ex + ux * 7 * k} y={ey + uy * 7 * k + 3 * k}
-                    fontSize={12 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                    x={ex + ux * 8.5 * k} y={ey + uy * 8.5 * k + 3 * k}
+                    fontSize={11 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
                     fill={pal.base} textAnchor="middle"
                     paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
                   >
@@ -6257,9 +6276,25 @@ export default function Moleculer({ docId }: { docId: string }) {
             // The origin sits at depth 0 in the compass: paint it *between* far
             // and near axes, so it is occluded by arrows pointing toward the
             // viewer and itself occludes arrows pointing away — real depth cue.
+            // An explicit "O" label marks the coordinate origin unambiguously.
+            const originLabelAng = freeAngle(axes.map((_, i) => collapsed.includes(i)
+              ? Math.atan2(glyphPos(i)[1] - C, glyphPos(i)[0] - C)
+              : Math.atan2(ends[i][1] - C, ends[i][0] - C)))
             const originNode = (
-              <circle key="__origin" data-axis-origin="1" cx={C} cy={C} r={2.2 * k}
-                fill={`url(#${axesUid}-orb)`} stroke="#6b727c" strokeWidth={0.8 * k} />
+              <g key="__origin" data-axis-origin="1">
+                <circle cx={C} cy={C} r={2.3 * k} fill={`url(#${axesUid}-orb)`}
+                  stroke="#4b5563" strokeWidth={0.9 * k} />
+                <text
+                  x={C + Math.cos(originLabelAng) * 9 * k}
+                  y={C + Math.sin(originLabelAng) * 9 * k + 3 * k}
+                  fontSize={9.5 * k} fontWeight={700} fontStyle="italic"
+                  fontFamily="Georgia, 'Times New Roman', serif"
+                  fill="#64748b" textAnchor="middle"
+                  paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2 * k}
+                >
+                  O
+                </text>
+              </g>
             )
             const paintItems: Array<ReturnType<typeof renderAxis>> = []
             let originPlaced = false
