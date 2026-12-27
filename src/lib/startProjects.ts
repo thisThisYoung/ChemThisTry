@@ -133,7 +133,7 @@ export function createMoleculerProject(name?: string) {
     colorScheme: 'cpk',
     uniformColor: '#4f8cf7',
     showUnitCell: false,
-    showAxes: false,
+    showAxes: true,
     spin: false,
     spinSpeed: 1,
     bgColor: '#ffffff',
