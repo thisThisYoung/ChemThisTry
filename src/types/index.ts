@@ -195,6 +195,8 @@ export interface MoleculeView {
   showThermalEllipsoids?: boolean
   /** Ellipsoid probability contour (0.3 / 0.5 / 0.9). */
   ellipsoidProbability?: number
+  /** Scale factor for the on-screen coordinate-axes compass (default 1.4). */
+  axesScale?: number
   /** Opaque camera state from 3Dmol.getView(). Survives tab switches + reload. */
   camera?: number[]
   /** Active frame of a multi-frame document (0-based). Omitted for single

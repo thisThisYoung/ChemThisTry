@@ -489,6 +489,7 @@ const zhTW = {
   'moleculer.display.transparentBg': '透明背景',
   'moleculer.display.boundaryAtoms': '顯示邊界原子',
   'moleculer.display.spinSpeed': '旋轉速度',
+  'moleculer.display.axesScale': '座標軸大小',
   // Moleculer measurements help
   'moleculer.measure.help':
     '點擊原子進行選取/取消選取（紅色高亮）。滑鼠：中鍵 = 旋轉 · Shift+中鍵/右鍵 = 平移 · Alt+中鍵 = 重設檢視 · 滾輪 = 縮放。觸控板：雙指 = 旋轉 · 捏合 = 縮放 · Shift+雙指 = 平移。',

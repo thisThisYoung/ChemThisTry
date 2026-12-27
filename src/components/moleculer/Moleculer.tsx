@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
 import ViewerFrame, { ToolButton, ViewerStatusBar, ExtraInfoButton } from '../workspace/ViewerFrame'
 import { PortalFlyout } from '../workspace/PortalFlyout'
 import { useCanvasExport, moleculerLinkBus } from '../../lib/canvasExport'
@@ -292,7 +292,16 @@ interface ViewState {
   cutoffPlanes: CutoffPlane[]
   showThermalEllipsoids: boolean
   ellipsoidProbability: number
+  /** Scale of the on-screen coordinate-axes compass (0.6–2.4). */
+  axesScale: number
 }
+
+/** User-adjustable size of the coordinate-axes compass; 1.0 = original 64px box. */
+const DEFAULT_AXES_SCALE = 1.4
+const MIN_AXES_SCALE = 0.6
+const MAX_AXES_SCALE = 2.4
+const clampAxesScale = (s: number): number =>
+  Math.max(MIN_AXES_SCALE, Math.min(MAX_AXES_SCALE, Number.isFinite(s) ? s : DEFAULT_AXES_SCALE))
 
 const MEASURE_NEED: Record<MeasureMode, number> = { select: 0, distance: 2, angle: 3, dihedral: 4, addH: 1, deleteAtom: 1, fragment: 0 }
 
@@ -898,7 +907,8 @@ function viewSceneSignature(v?: MoleculeView): string {
       : [...DEFAULT_BOUNDARY]),
     cutoffPlanes: v.cutoffPlanes ?? [], style: v.style,
     atomScale: v.atomScale, bondRadius: v.bondRadius, colorScheme: v.colorScheme,
-    uniformColor: v.uniformColor, showUnitCell: v.showUnitCell, showAxes: v.showAxes,
+    uniformColor: v.uniformColor, showUnitCell: v.showUnitCell,
+    showAxes: v.showAxes ?? true, axesScale: clampAxesScale(v.axesScale ?? DEFAULT_AXES_SCALE),
     spin: v.spin, spinSpeed: v.spinSpeed, bgColor: v.bgColor, showAtoms: v.showAtoms,
     showBonds: v.showBonds, showPolyhedra: v.showPolyhedra,
     showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels,
@@ -989,6 +999,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     uniformColor: '#4f8cf7',
     showUnitCell: true,
     showAxes: true,
+    axesScale: DEFAULT_AXES_SCALE,
     spin: false,
     spinSpeed: 1,
     bgColor: defaultSceneBg(),
@@ -1213,6 +1224,9 @@ export default function Moleculer({ docId }: { docId: string }) {
   // dependent RH/LH tag — looking at a right-handed frame from behind does not
   // turn it into a left-handed one.
   type AxisDirs = {
+    /** Screen-space (px) vectors from the compass origin with TRUE
+     *  foreshortening, longest axis scaled to 26 × axesScale. */
+    vecs: [[number, number], [number, number], [number, number]]
     x: [number, number]; y: [number, number]; z: [number, number]; rh: boolean
     /** +1 = world X/Y/Z points toward the viewer, -1 = away (for ⊙/⊗ glyphs). */
     depth: [number, number, number]
@@ -1828,6 +1842,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     // Restore persisted camera if available (deferred from applyMlclView).
     if (isValidCamera(savedCamRef.current)) {
       try { v.setView(savedCamRef.current) } catch {}
+      if (viewRef.current?.showAxes) computeAxisDirs()
     }
     savedCamRef.current = undefined
   }
@@ -2132,7 +2147,8 @@ export default function Moleculer({ docId }: { docId: string }) {
       colorScheme: v.colorScheme,
       uniformColor: v.uniformColor,
       showUnitCell: v.showUnitCell,
-      showAxes: v.showAxes,
+      showAxes: v.showAxes ?? true,
+      axesScale: clampAxesScale(v.axesScale ?? DEFAULT_AXES_SCALE),
       spin: v.spin,
       spinSpeed: v.spinSpeed,
       bgColor: v.bgColor,
@@ -2512,6 +2528,10 @@ export default function Moleculer({ docId }: { docId: string }) {
     // on the expanded atom cluster so the box appears to move on screen.
     if (!keepCamera) v.zoomTo()
     v.render()
+    // zoomTo() changes the camera after rebuildScene's safeRender; refresh the
+    // screen-fixed axes once more so non-periodic models always show the triad
+    // immediately on load (and after switching periodic ↔ non-periodic).
+    if (viewRef.current?.showAxes) computeAxisDirs()
     setStatus('ready')
     setSourceText(text)
     setSrcFormat(null)
@@ -2858,7 +2878,9 @@ export default function Moleculer({ docId }: { docId: string }) {
       colorScheme: view.colorScheme,
       uniformColor: view.uniformColor,
       showUnitCell: view.showUnitCell,
-      showAxes: view.showAxes,
+      // Older saved .mlcl docs predate showAxes / axesScale: keep axes on by default.
+      showAxes: view.showAxes ?? true,
+      axesScale: clampAxesScale(view.axesScale ?? DEFAULT_AXES_SCALE),
       spin: view.spin,
       spinSpeed: view.spinSpeed,
       bgColor: view.bgColor,
@@ -3234,6 +3256,21 @@ export default function Moleculer({ docId }: { docId: string }) {
     const cartBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
     const depth = cartBasis.map(depthOf) as [number, number, number]
     const depthCue = cartBasis.map(depthDot) as [number, number, number]
+    // User-adjustable compass size; baked into the pixel vectors so a slider
+    // drag rescales arrows, thickness, labels and the SVG box uniformly.
+    const k = clampAxesScale(viewRef.current?.axesScale ?? DEFAULT_AXES_SCALE)
+    const targetLen = 26 * k
+    // Non-periodic Cartesian X/Y/Z keep TRUE foreshortening: instead of
+    // normalising every projected axis to full length (which made a slightly
+    // tilted axis jump abruptly from ⊙/⊗ to a full-length arrow), scale all
+    // three by one common factor so they shrink continuously toward the line
+    // of sight, exactly like the lattice basis vectors.
+    const rawCart = [project([1, 0, 0]), project([0, 1, 0]), project([0, 0, 1])]
+    const cartMax = Math.max(...rawCart.map(([dx, dy]) => Math.hypot(dx, dy)))
+    const cartScale = cartMax > 1e-6 ? targetLen / cartMax : 0
+    const vecs = rawCart.map(([dx, dy]) => [dx * cartScale, dy * cartScale]) as [
+      [number, number], [number, number], [number, number],
+    ]
     // Periodic structure: the coordinate axes follow the unit-cell basis
     // vectors a/b/c (direction AND relative length), so the triad matches the
     // edges of the drawn box even for triclinic / hexagonal cells.
@@ -3243,17 +3280,17 @@ export default function Moleculer({ docId }: { docId: string }) {
       const [va, vb, vc] = cellToVectors(cell)
       const raw = [project(va), project(vb), project(vc)]
       const maxLen = Math.max(...raw.map(([dx, dy]) => Math.hypot(dx, dy)))
-      const scale = maxLen > 1e-6 ? 26 / maxLen : 0
-      const vecs = raw.map(([dx, dy]) => [dx * scale, dy * scale]) as [
+      const scale = maxLen > 1e-6 ? targetLen / maxLen : 0
+      const bVecs = raw.map(([dx, dy]) => [dx * scale, dy * scale]) as [
         [number, number], [number, number], [number, number],
       ]
       basis = {
-        vecs,
+        vecs: bVecs,
         depth: [va, vb, vc].map(depthOf) as [number, number, number],
         depthCue: [va, vb, vc].map(depthDot) as [number, number, number],
       }
     }
-    const next = { x, y, z, rh, depth, depthCue, basis }
+    const next = { vecs, x, y, z, rh, depth, depthCue, basis }
     setAxisDirs(next)
     return next
   }
@@ -3742,7 +3779,11 @@ export default function Moleculer({ docId }: { docId: string }) {
   // and scene fields back, so those must be ignored (otherwise they would
   // rebuild the scene twice and wipe density/ellipsoid geometry).
   const moleculeDocRaw = useProjectStore((s) => s.docs[docId]?.molecule)
-  const moleculeDoc = readMoleculeFields(moleculeDocRaw)
+  // Memoize on the store reference: readMoleculeFields builds a fresh object
+  // every call, which would make the external-change effect below fire on
+  // EVERY render and revert in-progress slider edits before their pointerUp
+  // persistence lands.
+  const moleculeDoc = useMemo(() => readMoleculeFields(moleculeDocRaw), [moleculeDocRaw])
   useEffect(() => {
     if (!moleculeDoc || viewerRef.current == null) return
     const ownText = savedModel.current.text === moleculeDoc.text
@@ -3844,7 +3885,17 @@ export default function Moleculer({ docId }: { docId: string }) {
   const onColorScheme = (val: ColorScheme) => { setView({ colorScheme: val }); applyAllStyles(viewerRef.current); rebuildScene(); persistView() }
   const onUniformColor = (c: string) => { setView({ uniformColor: c }); applyAllStyles(viewerRef.current); rebuildScene(); persistView() }
   const onToggleUnitCell = () => { const next = !ui.showUnitCell; setView({ showUnitCell: next }); rebuildScene(); persistView() }
-  const onToggleAxes = () => { const next = !ui.showAxes; setView({ showAxes: next }); rebuildScene(); persistView() }
+  const onToggleAxes = () => {
+    const next = !ui.showAxes
+    setView({ showAxes: next })
+    if (next) computeAxisDirs()
+    rebuildScene()
+    persistView()
+  }
+  const onAxesScale = (s: number) => {
+    setView({ axesScale: clampAxesScale(s) })
+    if (viewRef.current?.showAxes) computeAxisDirs()
+  }
   const onToggleBoundaryAtoms = () => {
     const next = !ui.showBoundaryAtoms
     setView({ showBoundaryAtoms: next })
@@ -5853,9 +5904,20 @@ export default function Moleculer({ docId }: { docId: string }) {
                   </div>
                 )}
                 <label className="panel-check">
-                  <input type="checkbox" checked={ui.showAxes} onChange={onToggleAxes} />
+                  <input type="checkbox" data-testid="display-show-axes" checked={ui.showAxes} onChange={onToggleAxes} />
                   {t('moleculer.showAxes')}
                 </label>
+                {ui.showAxes && (
+                  <>
+                    <div className="panel-label">{t('moleculer.display.axesScale')} · {ui.axesScale.toFixed(1)}×</div>
+                    <input
+                      type="range" data-testid="display-axes-scale"
+                      min={MIN_AXES_SCALE} max={MAX_AXES_SCALE} step={0.1} value={ui.axesScale}
+                      onChange={(e) => onAxesScale(Number(e.target.value))}
+                      {...persistSliderProps}
+                    />
+                  </>
+                )}
                 <label className="panel-check">
                   <input type="checkbox" data-testid="display-boundary-atoms" checked={ui.showBoundaryAtoms} onChange={onToggleBoundaryAtoms} />
                   {t('moleculer.display.boundaryAtoms')}
@@ -6063,9 +6125,9 @@ export default function Moleculer({ docId }: { docId: string }) {
                   ['c', axisDirs.basis.vecs[2], axisDirs.basis.depth[2]],
                 ] as const)
               : ([
-                  ['X', axisDirs.x, axisDirs.depth[0]],
-                  ['Y', axisDirs.y, axisDirs.depth[1]],
-                  ['Z', axisDirs.z, axisDirs.depth[2]],
+                  ['X', axisDirs.vecs[0], axisDirs.depth[0]],
+                  ['Y', axisDirs.vecs[1], axisDirs.depth[1]],
+                  ['Z', axisDirs.vecs[2], axisDirs.depth[2]],
                 ] as const)
             // Lit cylinder + cone palette (VESTA-style compass shading).
             const palette = [
@@ -6073,20 +6135,35 @@ export default function Moleculer({ docId }: { docId: string }) {
               { base: '#46a758', light: '#9be4a8', dark: '#1d642a' },
               { base: '#3b82f6', light: '#9cc5ff', dark: '#17449c' },
             ] as const
-            const L = axisDirs.basis ? 1 : 26
-            const ends = axes.map(([, d]) => [32 + d[0] * L, 32 + d[1] * L] as const)
+            // Uniform compass scale: everything (shaft length, thickness,
+            // arrowhead, labels, origin) scales together so the VESTA look is
+            // preserved at any user-selected size.
+            const k = clampAxesScale(ui.axesScale)
+            const S = 64 * k
+            const C = S / 2
+            // vecs are already scaled in px (with true foreshortening) by
+            // computeAxisDirs using the same axesScale.
+            const ends = axes.map(([, d]) => [C + d[0], C + d[1]] as const)
             // Continuous depth [-1, 1]: far axes fade/thin, near axes brighten
             // and thicken, with real back-to-front occlusion (VESTA depth cue).
             const depthCue = axisDirs.basis?.depthCue ?? axisDirs.depthCue
+            // Only collapse to an ⊙/⊗ glyph when the axis is *genuinely* along
+            // the line of sight (within ~2.6°). A small absolute-pixel threshold
+            // made slightly tilted views look like the axis "snapped" to the
+            // centre; continuous foreshortening now preserves the true angle.
+            const PARALLEL_COS = 0.999
             const collapsed = axes
-              .map((_, i) => Math.hypot(ends[i][0] - 32, ends[i][1] - 32) < 4 ? i : -1)
+              .map((_, i) => {
+                const len = Math.hypot(ends[i][0] - C, ends[i][1] - C)
+                return Math.abs(depthCue[i]) > PARALLEL_COS || len < 1.2 * k ? i : -1
+              })
               .filter((i) => i >= 0)
             // Spread ⊙/⊗ glyphs around the origin when several axes collapse
             // along the line of sight, so they never stack on top of each other.
             const glyphPos = (i: number): [number, number] => {
-              if (collapsed.length <= 1) return [32, 32]
+              if (collapsed.length <= 1) return [C, C]
               const ang = -Math.PI / 2 + (collapsed.indexOf(i) * 2 * Math.PI) / collapsed.length
-              return [32 + Math.cos(ang) * 11, 32 + Math.sin(ang) * 11]
+              return [C + Math.cos(ang) * 11 * k, C + Math.sin(ang) * 11 * k]
             }
             // SVG z-order = DOM order: paint far axes first, near axes last so
             // the nearer arrow genuinely occludes the farther one (3D depth).
@@ -6095,48 +6172,48 @@ export default function Moleculer({ docId }: { docId: string }) {
               const [name, , depth] = axes[i]
               const pal = palette[i]
               const [ex, ey] = ends[i]
-              const len = Math.hypot(ex - 32, ey - 32)
+              const len = Math.hypot(ex - C, ey - C)
               const depthF = (depthCue[i] + 1) / 2
               const opacity = 0.68 + 0.32 * depthF
-              const shaftW = 3.2 + 1.5 * depthF
+              const shaftW = (3.2 + 1.5 * depthF) * k
               // An axis along the line of sight has no 2D direction;
               // show a shaded ⊙ (toward viewer) / ⊗ (away) disc instead.
-              if (len < 4) {
+              if (collapsed.includes(i)) {
                 const [gx, gy] = glyphPos(i)
                 const toward = depth >= 0
                 const out = collapsed.length > 1
-                  ? Math.atan2(gy - 32, gx - 32)
+                  ? Math.atan2(gy - C, gx - C)
                   : (i - 1) * 0.9 - Math.PI / 2
                 return (
                   <g key={name} data-axis={name} data-depth={depthCue[i]} data-foreshortened="1" opacity={opacity}>
-                    <circle cx={gx} cy={gy} r="5.4" fill={`url(#${axesUid}-orb)`} stroke={pal.dark} strokeWidth="1.2" />
-                    <circle cx={gx} cy={gy} r="4.2" fill="none" stroke={pal.base} strokeWidth="1.6" />
+                    <circle cx={gx} cy={gy} r={5.4 * k} fill={`url(#${axesUid}-orb)`} stroke={pal.dark} strokeWidth={1.2 * k} />
+                    <circle cx={gx} cy={gy} r={4.2 * k} fill="none" stroke={pal.base} strokeWidth={1.6 * k} />
                     {toward
-                      ? <circle cx={gx} cy={gy} r="1.9" fill={pal.base} />
+                      ? <circle cx={gx} cy={gy} r={1.9 * k} fill={pal.base} />
                       : <path
-                          d={`M${gx - 2.3},${gy - 2.3} L${gx + 2.3},${gy + 2.3} M${gx + 2.3},${gy - 2.3} L${gx - 2.3},${gy + 2.3}`}
-                          stroke={pal.dark} strokeWidth="1.6" strokeLinecap="round" />}
+                          d={`M${gx - 2.3 * k},${gy - 2.3 * k} L${gx + 2.3 * k},${gy + 2.3 * k} M${gx + 2.3 * k},${gy - 2.3 * k} L${gx - 2.3 * k},${gy + 2.3 * k}`}
+                          stroke={pal.dark} strokeWidth={1.6 * k} strokeLinecap="round" />}
                     <text
-                      x={gx + Math.cos(out) * 11} y={gy + Math.sin(out) * 11 + 3}
-                      fontSize="12" fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                      x={gx + Math.cos(out) * 11 * k} y={gy + Math.sin(out) * 11 * k + 3 * k}
+                      fontSize={12 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
                       fill={pal.base} textAnchor="middle"
-                      paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2.2"
+                      paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
                     >
                       {name}
                     </text>
                   </g>
                 )
               }
-              const ux = (ex - 32) / len
-              const uy = (ey - 32) / len
+              const ux = (ex - C) / (len || 1)
+              const uy = (ey - C) / (len || 1)
               const px = -uy
               const py = ux
-              const head = Math.min(7.5, len * 0.42)
-              const wing = Math.min(4.2, head * 0.62)
+              const head = Math.min(7.5 * k, len * 0.42)
+              const wing = Math.min(4.2 * k, head * 0.62)
               const shaftEndX = ex - ux * (head * 0.72)
               const shaftEndY = ey - uy * (head * 0.72)
-              const mx = (32 + shaftEndX) / 2
-              const my = (32 + shaftEndY) / 2
+              const mx = (C + shaftEndX) / 2
+              const my = (C + shaftEndY) / 2
               const gradId = `${axesUid}-ax-${i}`
               const coneL = `${ex - ux * head + px * wing},${ey - uy * head + py * wing}`
               const coneR = `${ex - ux * head - px * wing},${ey - uy * head - py * wing}`
@@ -6157,35 +6234,54 @@ export default function Moleculer({ docId }: { docId: string }) {
                   </defs>
                   {/* Dark rim + lit cylinder shaft (the second line carries the
                       true tip coordinates used by the geometry checks). */}
-                  <line x1={32} y1={32} x2={shaftEndX} y2={shaftEndY}
-                    stroke={pal.dark} strokeWidth={shaftW + 1.2} strokeLinecap="round" />
-                  <line x1={32} y1={32} x2={ex} y2={ey} data-axis-line="1"
+                  <line x1={C} y1={C} x2={shaftEndX} y2={shaftEndY}
+                    stroke={pal.dark} strokeWidth={shaftW + 1.2 * k} strokeLinecap="round" />
+                  <line x1={C} y1={C} x2={ex} y2={ey} data-axis-line="1"
                     stroke={`url(#${gradId})`} strokeWidth={shaftW} strokeLinecap="round" />
                   {/* Two-facet cone arrowhead: light facet + shaded facet. */}
                   <polygon points={`${ex},${ey} ${coneL} ${baseC}`} fill={pal.light}
-                    stroke={pal.dark} strokeWidth="0.6" strokeLinejoin="round" />
+                    stroke={pal.dark} strokeWidth={0.6 * k} strokeLinejoin="round" />
                   <polygon points={`${ex},${ey} ${baseC} ${coneR}`} fill={pal.base}
-                    stroke={pal.dark} strokeWidth="0.6" strokeLinejoin="round" />
+                    stroke={pal.dark} strokeWidth={0.6 * k} strokeLinejoin="round" />
                   <text
-                    x={ex + ux * 7} y={ey + uy * 7 + 3}
-                    fontSize="12" fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                    x={ex + ux * 7 * k} y={ey + uy * 7 * k + 3 * k}
+                    fontSize={12 * k} fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
                     fill={pal.base} textAnchor="middle"
-                    paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2.2"
+                    paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
                   >
                     {name}
                   </text>
                 </g>
               )
             }
+            // The origin sits at depth 0 in the compass: paint it *between* far
+            // and near axes, so it is occluded by arrows pointing toward the
+            // viewer and itself occludes arrows pointing away — real depth cue.
+            const originNode = (
+              <circle key="__origin" data-axis-origin="1" cx={C} cy={C} r={2.2 * k}
+                fill={`url(#${axesUid}-orb)`} stroke="#6b727c" strokeWidth={0.8 * k} />
+            )
+            const paintItems: Array<ReturnType<typeof renderAxis>> = []
+            let originPlaced = false
+            for (const i of paintOrder) {
+              if (!originPlaced && depthCue[i] >= 0) {
+                paintItems.push(originNode)
+                originPlaced = true
+              }
+              paintItems.push(renderAxis(i))
+            }
+            if (!originPlaced) paintItems.push(originNode)
             return (
               <div
                 className="mol-axes"
                 data-testid="moleculer-coordinate-axes"
                 data-mode={axisDirs.basis ? 'lattice' : 'cartesian'}
                 data-handedness="right"
+                data-scale={k}
+                style={{ width: S, height: S }}
                 title={t(axisDirs.basis ? 'moleculer.coordAxesLattice' : 'moleculer.coordAxes')}
               >
-                <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+                <svg width={S} height={S} viewBox={`0 0 ${S} ${S}`} aria-hidden>
                   <defs>
                     <radialGradient id={`${axesUid}-orb`} cx="35%" cy="30%" r="70%">
                       <stop offset="0%" stopColor="#ffffff" />
@@ -6193,8 +6289,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                       <stop offset="100%" stopColor="#7b828c" />
                     </radialGradient>
                   </defs>
-                  {paintOrder.map(renderAxis)}
-                  <circle cx="32" cy="32" r="2.6" fill={`url(#${axesUid}-orb)`} stroke="#6b727c" strokeWidth="0.8" />
+                  {paintItems}
                 </svg>
               </div>
             )

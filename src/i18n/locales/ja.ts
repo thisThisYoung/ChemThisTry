@@ -489,6 +489,7 @@ const ja = {
   'moleculer.display.transparentBg': '背景透明',
   'moleculer.display.boundaryAtoms': '境界原子を表示',
   'moleculer.display.spinSpeed': '回転速度',
+  'moleculer.display.axesScale': '座標軸のサイズ',
   // Moleculer measurements help
   'moleculer.measure.help':
     '原子をクリックして選択/選択解除（赤色ハイライト）。マウス：中ボタン = 回転 · Shift+中ボタン/右ボタン = パン · Alt+中ボタン = ビューリセット · ホイール = ズーム。トラックパッド：2本指 = 回転 · ピンチ = ズーム · Shift+2本指 = パン。',

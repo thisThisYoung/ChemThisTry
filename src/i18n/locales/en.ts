@@ -530,6 +530,7 @@ const en = {
   'moleculer.display.transparentBg': 'Transparent background',
   'moleculer.display.boundaryAtoms': 'Show boundary atoms',
   'moleculer.display.spinSpeed': 'Spin speed',
+  'moleculer.display.axesScale': 'Axes size',
   'moleculer.display.cellLineWidth': 'Cell line width',
   // Moleculer trajectory & charge density
   'moleculer.trajectory': 'Trajectory',

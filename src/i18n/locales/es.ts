@@ -489,6 +489,7 @@ const es = {
   'moleculer.display.transparentBg': 'Fondo transparente',
   'moleculer.display.boundaryAtoms': 'Mostrar átomos de borde',
   'moleculer.display.spinSpeed': 'Velocidad de rotación',
+  'moleculer.display.axesScale': 'Tamaño de ejes',
   // Moleculer measurements help
   'moleculer.measure.help':
     'Haga clic en un átomo para seleccionar/deseleccionar (resaltado en rojo). Ratón: Botón central = rotar · Shift+Central / Derecho = desplazar · Alt+Central = restablecer vista · Rueda = zoom. Panel táctil: dos dedos = rotar · pellizcar = zoom · Shift+dos dedos = desplazar.',

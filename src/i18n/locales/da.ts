@@ -489,6 +489,7 @@ const da = {
   'moleculer.display.transparentBg': 'Gennemsigtig baggrund',
   'moleculer.display.boundaryAtoms': 'Vis grænseatomer',
   'moleculer.display.spinSpeed': 'Rotationshastighed',
+  'moleculer.display.axesScale': 'Akse-størrelse',
   // Moleculer measurements help
   'moleculer.measure.help':
     'Klik på et atom for at vælge/fravælge (fremhævet i rødt). Mus: Midterknap = roter · Shift+Midterknap / Højre = panorer · Alt+Midterknap = nulstil visning · Hjul = zoom. Pegefelt: to fingre = roter · klem = zoom · Shift+to fingre = panorer.',

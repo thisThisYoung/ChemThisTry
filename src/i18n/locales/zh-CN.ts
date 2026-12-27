@@ -621,6 +621,7 @@ const zhCN = {
   'moleculer.display.transparentBg': '透明背景',
   'moleculer.display.boundaryAtoms': '显示边界原子',
   'moleculer.display.spinSpeed': '旋转速度',
+  'moleculer.display.axesScale': '坐标轴大小',
   'moleculer.display.cellLineWidth': '晶胞线宽',
   // Moleculer trajectory & charge density
   'moleculer.trajectory': '轨迹动画',
