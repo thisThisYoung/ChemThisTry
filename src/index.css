@@ -1049,7 +1049,7 @@ select {
   position: absolute;
   left: 10px;
   bottom: 10px;
-  /* Width/height are set inline from the user's axesScale (default 1.4 → 90px). */
+  /* Width/height are set inline from the user's axesScale (default 2.0 → 128px). */
   padding: 0;
   pointer-events: none;
   z-index: 6;

@@ -297,9 +297,9 @@ interface ViewState {
 }
 
 /** User-adjustable size of the coordinate-axes compass; 1.0 = original 64px box. */
-const DEFAULT_AXES_SCALE = 1.4
+const DEFAULT_AXES_SCALE = 2.0
 const MIN_AXES_SCALE = 0.6
-const MAX_AXES_SCALE = 2.4
+const MAX_AXES_SCALE = 3.0
 const clampAxesScale = (s: number): number =>
   Math.max(MIN_AXES_SCALE, Math.min(MAX_AXES_SCALE, Number.isFinite(s) ? s : DEFAULT_AXES_SCALE))
 
@@ -3305,32 +3305,27 @@ export default function Moleculer({ docId }: { docId: string }) {
     try {
       const q = mv.rotationGroup.quaternion
       av.rotationGroup.quaternion.copy(q)
-      // An axis pointing nearly along the view direction projects its label
-      // close to the origin. Pick the screen direction for "O" that stays
-      // farthest from all three 3D axis labels at the current orientation.
+      // When an axis points nearly along the view direction, its 3D label
+      // projects onto the origin. Nudge foreshortened axis labels outward in
+      // the view plane (converted back to model space) so they stay legible.
       const labels: any[] = av.labels || []
-      const oLabel = labels.find((l) => l.text === 'O')
-      if (oLabel) {
-        const qv = { x: q.x, y: q.y, z: q.z, w: q.w }
-        const qInv = { x: -q.x, y: -q.y, z: -q.z, w: q.w }
-        const axisPts = labels
-          .filter((l) => l.text !== 'O')
-          .map((l) => rotateByQuat(qv, l.sprite.position.x, l.sprite.position.y, l.sprite.position.z))
-        const r = 1.25
-        let best = { sx: -r * 0.707, sy: -r * 0.707 }
-        let bestScore = -Infinity
-        for (let i = 0; i < 8; i++) {
-          const a = (i * Math.PI) / 4 + Math.PI / 8
-          const sx = Math.cos(a) * r, sy = Math.sin(a) * r
-          const minD = axisPts.reduce((m, p) => Math.min(m, Math.hypot(sx - p.x, sy - p.y)), Infinity)
-          const bias = (sx < 0 ? 0.04 : 0) + (sy < 0 ? 0.04 : 0)
-          if (minD + bias > bestScore) {
-            bestScore = minD + bias
-            best = { sx, sy }
-          }
+      const shapes: any[] = av.shapes || []
+      const qInv = { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+      for (let i = 0; i < 3; i++) {
+        const label = labels[i]
+        const end = shapes[i]?.stylespec?.end
+        if (!label || !end) continue
+        const e = rotateByQuat(q, end.x, end.y, end.z)
+        const L = Math.hypot(e.x, e.y)
+        const push = Math.max(0, 0.9 - L) * 1.1
+        let ux = L > 0.05 ? e.x / L : 0
+        let uy = L > 0.05 ? e.y / L : 0
+        if (L <= 0.05) {
+          const a = [-Math.PI / 4, (3 * Math.PI) / 4, -Math.PI / 2][i] ?? -Math.PI / 2
+          ux = Math.cos(a); uy = Math.sin(a)
         }
-        const p = rotateByQuat(qInv, best.sx, best.sy, 0)
-        oLabel.sprite.position.set(p.x, p.y, p.z)
+        const p = rotateByQuat(qInv, ux * push, uy * push, 0)
+        label.sprite.position.set(end.x * 1.18 + p.x, end.y * 1.18 + p.y, end.z * 1.18 + p.z)
       }
       av.render()
     } catch {}
@@ -3358,18 +3353,14 @@ export default function Moleculer({ docId }: { docId: string }) {
           color: colors[i], radius: 0.09, radiusRatio: 2.4, mid: 0.72,
         })
         av.addLabel(names[i], {
-          position: { x: end.x * 1.22, y: end.y * 1.22, z: end.z * 1.22 },
-          font: 'sans-serif', fontSize: Math.round(11 * k), fontColor: colors[i],
+          position: { x: end.x * 1.18, y: end.y * 1.18, z: end.z * 1.18 },
+          font: 'sans-serif', fontSize: Math.round(10 * k), fontColor: colors[i],
           showBackground: false, inFront: true, alignment: 'center',
         })
       }
-      // Lit 3D origin sphere so the shared arrow root reads with real depth.
-      av.addSphere({ center: { x: 0, y: 0, z: 0 }, radius: 0.15, color: '#b8c0cc' })
-      av.addLabel('O', {
-        position: { x: -0.45, y: -0.45, z: -0.45 },
-        font: 'sans-serif', fontSize: Math.round(9 * k), fontColor: '#64748b',
-        showBackground: false, inFront: true, alignment: 'center',
-      })
+      // Lit 3D origin sphere so the shared arrow root reads with real depth;
+      // no "O" text label (VESTA compass shows only the three axis letters).
+      av.addSphere({ center: { x: 0, y: 0, z: 0 }, radius: 0.16, color: '#b8c0cc' })
       // 3Dmol paints label textures at 1x CSS pixels regardless of display DPR,
       // so on HiDPI screens the letters get upscaled and look blurry. Redraw
       // every compass label at s× resolution and shrink its sprite scale by 1/s
@@ -3390,10 +3381,10 @@ export default function Moleculer({ docId }: { docId: string }) {
         try { oldTex?.dispose?.() } catch {}
       }
       // 3Dmol orthographic camera uses right = center * tan(fov°) (not fov/2).
-      // center ≈ 13.7 -> half-width ≈ 5 world units, so the 3-unit arrows
-      // occupy ~60% of the compass half-box; the 64 × axesScale CSS px box
+      // center ≈ 12.1 -> half-width ≈ 4.4 world units, so the 3-unit arrows
+      // occupy ~68% of the compass half-box; the 64 × axesScale CSS px box
       // sets the on-screen size, not the 3D zoom.
-      const halfW = 5.0
+      const halfW = 4.4
       const center = halfW / Math.tan(Math.PI / 180 * (av.fov || 20))
       av.rotationGroup.position.z = av.CAMERA_Z - center
       av.modelGroup.position.set(0, 0, 0)
