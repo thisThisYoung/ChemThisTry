@@ -1059,6 +1059,7 @@ select {
    to bleed just outside the 64x64 viewBox instead of being clipped. */
 .mol-axes svg {
   overflow: visible;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.28));
 }
 .viewer-panel .viewer-collapse {
   left: -1px;

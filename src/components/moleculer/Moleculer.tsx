@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
 import ViewerFrame, { ToolButton, ViewerStatusBar, ExtraInfoButton } from '../workspace/ViewerFrame'
 import { PortalFlyout } from '../workspace/PortalFlyout'
 import { useCanvasExport, moleculerLinkBus } from '../../lib/canvasExport'
@@ -1214,16 +1214,22 @@ export default function Moleculer({ docId }: { docId: string }) {
   // turn it into a left-handed one.
   type AxisDirs = {
     x: [number, number]; y: [number, number]; z: [number, number]; rh: boolean
-    /** +1 = world X/Y/Z points toward the viewer, -1 = away. */
+    /** +1 = world X/Y/Z points toward the viewer, -1 = away (for ⊙/⊗ glyphs). */
     depth: [number, number, number]
+    /** Continuous depth in [-1, 1] for VESTA-style depth cueing / occlusion. */
+    depthCue: [number, number, number]
     basis?: {
       vecs: [[number, number], [number, number], [number, number]]
       /** +1 = basis vector points toward the viewer, -1 = away (for ⊙/⊗ glyphs). */
       depth: [number, number, number]
+      /** Continuous depth in [-1, 1] along the right-handed cell basis. */
+      depthCue: [number, number, number]
     }
   }
   const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
   const [axisDirs, setAxisDirs] = useState<AxisDirs | null>(null)
+  // Unique prefix for the shaded 3D axis gradients (multiple viewers can mount).
+  const axesUid = useId().replace(/:/g, '')
   const consoleLog = useConsoleStore((s) => s.log)
 
   // Export dialog state
@@ -3219,10 +3225,15 @@ export default function Moleculer({ docId }: { docId: string }) {
       const L = Math.hypot(r.x, r.y, r.z) || 1
       viewDir = [r.x / L, r.y / L, r.z / L]
     }
-    const depthOf = (b: number[]): 1 | -1 => viewDir
-      ? (b[0] * viewDir[0] + b[1] * viewDir[1] + b[2] * viewDir[2] >= 0 ? 1 : -1)
-      : 1
-    const depth = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(depthOf) as [number, number, number]
+    const depthDot = (b: number[]): number => {
+      if (!viewDir) return 0
+      const L = Math.hypot(b[0], b[1], b[2]) || 1
+      return (b[0] * viewDir[0] + b[1] * viewDir[1] + b[2] * viewDir[2]) / L
+    }
+    const depthOf = (b: number[]): 1 | -1 => depthDot(b) >= 0 ? 1 : -1
+    const cartBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    const depth = cartBasis.map(depthOf) as [number, number, number]
+    const depthCue = cartBasis.map(depthDot) as [number, number, number]
     // Periodic structure: the coordinate axes follow the unit-cell basis
     // vectors a/b/c (direction AND relative length), so the triad matches the
     // edges of the drawn box even for triclinic / hexagonal cells.
@@ -3239,9 +3250,10 @@ export default function Moleculer({ docId }: { docId: string }) {
       basis = {
         vecs,
         depth: [va, vb, vc].map(depthOf) as [number, number, number],
+        depthCue: [va, vb, vc].map(depthDot) as [number, number, number],
       }
     }
-    const next = { x, y, z, rh, depth, basis }
+    const next = { x, y, z, rh, depth, depthCue, basis }
     setAxisDirs(next)
     return next
   }
@@ -6046,17 +6058,26 @@ export default function Moleculer({ docId }: { docId: string }) {
             // at a right-handed frame from behind is still right-handed.
             const axes = axisDirs.basis
               ? ([
-                  ['a', axisDirs.basis.vecs[0], axisDirs.basis.depth[0], '#e5484d'],
-                  ['b', axisDirs.basis.vecs[1], axisDirs.basis.depth[1], '#46a758'],
-                  ['c', axisDirs.basis.vecs[2], axisDirs.basis.depth[2], '#3b82f6'],
+                  ['a', axisDirs.basis.vecs[0], axisDirs.basis.depth[0]],
+                  ['b', axisDirs.basis.vecs[1], axisDirs.basis.depth[1]],
+                  ['c', axisDirs.basis.vecs[2], axisDirs.basis.depth[2]],
                 ] as const)
               : ([
-                  ['X', axisDirs.x, axisDirs.depth[0], '#e5484d'],
-                  ['Y', axisDirs.y, axisDirs.depth[1], '#46a758'],
-                  ['Z', axisDirs.z, axisDirs.depth[2], '#3b82f6'],
+                  ['X', axisDirs.x, axisDirs.depth[0]],
+                  ['Y', axisDirs.y, axisDirs.depth[1]],
+                  ['Z', axisDirs.z, axisDirs.depth[2]],
                 ] as const)
+            // Lit cylinder + cone palette (VESTA-style compass shading).
+            const palette = [
+              { base: '#e5484d', light: '#ff9a9e', dark: '#8e1e22' },
+              { base: '#46a758', light: '#9be4a8', dark: '#1d642a' },
+              { base: '#3b82f6', light: '#9cc5ff', dark: '#17449c' },
+            ] as const
             const L = axisDirs.basis ? 1 : 26
             const ends = axes.map(([, d]) => [32 + d[0] * L, 32 + d[1] * L] as const)
+            // Continuous depth [-1, 1]: far axes fade/thin, near axes brighten
+            // and thicken, with real back-to-front occlusion (VESTA depth cue).
+            const depthCue = axisDirs.basis?.depthCue ?? axisDirs.depthCue
             const collapsed = axes
               .map((_, i) => Math.hypot(ends[i][0] - 32, ends[i][1] - 32) < 4 ? i : -1)
               .filter((i) => i >= 0)
@@ -6067,6 +6088,95 @@ export default function Moleculer({ docId }: { docId: string }) {
               const ang = -Math.PI / 2 + (collapsed.indexOf(i) * 2 * Math.PI) / collapsed.length
               return [32 + Math.cos(ang) * 11, 32 + Math.sin(ang) * 11]
             }
+            // SVG z-order = DOM order: paint far axes first, near axes last so
+            // the nearer arrow genuinely occludes the farther one (3D depth).
+            const paintOrder = [0, 1, 2].sort((a, b) => depthCue[a] - depthCue[b])
+            const renderAxis = (i: number) => {
+              const [name, , depth] = axes[i]
+              const pal = palette[i]
+              const [ex, ey] = ends[i]
+              const len = Math.hypot(ex - 32, ey - 32)
+              const depthF = (depthCue[i] + 1) / 2
+              const opacity = 0.68 + 0.32 * depthF
+              const shaftW = 3.2 + 1.5 * depthF
+              // An axis along the line of sight has no 2D direction;
+              // show a shaded ⊙ (toward viewer) / ⊗ (away) disc instead.
+              if (len < 4) {
+                const [gx, gy] = glyphPos(i)
+                const toward = depth >= 0
+                const out = collapsed.length > 1
+                  ? Math.atan2(gy - 32, gx - 32)
+                  : (i - 1) * 0.9 - Math.PI / 2
+                return (
+                  <g key={name} data-axis={name} data-depth={depthCue[i]} data-foreshortened="1" opacity={opacity}>
+                    <circle cx={gx} cy={gy} r="5.4" fill={`url(#${axesUid}-orb)`} stroke={pal.dark} strokeWidth="1.2" />
+                    <circle cx={gx} cy={gy} r="4.2" fill="none" stroke={pal.base} strokeWidth="1.6" />
+                    {toward
+                      ? <circle cx={gx} cy={gy} r="1.9" fill={pal.base} />
+                      : <path
+                          d={`M${gx - 2.3},${gy - 2.3} L${gx + 2.3},${gy + 2.3} M${gx + 2.3},${gy - 2.3} L${gx - 2.3},${gy + 2.3}`}
+                          stroke={pal.dark} strokeWidth="1.6" strokeLinecap="round" />}
+                    <text
+                      x={gx + Math.cos(out) * 11} y={gy + Math.sin(out) * 11 + 3}
+                      fontSize="12" fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                      fill={pal.base} textAnchor="middle"
+                      paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2.2"
+                    >
+                      {name}
+                    </text>
+                  </g>
+                )
+              }
+              const ux = (ex - 32) / len
+              const uy = (ey - 32) / len
+              const px = -uy
+              const py = ux
+              const head = Math.min(7.5, len * 0.42)
+              const wing = Math.min(4.2, head * 0.62)
+              const shaftEndX = ex - ux * (head * 0.72)
+              const shaftEndY = ey - uy * (head * 0.72)
+              const mx = (32 + shaftEndX) / 2
+              const my = (32 + shaftEndY) / 2
+              const gradId = `${axesUid}-ax-${i}`
+              const coneL = `${ex - ux * head + px * wing},${ey - uy * head + py * wing}`
+              const coneR = `${ex - ux * head - px * wing},${ey - uy * head - py * wing}`
+              const baseC = `${ex - ux * head},${ey - uy * head}`
+              return (
+                <g key={name} data-axis={name} data-depth={depthCue[i]} opacity={opacity}>
+                  <defs>
+                    {/* Perpendicular highlight gradient gives the shaft a lit
+                        cylindrical cross-section instead of a flat 2D line. */}
+                    <linearGradient id={gradId} gradientUnits="userSpaceOnUse"
+                      x1={mx + px * shaftW / 2} y1={my + py * shaftW / 2}
+                      x2={mx - px * shaftW / 2} y2={my - py * shaftW / 2}>
+                      <stop offset="0%" stopColor={pal.dark} />
+                      <stop offset="30%" stopColor={pal.light} />
+                      <stop offset="62%" stopColor={pal.base} />
+                      <stop offset="100%" stopColor={pal.dark} />
+                    </linearGradient>
+                  </defs>
+                  {/* Dark rim + lit cylinder shaft (the second line carries the
+                      true tip coordinates used by the geometry checks). */}
+                  <line x1={32} y1={32} x2={shaftEndX} y2={shaftEndY}
+                    stroke={pal.dark} strokeWidth={shaftW + 1.2} strokeLinecap="round" />
+                  <line x1={32} y1={32} x2={ex} y2={ey} data-axis-line="1"
+                    stroke={`url(#${gradId})`} strokeWidth={shaftW} strokeLinecap="round" />
+                  {/* Two-facet cone arrowhead: light facet + shaded facet. */}
+                  <polygon points={`${ex},${ey} ${coneL} ${baseC}`} fill={pal.light}
+                    stroke={pal.dark} strokeWidth="0.6" strokeLinejoin="round" />
+                  <polygon points={`${ex},${ey} ${baseC} ${coneR}`} fill={pal.base}
+                    stroke={pal.dark} strokeWidth="0.6" strokeLinejoin="round" />
+                  <text
+                    x={ex + ux * 7} y={ey + uy * 7 + 3}
+                    fontSize="12" fontWeight={700} fontStyle="italic" fontFamily="Georgia, 'Times New Roman', serif"
+                    fill={pal.base} textAnchor="middle"
+                    paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2.2"
+                  >
+                    {name}
+                  </text>
+                </g>
+              )
+            }
             return (
               <div
                 className="mol-axes"
@@ -6076,65 +6186,15 @@ export default function Moleculer({ docId }: { docId: string }) {
                 title={t(axisDirs.basis ? 'moleculer.coordAxesLattice' : 'moleculer.coordAxes')}
               >
                 <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
-                  <circle cx="32" cy="32" r="2.2" fill="var(--text-tertiary)" />
-                  {axes.map(([name, , depth, col], i) => {
-                    const [ex, ey] = ends[i]
-                    const len = Math.hypot(ex - 32, ey - 32)
-                    // An axis along the line of sight has no 2D direction;
-                    // show ⊙ (toward viewer) / ⊗ (away) with its label instead.
-                    if (len < 4) {
-                      const [gx, gy] = glyphPos(i)
-                      const toward = depth >= 0
-                      const out = collapsed.length > 1
-                        ? Math.atan2(gy - 32, gx - 32)
-                        : (i - 1) * 0.9 - Math.PI / 2
-                      return (
-                        <g key={name} data-axis={name} data-foreshortened="1">
-                          <circle cx={gx} cy={gy} r="5" fill="var(--bg-elevated)" stroke={col} strokeWidth="1.8" />
-                          {toward
-                            ? <circle cx={gx} cy={gy} r="1.8" fill={col} />
-                            : <path
-                                d={`M${gx - 2.4},${gy - 2.4} L${gx + 2.4},${gy + 2.4} M${gx + 2.4},${gy - 2.4} L${gx - 2.4},${gy + 2.4}`}
-                                stroke={col} strokeWidth="1.5" />}
-                          <text
-                            x={gx + Math.cos(out) * 10} y={gy + Math.sin(out) * 10 + 3}
-                            fontSize="11" fontWeight={700} fill={col} textAnchor="middle"
-                            paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2"
-                          >
-                            {name}
-                          </text>
-                        </g>
-                      )
-                    }
-                    const ux = (ex - 32) / len
-                    const uy = (ey - 32) / len
-                    const px = -uy
-                    const py = ux
-                    // Thin open chevron arrowhead, matching the app's UI arrow
-                    // convention (no solid triangles).
-                    const head = Math.min(6, len * 0.45)
-                    const wing = Math.min(3.5, head * 0.62)
-                    const lx = ex - ux * head + px * wing
-                    const ly = ey - uy * head + py * wing
-                    const rx = ex - ux * head - px * wing
-                    const ry = ey - uy * head - py * wing
-                    return (
-                      <g key={name} data-axis={name}>
-                        <line x1={32} y1={32} x2={ex} y2={ey} stroke={col} strokeWidth="2" strokeLinecap="round" />
-                        <polyline
-                          points={`${lx},${ly} ${ex},${ey} ${rx},${ry}`}
-                          fill="none" stroke={col} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-                        />
-                        <text
-                          x={ex + ux * 6} y={ey + uy * 6 + 3}
-                          fontSize="11" fontWeight={700} fill={col} textAnchor="middle"
-                          paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth="2"
-                        >
-                          {name}
-                        </text>
-                      </g>
-                    )
-                  })}
+                  <defs>
+                    <radialGradient id={`${axesUid}-orb`} cx="35%" cy="30%" r="70%">
+                      <stop offset="0%" stopColor="#ffffff" />
+                      <stop offset="45%" stopColor="#d4d8de" />
+                      <stop offset="100%" stopColor="#7b828c" />
+                    </radialGradient>
+                  </defs>
+                  {paintOrder.map(renderAxis)}
+                  <circle cx="32" cy="32" r="2.6" fill={`url(#${axesUid}-orb)`} stroke="#6b727c" strokeWidth="0.8" />
                 </svg>
               </div>
             )
