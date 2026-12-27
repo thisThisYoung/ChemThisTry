@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
 import ViewerFrame, { ToolButton, ViewerStatusBar, ExtraInfoButton } from '../workspace/ViewerFrame'
 import { PortalFlyout } from '../workspace/PortalFlyout'
 import { useCanvasExport, moleculerLinkBus } from '../../lib/canvasExport'
@@ -950,6 +950,10 @@ export default function Moleculer({ docId }: { docId: string }) {
 
   const hostRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<any>(null)
+  // Dedicated transparent 3Dmol viewer for the bottom-left coordinate compass:
+  // real 3D cylinder+cone arrows (lit + depth-buffered), not a 2D SVG triad.
+  const compassHostRef = useRef<HTMLDivElement>(null)
+  const axesViewerRef = useRef<any>(null)
   const savedCamRef = useRef<number[] | undefined>(undefined)
   const fileRef = useRef<HTMLInputElement>(null)
   const modelRef = useRef<any>(null)
@@ -1241,9 +1245,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
   }
   const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
-  const [axisDirs, setAxisDirs] = useState<AxisDirs | null>(null)
-  // Unique prefix for the shaded 3D axis gradients (multiple viewers can mount).
-  const axesUid = useId().replace(/:/g, '')
   const consoleLog = useConsoleStore((s) => s.log)
 
   // Export dialog state
@@ -2528,10 +2529,9 @@ export default function Moleculer({ docId }: { docId: string }) {
     // on the expanded atom cluster so the box appears to move on screen.
     if (!keepCamera) v.zoomTo()
     v.render()
-    // zoomTo() changes the camera after rebuildScene's safeRender; refresh the
-    // screen-fixed axes once more so non-periodic models always show the triad
-    // immediately on load (and after switching periodic ↔ non-periodic).
-    if (viewRef.current?.showAxes) computeAxisDirs()
+    // Build/refresh the real 3D compass arrows once the periodic cell (or
+    // Cartesian mode) and final camera are known.
+    if (viewRef.current?.showAxes) rebuildAxes3D()
     setStatus('ready')
     setSourceText(text)
     setSrcFormat(null)
@@ -3290,9 +3290,96 @@ export default function Moleculer({ docId }: { docId: string }) {
         depthCue: [va, vb, vc].map(depthDot) as [number, number, number],
       }
     }
-    const next = { vecs, x, y, z, rh, depth, depthCue, basis }
-    setAxisDirs(next)
-    return next
+    return { vecs, x, y, z, rh, depth, depthCue, basis }
+  }
+
+  // ---- True 3D coordinate-axes compass (OpenGL cylinder + cone arrows) ----
+  // A second, transparent 3Dmol viewer pinned at the bottom-left renders real
+  // 3D arrow geometry with lighting, depth buffering and orthographic
+  // foreshortening. Its rotation quaternion tracks the main viewer, so the
+  // compass genuinely rotates in 3D space with the model.
+  const syncAxes3D = () => {
+    const av = axesViewerRef.current
+    const mv = viewerRef.current
+    if (!av || !mv) return
+    try {
+      const q = mv.rotationGroup.quaternion
+      av.rotationGroup.quaternion.copy(q)
+      // An axis pointing nearly along the view direction projects its label
+      // close to the origin. Pick the screen direction for "O" that stays
+      // farthest from all three 3D axis labels at the current orientation.
+      const labels: any[] = av.labels || []
+      const oLabel = labels.find((l) => l.text === 'O')
+      if (oLabel) {
+        const qv = { x: q.x, y: q.y, z: q.z, w: q.w }
+        const qInv = { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+        const axisPts = labels
+          .filter((l) => l.text !== 'O')
+          .map((l) => rotateByQuat(qv, l.sprite.position.x, l.sprite.position.y, l.sprite.position.z))
+        const r = 1.25
+        let best = { sx: -r * 0.707, sy: -r * 0.707 }
+        let bestScore = -Infinity
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4 + Math.PI / 8
+          const sx = Math.cos(a) * r, sy = Math.sin(a) * r
+          const minD = axisPts.reduce((m, p) => Math.min(m, Math.hypot(sx - p.x, sy - p.y)), Infinity)
+          const bias = (sx < 0 ? 0.04 : 0) + (sy < 0 ? 0.04 : 0)
+          if (minD + bias > bestScore) {
+            bestScore = minD + bias
+            best = { sx, sy }
+          }
+        }
+        const p = rotateByQuat(qInv, best.sx, best.sy, 0)
+        oLabel.sprite.position.set(p.x, p.y, p.z)
+      }
+      av.render()
+    } catch {}
+  }
+  const rebuildAxes3D = () => {
+    const av = axesViewerRef.current
+    if (!av) return
+    try {
+      av.removeAllLabels()
+      av.removeAllShapes()
+      const k = clampAxesScale(viewRef.current?.axesScale ?? DEFAULT_AXES_SCALE)
+      const cell = cellRef.current
+      const periodic = !!(cell && isValidCell(cell))
+      const vecs: V3[] = periodic ? cellToVectors(cell!) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+      const names = periodic ? ['a', 'b', 'c'] : ['X', 'Y', 'Z']
+      const colors = ['#e5484d', '#46a758', '#3b82f6']
+      const targetLen = 3
+      const maxLen = Math.max(...vecs.map(v => Math.hypot(v[0], v[1], v[2])))
+      const norm = maxLen > 1e-6 ? targetLen / maxLen : 1
+      for (let i = 0; i < 3; i++) {
+        const v = vecs[i]
+        const end = { x: v[0] * norm, y: v[1] * norm, z: v[2] * norm }
+        av.addArrow({
+          start: { x: 0, y: 0, z: 0 }, end,
+          color: colors[i], radius: 0.09, radiusRatio: 2.4, mid: 0.72,
+        })
+        av.addLabel(names[i], {
+          position: { x: end.x * 1.22, y: end.y * 1.22, z: end.z * 1.22 },
+          font: 'sans-serif', fontSize: Math.round(11 * k), fontColor: colors[i],
+          showBackground: false, inFront: true, alignment: 'center',
+        })
+      }
+      // Lit 3D origin sphere so the shared arrow root reads with real depth.
+      av.addSphere({ center: { x: 0, y: 0, z: 0 }, radius: 0.15, color: '#b8c0cc' })
+      av.addLabel('O', {
+        position: { x: -0.45, y: -0.45, z: -0.45 },
+        font: 'sans-serif', fontSize: Math.round(9 * k), fontColor: '#64748b',
+        showBackground: false, inFront: true, alignment: 'center',
+      })
+      // 3Dmol orthographic camera uses right = center * tan(fov°) (not fov/2).
+      // center ≈ 13.7 -> half-width ≈ 5 world units, so the 3-unit arrows
+      // occupy ~60% of the compass half-box; the 64 × axesScale CSS px box
+      // sets the on-screen size, not the 3D zoom.
+      const halfW = 5.0
+      const center = halfW / Math.tan(Math.PI / 180 * (av.fov || 20))
+      av.rotationGroup.position.z = av.CAMERA_Z - center
+      av.modelGroup.position.set(0, 0, 0)
+      syncAxes3D()
+    } catch (e) { console.warn('[Moleculer] 3D axes compass failed', e) }
   }
   const onHostMouseMove = (ev: ReactMouseEvent<HTMLDivElement>) => {
     const v: any = viewerRef.current
@@ -3730,12 +3817,28 @@ export default function Moleculer({ docId }: { docId: string }) {
                 }
               }
             } catch { /* noop */ }
-            return origGLRender(...args)
+            const ret = origGLRender(...args)
+            // Keep the real 3D compass synchronized with the main camera on
+            // every render (drag, wheel, zoomTo, setView, spin, frame change).
+            if (axesViewerRef.current && viewRef.current?.showAxes) syncAxes3D()
+            return ret
           }
         } catch (e) {
           console.warn('[Moleculer] selection outline setup failed', e)
         }
         viewerRef.current = viewer
+        if (compassHostRef.current) {
+          const axesViewer = $3Dmol.createViewer(compassHostRef.current, {
+            backgroundColor: 'transparent',
+            preserveDrawingBuffer: true,
+            orthographic: true,
+          })
+          try {
+            axesViewer.setBackgroundColor(0x000000, 0)
+            if (axesViewer.config) axesViewer.config.backgroundAlpha = 0
+          } catch {}
+          axesViewerRef.current = axesViewer
+        }
         if (savedDoc?.view) applyMlclView(savedDoc.view)
         // Apply any saved rendering style (outline / AO) on the freshly created viewer.
         applyRenderStyle(viewerRef.current, viewRef.current.renderStyle, viewRef.current.outlineColor, viewRef.current.outlineWidth)
@@ -3765,6 +3868,8 @@ export default function Moleculer({ docId }: { docId: string }) {
         // uninitialized) and docId is unchanged; avoids overwriting the correct
         // molecule state in the store with stale init data
         if (mountDocId === docId && viewerRef.current != null) persistView(true)
+        try { axesViewerRef.current?.clear?.() } catch {}
+        axesViewerRef.current = null
         viewerRef.current?.clear?.()
         viewerRef.current = null
       } catch {}
@@ -3888,13 +3993,13 @@ export default function Moleculer({ docId }: { docId: string }) {
   const onToggleAxes = () => {
     const next = !ui.showAxes
     setView({ showAxes: next })
-    if (next) computeAxisDirs()
+    if (next) rebuildAxes3D()
     rebuildScene()
     persistView()
   }
   const onAxesScale = (s: number) => {
     setView({ axesScale: clampAxesScale(s) })
-    if (viewRef.current?.showAxes) computeAxisDirs()
+    if (viewRef.current?.showAxes) rebuildAxes3D()
   }
   const onToggleBoundaryAtoms = () => {
     const next = !ui.showBoundaryAtoms
@@ -6108,229 +6213,27 @@ export default function Moleculer({ docId }: { docId: string }) {
               })()}
             </div>
           )}
-          {/* "Show coordinate axes": triad pinned to the bottom-left corner of
-              the viewport. Non-periodic structures use fixed-length Cartesian
-              X/Y/Z unit axes; periodic structures use the unit-cell basis
-              vectors a/b/c, so the arrows follow the box edges (including
-              non-orthogonal angles and relative edge lengths). */}
-          {ui.showAxes && axisDirs && (() => {
-            // One fixed right-handed basis: Cartesian X/Y/Z for non-periodic
-            // structures, or the right-handed unit-cell vectors a/b/c (= a×b→c)
-            // for periodic ones. No view-dependent handedness badge — looking
-            // at a right-handed frame from behind is still right-handed.
-            const axes = axisDirs.basis
-              ? ([
-                  ['a', axisDirs.basis.vecs[0], axisDirs.basis.depth[0]],
-                  ['b', axisDirs.basis.vecs[1], axisDirs.basis.depth[1]],
-                  ['c', axisDirs.basis.vecs[2], axisDirs.basis.depth[2]],
-                ] as const)
-              : ([
-                  ['X', axisDirs.vecs[0], axisDirs.depth[0]],
-                  ['Y', axisDirs.vecs[1], axisDirs.depth[1]],
-                  ['Z', axisDirs.vecs[2], axisDirs.depth[2]],
-                ] as const)
-            // Lit cylinder + cone palette (VESTA-style compass shading).
-            const palette = [
-              { base: '#e5484d', light: '#ff9a9e', dark: '#8e1e22' },
-              { base: '#46a758', light: '#9be4a8', dark: '#1d642a' },
-              { base: '#3b82f6', light: '#9cc5ff', dark: '#17449c' },
-            ] as const
-            // Uniform compass scale: everything (shaft length, thickness,
-            // arrowhead, labels, origin) scales together so the VESTA look is
-            // preserved at any user-selected size.
+          {/* "Show coordinate axes": a REAL 3D compass (OpenGL cylinder+cone
+              arrows with lighting and depth buffering) rendered by a dedicated
+              transparent 3Dmol viewer synced to the main camera's rotation.
+              Periodic structures use unit-cell basis vectors a/b/c (direction
+              and relative length); non-periodic use Cartesian X/Y/Z. */}
+          {(() => {
             const k = clampAxesScale(ui.axesScale)
             const S = 64 * k
-            const C = S / 2
-            // vecs are already scaled in px (with true foreshortening) by
-            // computeAxisDirs using the same axesScale.
-            const ends = axes.map(([, d]) => [C + d[0], C + d[1]] as const)
-            // Continuous depth [-1, 1]: far axes fade/thin, near axes brighten
-            // and thicken, with real back-to-front occlusion (VESTA depth cue).
-            const depthCue = axisDirs.basis?.depthCue ?? axisDirs.depthCue
-            // Only collapse to an ⊙/⊗ glyph when the axis is *genuinely* along
-            // the line of sight (within ~2.6°). A small absolute-pixel threshold
-            // made slightly tilted views look like the axis "snapped" to the
-            // centre; continuous foreshortening now preserves the true angle.
-            const PARALLEL_COS = 0.999
-            const collapsed = axes
-              .map((_, i) => {
-                const len = Math.hypot(ends[i][0] - C, ends[i][1] - C)
-                return Math.abs(depthCue[i]) > PARALLEL_COS || len < 1.5 * k ? i : -1
-              })
-              .filter((i) => i >= 0)
-            // Spread ⊙/⊗ glyphs around the origin when several axes collapse
-            // along the line of sight, so they never stack on top of each other
-            // or cover the origin marker.
-            const angleDist = (a: number, b: number): number =>
-              Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
-            const freeAngle = (avoid: number[]): number => {
-              const cands = [0, -Math.PI / 2, Math.PI, Math.PI / 2,
-                -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4, Math.PI / 4]
-              let best = cands[0], bestScore = -1
-              for (const a of cands) {
-                const score = avoid.reduce((s, o) => s + angleDist(a, o), 0)
-                if (score > bestScore) { bestScore = score; best = a }
-              }
-              return best
-            }
-            const glyphPos = (i: number): [number, number] => {
-              const ang = collapsed.length <= 1
-                ? freeAngle([0, 1, 2].filter(j => j !== i)
-                    .map(j => Math.atan2(ends[j][1] - C, ends[j][0] - C)))
-                : -Math.PI / 2 + (collapsed.indexOf(i) * 2 * Math.PI) / collapsed.length
-              return [C + Math.cos(ang) * 12 * k, C + Math.sin(ang) * 12 * k]
-            }
-            // SVG z-order = DOM order: paint far axes first, near axes last so
-            // the nearer arrow genuinely occludes the farther one (3D depth).
-            const paintOrder = [0, 1, 2].sort((a, b) => depthCue[a] - depthCue[b])
-            const renderAxis = (i: number) => {
-              const [name, , depth] = axes[i]
-              const pal = palette[i]
-              const [ex, ey] = ends[i]
-              const len = Math.hypot(ex - C, ey - C)
-              const depthF = (depthCue[i] + 1) / 2
-              const opacity = 0.68 + 0.32 * depthF
-              // Slim lit cylinder with a CONSTANT transverse width: foreshortening
-              // only shortens the axis, never shrinks its thickness, arrowhead
-              // width or label size (orthographic projection of a 3D arrow).
-              const shaftW = 1.9 * k
-              // An axis along the line of sight has no 2D direction;
-              // show a shaded ⊙ (toward viewer) / ⊗ (away) disc instead.
-              if (collapsed.includes(i)) {
-                const [gx, gy] = glyphPos(i)
-                const toward = depth >= 0
-                const out = Math.atan2(gy - C, gx - C)
-                return (
-                  <g key={name} data-axis={name} data-depth={depthCue[i]} data-foreshortened="1" opacity={opacity}>
-                    <circle cx={gx} cy={gy} r={5 * k} fill={`url(#${axesUid}-orb)`} stroke={pal.dark} strokeWidth={1.1 * k} />
-                    <circle cx={gx} cy={gy} r={3.8 * k} fill="none" stroke={pal.base} strokeWidth={1.4 * k} />
-                    {toward
-                      ? <circle cx={gx} cy={gy} r={1.7 * k} fill={pal.base} />
-                      : <path
-                          d={`M${gx - 2.1 * k},${gy - 2.1 * k} L${gx + 2.1 * k},${gy + 2.1 * k} M${gx + 2.1 * k},${gy - 2.1 * k} L${gx - 2.1 * k},${gy + 2.1 * k}`}
-                          stroke={pal.dark} strokeWidth={1.4 * k} strokeLinecap="round" />}
-                    <text
-                      x={gx + Math.cos(out) * 10 * k} y={gy + Math.sin(out) * 10 * k + 3 * k}
-                      fontSize={11 * k} fontWeight={700} fontStyle="italic"
-                      style={{ fontFamily: 'var(--font-sans)' }}
-                      fill={pal.base} textAnchor="middle"
-                      paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
-                    >
-                      {name}
-                    </text>
-                  </g>
-                )
-              }
-              const ux = (ex - C) / (len || 1)
-              const uy = (ey - C) / (len || 1)
-              const px = -uy
-              const py = ux
-              // Only the axial dimension foreshortens; the cone's lateral wing
-              // stays fixed so a near-parallel axis simply becomes shorter.
-              const head = Math.min(8.5 * k, len * 0.85)
-              const wing = 4.4 * k
-              // Shaft stops at the cone base so the arrowhead sits squarely at
-              // the axis tip instead of the rod poking through the cone.
-              const shaftEndX = ex - ux * (head * 0.92)
-              const shaftEndY = ey - uy * (head * 0.92)
-              const mx = (C + shaftEndX) / 2
-              const my = (C + shaftEndY) / 2
-              const gradId = `${axesUid}-ax-${i}`
-              const coneL = `${ex - ux * head + px * wing},${ey - uy * head + py * wing}`
-              const coneR = `${ex - ux * head - px * wing},${ey - uy * head - py * wing}`
-              const baseC = `${ex - ux * head},${ey - uy * head}`
-              return (
-                <g key={name} data-axis={name} data-depth={depthCue[i]} opacity={opacity}>
-                  <defs>
-                    {/* Perpendicular highlight gradient gives the shaft a lit
-                        cylindrical cross-section instead of a flat 2D line. */}
-                    <linearGradient id={gradId} gradientUnits="userSpaceOnUse"
-                      x1={mx + px * shaftW / 2} y1={my + py * shaftW / 2}
-                      x2={mx - px * shaftW / 2} y2={my - py * shaftW / 2}>
-                      <stop offset="0%" stopColor={pal.dark} />
-                      <stop offset="30%" stopColor={pal.light} />
-                      <stop offset="62%" stopColor={pal.base} />
-                      <stop offset="100%" stopColor={pal.dark} />
-                    </linearGradient>
-                  </defs>
-                  {/* Dark rim + lit cylinder shaft, both ending at the cone base. */}
-                  <line x1={C} y1={C} x2={shaftEndX} y2={shaftEndY}
-                    stroke={pal.dark} strokeWidth={shaftW + 0.8 * k} strokeLinecap="round" />
-                  <line x1={C} y1={C} x2={shaftEndX} y2={shaftEndY}
-                    stroke={`url(#${gradId})`} strokeWidth={shaftW} strokeLinecap="round" />
-                  {/* Invisible geometry line carrying the true tip coordinates
-                      (used by tests and accessible tooling). */}
-                  <line x1={C} y1={C} x2={ex} y2={ey} data-axis-line="1" stroke="none" />
-                  {/* Two-facet cone arrowhead strictly at the axis tip. */}
-                  <polygon points={`${ex},${ey} ${coneL} ${baseC}`} fill={pal.light}
-                    stroke={pal.dark} strokeWidth={0.55 * k} strokeLinejoin="round" />
-                  <polygon points={`${ex},${ey} ${baseC} ${coneR}`} fill={pal.base}
-                    stroke={pal.dark} strokeWidth={0.55 * k} strokeLinejoin="round" />
-                  <text
-                    x={ex + ux * 8.5 * k} y={ey + uy * 8.5 * k + 3 * k}
-                    fontSize={11 * k} fontWeight={700} fontStyle="italic"
-                    style={{ fontFamily: 'var(--font-sans)' }}
-                    fill={pal.base} textAnchor="middle"
-                    paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2.2 * k}
-                  >
-                    {name}
-                  </text>
-                </g>
-              )
-            }
-            // The origin sits at depth 0 in the compass: paint it *between* far
-            // and near axes, so it is occluded by arrows pointing toward the
-            // viewer and itself occludes arrows pointing away — real depth cue.
-            // An explicit "O" label marks the coordinate origin unambiguously.
-            const originLabelAng = freeAngle(axes.map((_, i) => collapsed.includes(i)
-              ? Math.atan2(glyphPos(i)[1] - C, glyphPos(i)[0] - C)
-              : Math.atan2(ends[i][1] - C, ends[i][0] - C)))
-            const originNode = (
-              <g key="__origin" data-axis-origin="1">
-                <circle cx={C} cy={C} r={2.3 * k} fill={`url(#${axesUid}-orb)`}
-                  stroke="#4b5563" strokeWidth={0.9 * k} />
-                <text
-                  x={C + Math.cos(originLabelAng) * 9 * k}
-                  y={C + Math.sin(originLabelAng) * 9 * k + 3 * k}
-                  fontSize={9.5 * k} fontWeight={700} fontStyle="italic"
-                  style={{ fontFamily: 'var(--font-sans)' }}
-                  fill="#64748b" textAnchor="middle"
-                  paintOrder="stroke" stroke="var(--bg-elevated)" strokeWidth={2 * k}
-                >
-                  O
-                </text>
-              </g>
-            )
-            const paintItems: Array<ReturnType<typeof renderAxis>> = []
-            let originPlaced = false
-            for (const i of paintOrder) {
-              if (!originPlaced && depthCue[i] >= 0) {
-                paintItems.push(originNode)
-                originPlaced = true
-              }
-              paintItems.push(renderAxis(i))
-            }
-            if (!originPlaced) paintItems.push(originNode)
+            const periodic = !!(cellRef.current && isValidCell(cellRef.current))
             return (
               <div
                 className="mol-axes"
-                data-testid="moleculer-coordinate-axes"
-                data-mode={axisDirs.basis ? 'lattice' : 'cartesian'}
+                {...(ui.showAxes ? { 'data-testid': 'moleculer-coordinate-axes' } : {})}
+                data-axes-3d="1"
+                data-mode={periodic ? 'lattice' : 'cartesian'}
                 data-handedness="right"
                 data-scale={k}
-                style={{ width: S, height: S }}
-                title={t(axisDirs.basis ? 'moleculer.coordAxesLattice' : 'moleculer.coordAxes')}
+                style={{ width: S, height: S, visibility: ui.showAxes ? 'visible' : 'hidden' }}
+                title={t(periodic ? 'moleculer.coordAxesLattice' : 'moleculer.coordAxes')}
               >
-                <svg width={S} height={S} viewBox={`0 0 ${S} ${S}`} aria-hidden>
-                  <defs>
-                    <radialGradient id={`${axesUid}-orb`} cx="35%" cy="30%" r="70%">
-                      <stop offset="0%" stopColor="#ffffff" />
-                      <stop offset="45%" stopColor="#d4d8de" />
-                      <stop offset="100%" stopColor="#7b828c" />
-                    </radialGradient>
-                  </defs>
-                  {paintItems}
-                </svg>
+                <div ref={compassHostRef} className="mol-axes-canvas" />
               </div>
             )
           })()}
