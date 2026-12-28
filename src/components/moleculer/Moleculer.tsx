@@ -447,6 +447,15 @@ function isLightBg(hex: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55
 }
 
+/** Canonical right-handed view: X→right, Y→up, Z→out of screen, tilted 25° so
+ *  all three axes are visible in the 3D compass instead of Z collapsing to a dot.
+ *  q = qY(-12.5°) ⊗ qX(+12.5°). */
+const STANDARD_RH_QUAT = (() => {
+  const s = Math.sin((12.5 * Math.PI) / 180)
+  const c = Math.cos((12.5 * Math.PI) / 180)
+  return [c * s, -s * c, s * s, c * c] as const
+})()
+
 /** 3Dmol getView() returns 8 (or 10) numbers; reject NaN/incomplete views. */
 function isValidCamera(cam: unknown): cam is number[] {
   return Array.isArray(cam)
@@ -1066,21 +1075,34 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [anisoCount, setAnisoCount] = useState(0)
   // Relative zoom readout for the bottom status bar. 3Dmol has no absolute zoom
   // percentage, so we track a factor where 100% == the fitted view (zoomTo).
-  // Button clicks and pinch-zoom multiply it; Reset/Fit refit and return to 100%.
+  // Clamp the ACTUAL zoom before calling v.zoom(), so buttons / wheel / pinch
+  // stop at 5%–2000% in sync with the readout instead of zooming past the limit.
+  const MIN_MOL_ZOOM = 0.05
+  const MAX_MOL_ZOOM = 20
   const [molZoom, setMolZoom] = useState(1)
+  const molZoomRef = useRef(1)
+  const setMolZoomValue = (z: number) => {
+    const next = Math.max(MIN_MOL_ZOOM, Math.min(MAX_MOL_ZOOM, z))
+    molZoomRef.current = next
+    setMolZoom(next)
+  }
   const molZoomBy = (factor: number) => {
     const v = viewerRef.current
-    if (!v) return
-    v.zoom(factor)
-    v.render()
-    setMolZoom((z) => Math.max(0.05, Math.min(20, z * factor)))
+    if (!v || !Number.isFinite(factor) || factor <= 0) return
+    const cur = molZoomRef.current
+    const next = Math.max(MIN_MOL_ZOOM, Math.min(MAX_MOL_ZOOM, cur * factor))
+    const applied = next / cur
+    if (Math.abs(applied - 1) < 1e-9) return
+    molZoomRef.current = next
+    v.zoom(applied)
+    setMolZoom(next)
   }
   const molFit = () => {
     const v = viewerRef.current
     if (!v) return
     v.zoomTo()
     v.render()
-    setMolZoom(1)
+    setMolZoomValue(1)
   }
   const [atomsList, setAtomsList] = useState<Array<{ serial: number; elem: string }>>([])
   const [atomGroups, setAtomGroups] = useState<Array<{ elem: string; fx: number; fy: number; fz: number; count: number; serials: number[]; representative: { x: number; y: number; z: number } }>>([])
@@ -3380,10 +3402,19 @@ export default function Moleculer({ docId }: { docId: string }) {
       const len = Math.hypot(end.x, end.y, end.z)
       if (len < 1e-6) continue
       const e = rotateByQuat(q, end.x, end.y, end.z)
-      const ux = e.x / len, uy = -e.y / len
+      // Normalise by the *2D projected* length, not the 3D arrow length: an
+      // axis pointing down the line of sight has (e.x, e.y) ≈ (0, 0), which
+      // would give distance 0 for EVERY click and steal hits from the visible
+      // X/Y arrows. Foreshortened axes have no visible shaft to click anyway.
+      const L = Math.hypot(e.x, e.y)
+      if (L < 0.35) continue
+      const ux = e.x / L, uy = -e.y / L
       const along = wx * ux + wy * uy
       const perp = Math.abs(wx * uy - wy * ux)
-      const d = perp + (along < 0 ? 2 : 0)
+      // Penalise clicks past the arrow tip so a short collinear axis cannot
+      // beat the longer arrow the user actually clicked.
+      const overshoot = Math.max(0, along - L * 1.18)
+      const d = perp + (along < 0 ? 2 : 0) + overshoot
       if (d < bestDist) { bestDist = d; best = i }
     }
     if (best < 0 || bestDist > 1.4) return
@@ -3648,17 +3679,13 @@ export default function Moleculer({ docId }: { docId: string }) {
       if (isPinch) {
         ev.preventDefault()
         ev.stopPropagation()
-        const f = Math.exp(-ev.deltaY * 0.008)
-        v.zoom(f)
-        setMolZoom((z) => Math.max(0.05, Math.min(20, z * f)))
+        molZoomBy(Math.exp(-ev.deltaY * 0.008))
         return
       }
       if (isMouseWheel && sc.wheelZoom) {
         ev.preventDefault()
         ev.stopPropagation()
-        const f = Math.exp(-ev.deltaY * 0.01)
-        v.zoom(f)
-        setMolZoom((z) => Math.max(0.05, Math.min(20, z * f)))
+        molZoomBy(Math.exp(-ev.deltaY * 0.01))
         return
       }
       if (isTrackpad) {
@@ -3713,10 +3740,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
         const mid = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }
         if (touchDist > 0) {
-          const f = dist / touchDist
-          v.zoom(f)
-          v.show()
-          setMolZoom((z) => Math.max(0.05, Math.min(20, z * f)))
+          molZoomBy(dist / touchDist)
         }
         if (touchMid) panBy(mid.x - touchMid.x, mid.y - touchMid.y)
         touchDist = dist
@@ -4067,16 +4091,19 @@ export default function Moleculer({ docId }: { docId: string }) {
     applySceneBackground(v, c)
     v.render()
   }
-  const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); setMolZoom(1) } }
-  // Reset to the standard right-handed view: identity camera rotation (looking
-  // down +Z) while preserving the current fit/zoom (getView indices 0..3).
+  const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); setMolZoomValue(1) } }
+  // Reset to the canonical right-handed view (X→right, Y→up, Z→out of screen,
+  // tilted so all three 3D compass arrows stay visible), preserving fit/zoom.
   const onResetToRH = () => {
     const v = viewerRef.current
     if (!v) return
     const cur = v.getView()
     if (isValidCamera(cur)) {
       const clean = cur.slice()
-      clean[4] = 0; clean[5] = 0; clean[6] = 0; clean[7] = 1
+      clean[4] = STANDARD_RH_QUAT[0]
+      clean[5] = STANDARD_RH_QUAT[1]
+      clean[6] = STANDARD_RH_QUAT[2]
+      clean[7] = STANDARD_RH_QUAT[3]
       try { v.setView(clean) } catch { /* noop */ }
     } else {
       v.zoomTo()
