@@ -3563,9 +3563,13 @@ export default function Moleculer({ docId }: { docId: string }) {
       if (btn === sc.resetBtn && ev.altKey === sc.resetAlt && ev.shiftKey === sc.resetShift) {
         ev.preventDefault()
         ev.stopPropagation()
-        v.rotationGroup.quaternion.set(1, 0, 0, 0)
-        v.modelGroup.position.set(0, 0, 0)
         v.zoomTo()
+        v.rotationGroup.quaternion.set(
+          STANDARD_RH_QUAT[0], STANDARD_RH_QUAT[1], STANDARD_RH_QUAT[2], STANDARD_RH_QUAT[3],
+        )
+        cqRef.current = null
+        modelPosRef.current = null
+        setMolZoomValue(1)
         v.show()
         dragActionRef.current = null
         movedRef.current = false
@@ -4093,21 +4097,27 @@ export default function Moleculer({ docId }: { docId: string }) {
   }
   const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); setMolZoomValue(1) } }
   // Reset to the canonical right-handed view (X→right, Y→up, Z→out of screen,
-  // tilted so all three 3D compass arrows stay visible), preserving fit/zoom.
+  // tilted so all three 3D compass arrows stay visible) AND refit/centre the
+  // model, so the button always produces a visible reset even if the view was
+  // already near this orientation but zoomed/panned.
   const onResetToRH = () => {
     const v = viewerRef.current
     if (!v) return
-    const cur = v.getView()
-    if (isValidCamera(cur)) {
-      const clean = cur.slice()
-      clean[4] = STANDARD_RH_QUAT[0]
-      clean[5] = STANDARD_RH_QUAT[1]
-      clean[6] = STANDARD_RH_QUAT[2]
-      clean[7] = STANDARD_RH_QUAT[3]
-      try { v.setView(clean) } catch { /* noop */ }
-    } else {
+    try {
       v.zoomTo()
-    }
+      const cur = v.getView()
+      if (isValidCamera(cur)) {
+        const clean = cur.slice()
+        clean[4] = STANDARD_RH_QUAT[0]
+        clean[5] = STANDARD_RH_QUAT[1]
+        clean[6] = STANDARD_RH_QUAT[2]
+        clean[7] = STANDARD_RH_QUAT[3]
+        v.setView(clean)
+      }
+    } catch { /* noop */ }
+    cqRef.current = null
+    modelPosRef.current = null
+    setMolZoomValue(1)
     v.render()
   }
 
@@ -5167,7 +5177,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={onResetView} title={t('moleculer.resetView')} aria-label={t('moleculer.resetView')}>
         <RotateCcw size={16} />
       </button>
-      <button type="button" className="icon-btn" onClick={onResetToRH} title={t('moleculer.standardRHTitle')} aria-label={t('moleculer.standardRHTitle')}>
+      <button type="button" className="icon-btn" data-testid="toolbar-standard-rh" onClick={onResetToRH} title={t('moleculer.standardRHTitle')} aria-label={t('moleculer.standardRHTitle')}>
         <Axis3d size={16} />
       </button>
       <button type="button" className="icon-btn" onClick={() => setExportStructOpen(true)} title={t('moleculer.exportStructTitle')} aria-label={t('moleculer.exportStructTitle')}>
