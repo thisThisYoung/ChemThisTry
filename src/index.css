@@ -1051,7 +1051,8 @@ select {
   bottom: 10px;
   /* Width/height are set inline from the user's axesScale (default 2.0 → 128px). */
   padding: 0;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   z-index: 6;
 }
 .mol-axes-canvas {

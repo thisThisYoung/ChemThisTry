@@ -990,10 +990,6 @@ export default function Moleculer({ docId }: { docId: string }) {
   // Fixed anchor point for clickWorldPoint — saved at model load time so it
   // never changes as fragments are added (preventing coordinate drift).
   const originAnchorRef = useRef<V3>([0, 0, 0])
-  // The "home" view captured on first load, guaranteed to read as a
-  // right-handed frame. Used by the "Standard RH view" reset button.
-  const homeViewRef = useRef<number[] | null>(null)
-
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [ui, setUi] = useState<ViewState>({
     style: 'ballstick',
@@ -1047,6 +1043,8 @@ export default function Moleculer({ docId }: { docId: string }) {
     setView({ bgColor: next })
     applySceneBackground(v, next)
     v.render()
+    // Rebuild the compass with theme-matched arrow/label/origin colours.
+    if (viewRef.current?.showAxes) rebuildAxes3D()
   }, [theme])
 
   const [info, setInfo] = useState<{ formula: string; atoms: number; format: string }>({
@@ -1082,7 +1080,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     if (!v) return
     v.zoomTo()
     v.render()
-    computeAxisDirs()
     setMolZoom(1)
   }
   const [atomsList, setAtomsList] = useState<Array<{ serial: number; elem: string }>>([])
@@ -1220,30 +1217,9 @@ export default function Moleculer({ docId }: { docId: string }) {
   useEffect(() => { setBoundaryDraft(ui.boundary) }, [ui.boundary])
   useEffect(() => { setCutoffDraft(ui.cutoffPlanes ?? []) }, [ui.cutoffPlanes])
   useEffect(() => { setCutoffSelected(null) }, [docId])
-  // Live overlays: cursor coordinate readout + on-screen coordinate triad.
-  // The coordinate system is ALWAYS right-handed (Cartesian X/Y/Z for
-  // non-periodic structures, right-handed cell basis a/b/c for periodic ones).
-  // `rh` is an internal flag used only to normalise the initial "home" view to
-  // a right-handed-looking projection; the triad itself never shows a view-
-  // dependent RH/LH tag — looking at a right-handed frame from behind does not
-  // turn it into a left-handed one.
-  type AxisDirs = {
-    /** Screen-space (px) vectors from the compass origin with TRUE
-     *  foreshortening, longest axis scaled to 26 × axesScale. */
-    vecs: [[number, number], [number, number], [number, number]]
-    x: [number, number]; y: [number, number]; z: [number, number]; rh: boolean
-    /** +1 = world X/Y/Z points toward the viewer, -1 = away (for ⊙/⊗ glyphs). */
-    depth: [number, number, number]
-    /** Continuous depth in [-1, 1] for VESTA-style depth cueing / occlusion. */
-    depthCue: [number, number, number]
-    basis?: {
-      vecs: [[number, number], [number, number], [number, number]]
-      /** +1 = basis vector points toward the viewer, -1 = away (for ⊙/⊗ glyphs). */
-      depth: [number, number, number]
-      /** Continuous depth in [-1, 1] along the right-handed cell basis. */
-      depthCue: [number, number, number]
-    }
-  }
+  // Live cursor coordinate readout. The coordinate system is ALWAYS
+  // right-handed (Cartesian X/Y/Z for non-periodic structures, right-handed
+  // cell basis a/b/c for periodic ones); the 3D compass below visualises it.
   const [cursorXYZ, setCursorXYZ] = useState<V3 | null>(null)
   const consoleLog = useConsoleStore((s) => s.log)
 
@@ -1459,8 +1435,6 @@ export default function Moleculer({ docId }: { docId: string }) {
         try { v.render() } catch (e) { console.error(`[Moleculer] deferred render failed (${label})`, e) }
       })
     }
-    // Keep the screen-fixed coordinate-axes triad aligned with the camera.
-    if (viewRef.current?.showAxes) computeAxisDirs()
   }
 
   // Apply base style + per-atom overrides + selection highlights.
@@ -1843,7 +1817,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     // Restore persisted camera if available (deferred from applyMlclView).
     if (isValidCamera(savedCamRef.current)) {
       try { v.setView(savedCamRef.current) } catch {}
-      if (viewRef.current?.showAxes) computeAxisDirs()
     }
     savedCamRef.current = undefined
   }
@@ -3196,108 +3169,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     return out.every(Number.isFinite) ? out : null
   }
 
-  // --- live debug overlays: cursor world-coords + axis-direction gizmo ------
-  const centroidOf = (): V3 => {
-    const model: any = modelRef.current
-    let cx = 0, cy = 0, cz = 0, n = 0
-    for (const a of (model?.atoms || [])) {
-      if (typeof (a as any).x !== 'number') continue
-      cx += (a as any).x as number; cy += (a as any).y as number; cz += (a as any).z as number; n++
-    }
-    return n > 0 ? ([cx / n, cy / n, cz / n] as V3) : ([0, 0, 0] as V3)
-  }
-  // On-screen (CSS-px, y-down) direction of each world axis, found by
-  // projecting a unit step along the axis and differencing — exactly the
-  // screen orientation the camera currently shows. Also reports whether the
-  // projected frame currently *appears* right- or left-handed (view-dependent:
-  // a right-handed world viewed from "behind" reads as left-handed).
-  const computeAxisDirs = (): AxisDirs | null => {
-    const v: any = viewerRef.current
-    if (!v) return null
-    const c = centroidOf()
-    const s0: any = v.modelToScreen({ x: c[0], y: c[1], z: c[2] })
-    if (!Number.isFinite(s0?.x) || !Number.isFinite(s0?.y)) return null
-    const project = (ax: V3): [number, number] => {
-      const t: any = v.modelToScreen({ x: c[0] + ax[0], y: c[1] + ax[1], z: c[2] + ax[2] })
-      return [t.x - s0.x, t.y - s0.y]
-    }
-    const dir = (ax: V3): [number, number] => {
-      const [dx, dy] = project(ax)
-      const L = Math.hypot(dx, dy) || 1
-      return [dx / L, dy / L]
-    }
-    const x = dir([1, 0, 0])
-    const y = dir([0, 1, 0])
-    const z = dir([0, 0, 1])
-    // Screen space is y-down. For a right-handed world frame, the 2D
-    // projection reads right-handed when cross2D(X,Y) < 0 and left-handed when
-    // > 0. (A right-handed frame seen from behind looks mirrored — same reason
-    // a right hand looks left in a mirror.) Guard the degenerate case where an
-    // axis points straight at the camera.
-    const cross = x[0] * y[1] - x[1] * y[0]
-    const rh = Math.abs(cross) < 1e-3 ? true : cross < 0
-    // View direction (origin → camera) so an axis pointing straight along the
-    // line of sight shows an ⊙ / ⊗ glyph instead of an invisible zero-length
-    // arrow.
-    // 3Dmol's camera lives in the rotated frame: un-rotate `camera.position`
-    // by the inverse of `rotationGroup.quaternion` to get the world-space
-    // origin→camera direction. (`getView()[0..2]` is NOT the world position.)
-    const cp = v.camera?.position
-    let viewDir: V3 | null = null
-    if (cp && Number.isFinite(cp.x) && Number.isFinite(cp.y) && Number.isFinite(cp.z)) {
-      const q = v.rotationGroup?.quaternion
-      const r = q
-        ? rotateByQuat({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, cp.x, cp.y, cp.z)
-        : { x: cp.x, y: cp.y, z: cp.z }
-      const L = Math.hypot(r.x, r.y, r.z) || 1
-      viewDir = [r.x / L, r.y / L, r.z / L]
-    }
-    const depthDot = (b: number[]): number => {
-      if (!viewDir) return 0
-      const L = Math.hypot(b[0], b[1], b[2]) || 1
-      return (b[0] * viewDir[0] + b[1] * viewDir[1] + b[2] * viewDir[2]) / L
-    }
-    const depthOf = (b: number[]): 1 | -1 => depthDot(b) >= 0 ? 1 : -1
-    const cartBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-    const depth = cartBasis.map(depthOf) as [number, number, number]
-    const depthCue = cartBasis.map(depthDot) as [number, number, number]
-    // User-adjustable compass size; baked into the pixel vectors so a slider
-    // drag rescales arrows, thickness, labels and the SVG box uniformly.
-    const k = clampAxesScale(viewRef.current?.axesScale ?? DEFAULT_AXES_SCALE)
-    const targetLen = 26 * k
-    // Non-periodic Cartesian X/Y/Z keep TRUE foreshortening: instead of
-    // normalising every projected axis to full length (which made a slightly
-    // tilted axis jump abruptly from ⊙/⊗ to a full-length arrow), scale all
-    // three by one common factor so they shrink continuously toward the line
-    // of sight, exactly like the lattice basis vectors.
-    const rawCart = [project([1, 0, 0]), project([0, 1, 0]), project([0, 0, 1])]
-    const cartMax = Math.max(...rawCart.map(([dx, dy]) => Math.hypot(dx, dy)))
-    const cartScale = cartMax > 1e-6 ? targetLen / cartMax : 0
-    const vecs = rawCart.map(([dx, dy]) => [dx * cartScale, dy * cartScale]) as [
-      [number, number], [number, number], [number, number],
-    ]
-    // Periodic structure: the coordinate axes follow the unit-cell basis
-    // vectors a/b/c (direction AND relative length), so the triad matches the
-    // edges of the drawn box even for triclinic / hexagonal cells.
-    const cell = cellRef.current
-    let basis: AxisDirs['basis']
-    if (cell && isValidCell(cell)) {
-      const [va, vb, vc] = cellToVectors(cell)
-      const raw = [project(va), project(vb), project(vc)]
-      const maxLen = Math.max(...raw.map(([dx, dy]) => Math.hypot(dx, dy)))
-      const scale = maxLen > 1e-6 ? targetLen / maxLen : 0
-      const bVecs = raw.map(([dx, dy]) => [dx * scale, dy * scale]) as [
-        [number, number], [number, number], [number, number],
-      ]
-      basis = {
-        vecs: bVecs,
-        depth: [va, vb, vc].map(depthOf) as [number, number, number],
-        depthCue: [va, vb, vc].map(depthDot) as [number, number, number],
-      }
-    }
-    return { vecs, x, y, z, rh, depth, depthCue, basis }
-  }
-
   // ---- True 3D coordinate-axes compass (OpenGL cylinder + cone arrows) ----
   // A second, transparent 3Dmol viewer pinned at the bottom-left renders real
   // 3D arrow geometry with lighting, depth buffering and orthographic
@@ -3307,6 +3178,10 @@ export default function Moleculer({ docId }: { docId: string }) {
     const av = axesViewerRef.current
     const mv = viewerRef.current
     if (!av || !mv) return
+    // Hidden browser tabs (or collapsed panes with zero-sized compass) need no
+    // compass redraw; visibilitychange resyncs the camera when we return.
+    if (typeof document !== 'undefined' && document.hidden) return
+    if (compassHostRef.current && compassHostRef.current.clientWidth < 2) return
     try {
       const q = mv.rotationGroup.quaternion
       av.rotationGroup.quaternion.copy(q)
@@ -3316,20 +3191,58 @@ export default function Moleculer({ docId }: { docId: string }) {
       const labels: any[] = av.labels || []
       const shapes: any[] = av.shapes || []
       const qInv = { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+      const viewLabels: Array<{ bx: number; by: number; x: number; y: number; short: boolean }> = []
       for (let i = 0; i < 3; i++) {
         const label = labels[i]
         const end = shapes[i]?.stylespec?.end
-        if (!label || !end) continue
+        if (!label || !end) {
+          viewLabels.push({ bx: 0, by: 0, x: 0, y: 0, short: false })
+          continue
+        }
         const e = rotateByQuat(q, end.x, end.y, end.z)
         const L = Math.hypot(e.x, e.y)
         const push = Math.max(0, 0.9 - L) * 1.1
         let ux = L > 0.05 ? e.x / L : 0
         let uy = L > 0.05 ? e.y / L : 0
         if (L <= 0.05) {
-          const a = [-Math.PI / 4, (3 * Math.PI) / 4, -Math.PI / 2][i] ?? -Math.PI / 2
+          // Spread dead-on axes 120° apart so they don't all start on one ray.
+          const a = -Math.PI / 2 + (i * 2 * Math.PI) / 3
           ux = Math.cos(a); uy = Math.sin(a)
         }
-        const p = rotateByQuat(qInv, ux * push, uy * push, 0)
+        const bx = e.x * 1.18, by = e.y * 1.18
+        viewLabels.push({ bx, by, x: bx + ux * push, y: by + uy * push, short: L < 0.9 })
+      }
+      // Multiple axes simultaneously near-parallel: repel their short-axis
+      // labels in view space so letters never stack on top of each other.
+      const minSep = 1.05
+      for (let iter = 0; iter < 8; iter++) {
+        let moved = false
+        for (let i = 0; i < 3; i++) {
+          for (let j = i + 1; j < 3; j++) {
+            const a = viewLabels[i], b = viewLabels[j]
+            if (!a.short || !b.short) continue
+            let dx = b.x - a.x, dy = b.y - a.y
+            let d = Math.hypot(dx, dy)
+            if (d >= minSep) continue
+            if (d < 1e-4) {
+              const ang = ((i * 3 + j) * 2 * Math.PI) / 9
+              dx = Math.cos(ang); dy = Math.sin(ang); d = 1
+            }
+            const shift = (minSep - d) * 0.5
+            const nx = dx / d, ny = dy / d
+            a.x -= nx * shift; a.y -= ny * shift
+            b.x += nx * shift; b.y += ny * shift
+            moved = true
+          }
+        }
+        if (!moved) break
+      }
+      for (let i = 0; i < 3; i++) {
+        const label = labels[i]
+        const end = shapes[i]?.stylespec?.end
+        if (!label || !end) continue
+        const vl = viewLabels[i]
+        const p = rotateByQuat(qInv, vl.x - vl.bx, vl.y - vl.by, 0)
         label.sprite.position.set(end.x * 1.18 + p.x, end.y * 1.18 + p.y, end.z * 1.18 + p.z)
       }
       av.render()
@@ -3339,6 +3252,9 @@ export default function Moleculer({ docId }: { docId: string }) {
     const av = axesViewerRef.current
     if (!av) return
     try {
+      // Refresh the compass WebGL backing store for the current display DPR
+      // before sizing the supersampled label textures.
+      try { av.resize() } catch {}
       av.removeAllLabels()
       av.removeAllShapes()
       const k = clampAxesScale(viewRef.current?.axesScale ?? DEFAULT_AXES_SCALE)
@@ -3346,13 +3262,24 @@ export default function Moleculer({ docId }: { docId: string }) {
       const periodic = !!(cell && isValidCell(cell))
       const vecs: V3[] = periodic ? cellToVectors(cell!) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
       const names = periodic ? ['a', 'b', 'c'] : ['X', 'Y', 'Z']
-      const colors = ['#e5484d', '#46a758', '#3b82f6']
+      // Brighter axis colours on dark / transparent backgrounds keep labels
+      // and shafts legible against #1a1c22.
+      const darkTheme = useProjectStore.getState().theme === 'dark'
+      const colors = darkTheme
+        ? ['#ff6b6b', '#5dd879', '#5b9dff']
+        : ['#e5484d', '#46a758', '#3b82f6']
       const targetLen = 3
+      // Very uneven cells (e.g. c = 20 Å, a = b = 2 Å) would otherwise reduce
+      // the short basis vectors to invisible stubs. Keep true relative lengths
+      // for ordinary cells, but floor any axis at 30 % of the longest arrow.
+      const minLen = 0.9
       const maxLen = Math.max(...vecs.map(v => Math.hypot(v[0], v[1], v[2])))
       const norm = maxLen > 1e-6 ? targetLen / maxLen : 1
       for (let i = 0; i < 3; i++) {
         const v = vecs[i]
-        const end = { x: v[0] * norm, y: v[1] * norm, z: v[2] * norm }
+        const rawLen = Math.hypot(v[0], v[1], v[2]) * norm
+        const boost = rawLen > 1e-6 ? Math.max(rawLen, minLen) / rawLen : 0
+        const end = { x: v[0] * norm * boost, y: v[1] * norm * boost, z: v[2] * norm * boost }
         av.addArrow({
           start: { x: 0, y: 0, z: 0 }, end,
           color: colors[i], radius: 0.09, radiusRatio: 2.4, mid: 0.72,
@@ -3365,7 +3292,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       }
       // Lit 3D origin sphere so the shared arrow root reads with real depth;
       // no "O" text label (VESTA compass shows only the three axis letters).
-      av.addSphere({ center: { x: 0, y: 0, z: 0 }, radius: 0.16, color: '#b8c0cc' })
+      av.addSphere({ center: { x: 0, y: 0, z: 0 }, radius: 0.16, color: darkTheme ? '#dfe6f0' : '#b8c0cc' })
       // 3Dmol paints label textures at 1x CSS pixels regardless of display DPR,
       // so on HiDPI screens the letters get upscaled and look blurry. Redraw
       // every compass label at s× resolution and shrink its sprite scale by 1/s
@@ -3396,6 +3323,90 @@ export default function Moleculer({ docId }: { docId: string }) {
       syncAxes3D()
     } catch (e) { console.warn('[Moleculer] 3D axes compass failed', e) }
   }
+  // Rebuild label textures when the window moves to a display with a different
+  // DPR, and resync the compass when returning to a previously hidden tab.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    let lastDpr = window.devicePixelRatio || 1
+    let mq: MediaQueryList | null = null
+    const onChange = () => {
+      mq?.removeEventListener('change', onChange)
+      lastDpr = window.devicePixelRatio || 1
+      rebuildAxes3D()
+      attach()
+    }
+    const attach = () => {
+      mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+      mq.addEventListener('change', onChange)
+    }
+    attach()
+    const onResize = () => {
+      const dpr = window.devicePixelRatio || 1
+      if (Math.abs(dpr - lastDpr) < 1e-6) return
+      lastDpr = dpr
+      rebuildAxes3D()
+      attach()
+    }
+    window.addEventListener('resize', onResize)
+    const onVisible = () => { if (!document.hidden) syncAxes3D() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      mq?.removeEventListener('change', onChange)
+      window.removeEventListener('resize', onResize)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // VESTA-style compass interaction: click an axis arrow to look straight down
+  // that axis, or click the origin to return to the standard right-handed view.
+  // The compass canvas stays pointer-events:none (so 3Dmol's own drag/zoom
+  // controls never hijack the click); the host div handles the hit test.
+  const onCompassClick = (ev: ReactMouseEvent<HTMLDivElement>) => {
+    const av = axesViewerRef.current
+    const v = viewerRef.current
+    const el = compassHostRef.current
+    if (!av || !v || !el || !viewRef.current?.showAxes) return
+    const rect = el.getBoundingClientRect()
+    const cx = rect.width / 2, cy = rect.height / 2
+    const unitsPerPx = 4.4 / Math.max(1, cx)
+    const wx = (ev.clientX - rect.left - cx) * unitsPerPx
+    const wy = (ev.clientY - rect.top - cy) * unitsPerPx
+    if (Math.hypot(wx, wy) < 0.85) { onResetToRH(); return }
+    const q = v.rotationGroup.quaternion
+    let best = -1, bestDist = Infinity
+    for (let i = 0; i < 3; i++) {
+      const end = av.shapes?.[i]?.stylespec?.end
+      if (!end) continue
+      const len = Math.hypot(end.x, end.y, end.z)
+      if (len < 1e-6) continue
+      const e = rotateByQuat(q, end.x, end.y, end.z)
+      const ux = e.x / len, uy = -e.y / len
+      const along = wx * ux + wy * uy
+      const perp = Math.abs(wx * uy - wy * ux)
+      const d = perp + (along < 0 ? 2 : 0)
+      if (d < bestDist) { bestDist = d; best = i }
+    }
+    if (best < 0 || bestDist > 1.4) return
+    const end = av.shapes[best].stylespec.end
+    const len = Math.hypot(end.x, end.y, end.z)
+    const n = { x: end.x / len, y: end.y / len, z: end.z / len }
+    // Shortest-arc quaternion rotating the model axis n onto the camera +Z axis.
+    let qTarget: { x: number; y: number; z: number; w: number }
+    if (n.z < -0.9999) {
+      qTarget = { x: 1, y: 0, z: 0, w: 0 }
+    } else {
+      const qx = n.y, qy = -n.x, qw = 1 + n.z
+      const L = Math.hypot(qx, qy, qw)
+      qTarget = { x: qx / L, y: qy / L, z: 0, w: qw / L }
+    }
+    const cur = v.getView()
+    if (isValidCamera(cur)) {
+      const next = cur.slice(0, 4)
+      next.push(qTarget.x, qTarget.y, qTarget.z, qTarget.w)
+      try { v.setView(next) } catch { /* noop */ }
+    }
+    v.render()
+  }
   const onHostMouseMove = (ev: ReactMouseEvent<HTMLDivElement>) => {
     const v: any = viewerRef.current
     if (!v || !modelRef.current) return
@@ -3403,7 +3414,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     // ORIGIN perpendicular to the line of sight (spec), not the centroid plane.
     const pt = clickWorldPoint(ev.nativeEvent, [0, 0, 0])
     setCursorXYZ(pt && pt.every(Number.isFinite) ? pt : null)
-    computeAxisDirs()
   }
 
   // Pick a bond by projecting both endpoints to screen and measuring the
@@ -3505,7 +3515,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       v.rotationGroup.quaternion.multiply(v.dq)
       v.rotationGroup.quaternion.multiply(cq)
       v.show()
-      computeAxisDirs()
     }
     const panBy = (dxPx: number, dyPx: number) => {
       const ratioX = v.renderer.getXRatio()
@@ -3514,7 +3523,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       const base = modelPosRef.current ?? v.modelGroup.position.clone()
       v.modelGroup.position.addVectors(base, t)
       v.show()
-      computeAxisDirs()
     }
 
     const onDown = (ev: MouseEvent) => {
@@ -3528,7 +3536,6 @@ export default function Moleculer({ docId }: { docId: string }) {
         v.modelGroup.position.set(0, 0, 0)
         v.zoomTo()
         v.show()
-        computeAxisDirs()
         dragActionRef.current = null
         movedRef.current = false
         return
@@ -3859,18 +3866,6 @@ export default function Moleculer({ docId }: { docId: string }) {
         applyRenderStyle(viewerRef.current, viewRef.current.renderStyle, viewRef.current.outlineColor, viewRef.current.outlineWidth)
         await loadModel(text, format, true, savedDoc?.bonds)
         setStatus('ready')
-        // Capture the "home" view the very first time the model is shown, and
-        // force it to read as a right-handed frame so the reset button always
-        // returns to an intuitive orientation. (A 180° rotation about world Y
-        // just flips which side we view from — it does NOT mirror the
-        // structure, so chiral molecules/crystals stay correct.)
-        const dirs = computeAxisDirs()
-        let home = (viewer.getView() as number[]).slice()
-        if (dirs && !dirs.rh) {
-          try { viewer.rotate('y', 180) } catch { /* noop */ }
-          home = (viewer.getView() as number[]).slice()
-        }
-        homeViewRef.current = isValidCamera(home) ? home : null
       } catch (e) {
         console.error('3Dmol load failed', e)
         if (!cancelled) setStatus('error')
@@ -4072,28 +4067,21 @@ export default function Moleculer({ docId }: { docId: string }) {
     applySceneBackground(v, c)
     v.render()
   }
-  const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); computeAxisDirs(); setMolZoom(1) } }
-  // Reset to the standard right-handed "home" view captured on first load.
+  const onResetView = () => { const v = viewerRef.current; if (v) { v.zoomTo(); v.render(); setMolZoom(1) } }
+  // Reset to the standard right-handed view: identity camera rotation (looking
+  // down +Z) while preserving the current fit/zoom (getView indices 0..3).
   const onResetToRH = () => {
     const v = viewerRef.current
     if (!v) return
-    const home = homeViewRef.current
-    if (isValidCamera(home)) {
-      try { v.setView(home) } catch { /* noop */ }
+    const cur = v.getView()
+    if (isValidCamera(cur)) {
+      const clean = cur.slice()
+      clean[4] = 0; clean[5] = 0; clean[6] = 0; clean[7] = 1
+      try { v.setView(clean) } catch { /* noop */ }
     } else {
-      // Fallback: reset rotation to identity (standard RH camera) while
-      // preserving the current zoom/centering (getView indices 0..3).
-      const cur = v.getView()
-      if (isValidCamera(cur)) {
-        const clean = cur.slice()
-        clean[4] = 0; clean[5] = 0; clean[6] = 0; clean[7] = 1
-        try { v.setView(clean) } catch { /* noop */ }
-      } else {
-        v.zoomTo()
-      }
+      v.zoomTo()
     }
     v.render()
-    computeAxisDirs()
   }
 
   const setMode = (m: MeasureMode) => {
@@ -4799,7 +4787,38 @@ export default function Moleculer({ docId }: { docId: string }) {
         }
       }
       v.render()
-      uri = v.pngURI()
+      // Composite the bottom-left 3D compass into the exported image (VESTA
+      // style): the compass lives in a separate transparent WebGL viewer, so
+      // pngURI() alone would omit it. Scale it relative to the export canvas
+      // so it stays proportional to the exported structure.
+      const mainCanvas = v.getCanvas?.()
+      const compassCanvas = axesViewerRef.current?.renderer?.getCanvas?.()
+      if (mainCanvas && compassCanvas && viewRef.current?.showAxes) {
+        try {
+          syncAxes3D()
+          const out = document.createElement('canvas')
+          out.width = mainCanvas.width
+          out.height = mainCanvas.height
+          const ctx = out.getContext('2d')
+          if (ctx) {
+            ctx.drawImage(mainCanvas, 0, 0)
+            const dpr = v.renderer?.devicePixelRatio || 1
+            const exportScale = Math.min(2.5, Math.max(0.5,
+              out.width / Math.max(1, host.clientWidth * dpr)))
+            const k = clampAxesScale(viewRef.current?.axesScale ?? DEFAULT_AXES_SCALE)
+            const size = Math.round(64 * k * exportScale * dpr)
+            const pad = Math.round(10 * exportScale * dpr)
+            ctx.drawImage(compassCanvas, pad, Math.max(0, out.height - size - pad), size, size)
+            uri = out.toDataURL('image/png')
+          } else {
+            uri = v.pngURI()
+          }
+        } catch {
+          uri = v.pngURI()
+        }
+      } else {
+        uri = v.pngURI()
+      }
     } catch (e) {
       console.error('[Moleculer] capture failed', e)
     } finally {
@@ -6249,6 +6268,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                 data-scale={k}
                 style={{ width: S, height: S, visibility: ui.showAxes ? 'visible' : 'hidden' }}
                 title={t(periodic ? 'moleculer.coordAxesLattice' : 'moleculer.coordAxes')}
+                onClick={onCompassClick}
               >
                 <div ref={compassHostRef} className="mol-axes-canvas" />
               </div>
