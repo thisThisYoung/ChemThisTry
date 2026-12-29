@@ -1616,6 +1616,32 @@ const es = {
   'dfigExtract.title': 'Extraer datos incrustados',
   'dfigExtract.empty': 'No hay datos incrustados en esta figura',
   'dfigExtract.openAll': 'Abrir todo',
+
+  // Moleculer properties panel + axis-view shortcuts
+  'moleculer.atomProp.title': 'Átomo {label}',
+  'moleculer.atomProp.element': 'Elemento',
+  'moleculer.atomProp.color': 'Color',
+  'moleculer.atomProp.reset': 'restablecer',
+  'moleculer.atomProp.radius': 'Radio',
+  'moleculer.atomProp.visible': 'Visible',
+  'moleculer.site.title': 'Sitio cristalográfico',
+  'moleculer.site.site': 'Sitio',
+  'moleculer.site.wyckoff': 'Wyckoff',
+  'moleculer.site.estimated': ' (est.)',
+  'moleculer.site.multiplicity': 'Multiplicidad',
+  'moleculer.site.siteSymmetry': 'Simetría del sitio',
+  'moleculer.site.order': 'orden {order}',
+  'moleculer.site.operation': 'Operación',
+  'moleculer.site.translation': 'Traslación',
+  'moleculer.site.fractional': 'Fraccionales (x,y,z)',
+  'moleculer.site.uiso': 'Uiso (Å²)',
+  'moleculer.site.aniso': 'Anisótropo {kind}ij',
+  'moleculer.site.occupancy': 'Ocupación',
+  'moleculer.measure.delete': 'Eliminar',
+  'moleculer.viewAxis.title': 'Vista por eje',
+  'moleculer.viewAxis.oblique': 'Vista oblicua',
+  'moleculer.viewAxis.negative': 'Dirección opuesta',
+  'moleculer.control.selectHint': 'Arrastrar para seleccionar, Mayús para multiselección',
 } as const
 
 export default es

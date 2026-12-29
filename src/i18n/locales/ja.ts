@@ -1616,6 +1616,32 @@ const ja = {
   'dfigExtract.title': '図に埋め込まれたデータを抽出',
   'dfigExtract.empty': 'この図には埋め込みデータがありません',
   'dfigExtract.openAll': 'すべて開く',
+
+  // Moleculer properties panel + axis-view shortcuts
+  'moleculer.atomProp.title': '原子 {label}',
+  'moleculer.atomProp.element': '元素',
+  'moleculer.atomProp.color': '色',
+  'moleculer.atomProp.reset': 'リセット',
+  'moleculer.atomProp.radius': '半径',
+  'moleculer.atomProp.visible': '表示',
+  'moleculer.site.title': '結晶学的サイト',
+  'moleculer.site.site': 'サイト',
+  'moleculer.site.wyckoff': 'Wyckoff',
+  'moleculer.site.estimated': '（推定）',
+  'moleculer.site.multiplicity': '多重度',
+  'moleculer.site.siteSymmetry': 'サイト対称',
+  'moleculer.site.order': '次数 {order}',
+  'moleculer.site.operation': '操作',
+  'moleculer.site.translation': '並進',
+  'moleculer.site.fractional': '分率座標 (x,y,z)',
+  'moleculer.site.uiso': 'Uiso (Å²)',
+  'moleculer.site.aniso': '異方性 {kind}ij',
+  'moleculer.site.occupancy': '占有確率',
+  'moleculer.measure.delete': '削除',
+  'moleculer.viewAxis.title': '軸方向から見る',
+  'moleculer.viewAxis.oblique': '斜め表示',
+  'moleculer.viewAxis.negative': '逆方向',
+  'moleculer.control.selectHint': 'ドラッグで範囲選択、Shift で複数選択',
 } as const
 
 export default ja

@@ -1045,6 +1045,15 @@ select {
   background: transparent;
 }
 
+/* Rubber-band selection rectangle in Moleculer's select mode. */
+.mol-marquee {
+  position: absolute;
+  border: 1px dashed var(--accent, #3b82f6);
+  background: color-mix(in srgb, var(--accent, #3b82f6) 12%, transparent);
+  pointer-events: none;
+  z-index: 7;
+}
+
 .mol-axes {
   position: absolute;
   left: 10px;

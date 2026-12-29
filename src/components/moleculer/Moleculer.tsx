@@ -34,6 +34,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronLeft,
+  Compass,
 } from 'lucide-react'
 import { PeriodicTableModal, RingIcon, FragTemplate, cpk, elementSymbol } from './fragments'
 import { AngleIcon, DihedralIcon, AddHIcon, DeleteAtomIcon } from './measureIcons'
@@ -42,6 +43,7 @@ import { ExportButton } from '../common/ExportButton'
 import { ClearableNumber } from '../common/ClearableNumber'
 import { ColorField } from '../common/ColorField'
 import { detectPointGroup } from '../../lib/pointGroup'
+import { convexHullMesh } from '../../lib/polyhedra3d'
 import {
   getUserPrefs,
   PREFS_CHANGED_EVENT,
@@ -336,6 +338,19 @@ const atomColorOf = (v: ViewState, serial: number, elem: string): string => {
   return cpkColor(elem)
 }
 
+/** Linear RGB blend between two #rrggbb colours (used for polyhedron facets). */
+const blendHex = (a: string, b: string, t: number): string => {
+  const parse = (s: string): [number, number, number] | null => {
+    const m = /^#([0-9a-f]{6})$/i.exec(s.trim())
+    if (!m) return null
+    const n = parseInt(m[1], 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  const ca = parse(a), cb = parse(b)
+  if (!ca || !cb) return a
+  return '#' + ca.map((x, i) => Math.round(x * (1 - t) + cb[i] * t).toString(16).padStart(2, '0')).join('')
+}
+
 // Elements offered in the "change element" dropdown (common organic / inorganic).
 const COMMON_ELEMENTS = [
   'H','C','N','O','F','P','S','Cl','Br','I',
@@ -389,12 +404,6 @@ function cross(a: { x: number; y: number; z: number }, b: { x: number; y: number
 }
 function dot(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
   return a.x * b.x + a.y * b.y + a.z * b.z
-}
-function angleBetween(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
-  const la = Math.hypot(a.x, a.y, a.z) || 1
-  const lb = Math.hypot(b.x, b.y, b.z) || 1
-  const c = dot(a, b) / (la * lb)
-  return (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI
 }
 function computeValue(type: MeasureMode, atoms: AtomPick[]): number {
   if (type === 'distance') return dist3(atoms[0], atoms[1])
@@ -454,6 +463,37 @@ const STANDARD_RH_QUAT = (() => {
   const c = Math.cos((12.5 * Math.PI) / 180)
   return [c * s, -s * c, s * s, c * c] as const
 })()
+
+type Q4 = [number, number, number, number]
+type Vec3T = [number, number, number]
+const q4Mul = (a: Q4, b: Q4): Q4 => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+]
+const v3Unit = (v: Vec3T): Vec3T => {
+  const l = Math.hypot(v[0], v[1], v[2])
+  return l > 1e-9 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 1]
+}
+/** Shortest-arc quaternion rotating unit vector `from` onto unit vector `to`. */
+const q4FromTo = (from: Vec3T, to: Vec3T): Q4 => {
+  const cx = from[1] * to[2] - from[2] * to[1]
+  const cy = from[2] * to[0] - from[0] * to[2]
+  const cz = from[0] * to[1] - from[1] * to[0]
+  const d = from[0] * to[0] + from[1] * to[1] + from[2] * to[2]
+  if (d < -0.999999) {
+    const axis: Vec3T = Math.abs(from[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0]
+    const o = v3Unit([
+      from[1] * axis[2] - from[2] * axis[1],
+      from[2] * axis[0] - from[0] * axis[2],
+      from[0] * axis[1] - from[1] * axis[0],
+    ])
+    return [o[0], o[1], o[2], 0]
+  }
+  const l = Math.hypot(cx, cy, cz, 1 + d)
+  return [cx / l, cy / l, cz / l, (1 + d) / l]
+}
 
 /** 3Dmol getView() returns 8 (or 10) numbers; reject NaN/incomplete views. */
 function isValidCamera(cam: unknown): cam is number[] {
@@ -931,6 +971,8 @@ function viewSceneSignature(v?: MoleculeView): string {
 
 export default function Moleculer({ docId }: { docId: string }) {
   const t = useT()
+  const tr = (key: string, vars: Record<string, string | number> = {}) =>
+    Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, String(v)), t(key))
 
   const STYLE_LABELS: Record<StyleKey, string> = {
     ballstick: t('moleculer.style.ballstick'),
@@ -1198,8 +1240,10 @@ export default function Moleculer({ docId }: { docId: string }) {
   // Top-toolbar popovers for crystal controls (Unit cell & transform / Boundary).
   const [cellMenuOpen, setCellMenuOpen] = useState(false)
   const [boundaryOpen, setBoundaryOpen] = useState(false)
+  const [viewAxisOpen, setViewAxisOpen] = useState(false)
   const cellBtnRef = useRef<HTMLButtonElement>(null)
   const boundaryBtnRef = useRef<HTMLButtonElement>(null)
+  const viewAxisBtnRef = useRef<HTMLButtonElement>(null)
   // Cmd/Ctrl+B (Bonding) and Cmd/Ctrl+Shift+B (Boundary) must fire from ANY
   // focus — Console prompt, source editor, rich-text canvas, IME — and beat
   // capture-phase handlers in other modules. Register on window in the CAPTURE
@@ -1532,9 +1576,10 @@ export default function Moleculer({ docId }: { docId: string }) {
     safeRender(v, 'applyAllStyles')
   }
 
-  // Coordination polyhedra: for each central atom, connect neighbours whose
-  // inter-neighbour angle is <= ~100° (excludes opposite/diagonal pairs),
-  // drawing a translucent cage with addCylinder. Robust, no convex hull.
+  // Coordination polyhedra: for each central atom, build the convex hull of
+  // its bonded neighbours and render it as a translucent faceted GLShape
+  // (VESTA-style), with thin darker edges to delineate the facets. Rebuilt on
+  // every scene rebuild because removeAllShapes() clears GLShapes.
   const drawPolyhedra = (v: any) => {
     try {
       const atoms = atomsRef.current
@@ -1548,22 +1593,29 @@ export default function Moleculer({ docId }: { docId: string }) {
         && viewRef.current.atomOverrides[x.serial as number]?.visible !== false
       for (const a of atoms) {
         if (!visibleAtom(a)) continue
-        const isCentral = METALS.has((a.elem || '').toUpperCase()) || (a.bonds && a.bonds.length >= 4)
+        const elem = (a.elem || '').toUpperCase()
+        const isCentral = METALS.has(elem) || (a.bonds && a.bonds.length >= 4)
         if (!isCentral) continue
         const neigh = (a.bonds || [])
           .map((bi: number) => atoms[bi])
           .filter(visibleAtom)
-          .map((b: any) => ({ x: b.x as number, y: b.y as number, z: b.z as number }))
+          .map((b: any) => [b.x as number, b.y as number, b.z as number] as [number, number, number])
         if (neigh.length < 3) continue
-        const c = { x: a.x as number, y: a.y as number, z: a.z as number }
-        for (let i = 0; i < neigh.length; i++) {
-          for (let j = i + 1; j < neigh.length; j++) {
-            const v1 = { x: neigh[i].x - c.x, y: neigh[i].y - c.y, z: neigh[i].z - c.z }
-            const v2 = { x: neigh[j].x - c.x, y: neigh[j].y - c.y, z: neigh[j].z - c.z }
-            if (angleBetween(v1, v2) <= 100) {
-              v.addCylinder({ start: neigh[i], end: neigh[j], color: '#ffb300', radius: 0.06 })
-            }
-          }
+        const mesh = convexHullMesh(neigh)
+        if (mesh.faceArr.length === 0) continue
+        const base = atomColorOf(s, a.serial as number, elem)
+        const faceCol = blendHex(base, '#ffffff', 0.28)
+        const edgeCol = blendHex(base, '#000000', 0.35)
+        const shape = v.addShape({ color: faceCol, opacity: 0.32, side: 2 })
+        shape.__cttPolyhedron = true
+        shape.addCustom({ vertexArr: mesh.vertexArr, faceArr: mesh.faceArr })
+        for (const [i, j] of mesh.edges) {
+          v.addCylinder({
+            start: mesh.vertexArr[i],
+            end: mesh.vertexArr[j],
+            color: edgeCol,
+            radius: 0.025,
+          })
         }
       }
     } catch (e) {
@@ -2924,9 +2976,9 @@ export default function Moleculer({ docId }: { docId: string }) {
 
   // ---- Atom picking (left click) ---------------------------------------
   // addH mode → add one H to that atom. deleteAtom mode → remove it.
-  // select mode → single-select unless Ctrl/Cmd held (then additive toggle).
+  // select mode → single-select unless Shift/Ctrl/Cmd held (then additive toggle).
   // distance/angle/dihedral → accumulate for measurement.
-  const handlePick = (pick: AtomPick, ctrlKey = false) => {
+  const handlePick = (pick: AtomPick, additive = false) => {
     const mode = modeRef.current
 
     // addH & deleteAtom: act on the clicked atom directly
@@ -2946,8 +2998,8 @@ export default function Moleculer({ docId }: { docId: string }) {
 
     if (mode === 'select') {
       selectedBondsRef.current = new Set()
-      if (ctrlKey) {
-        // Additive toggle (Ctrl / Cmd held)
+      if (additive) {
+        // Additive toggle (Shift / Ctrl / Cmd held)
         const set = selectedRef.current
         const wasSelected = set.has(pick.serial)
         if (wasSelected) set.delete(pick.serial)
@@ -3016,10 +3068,10 @@ export default function Moleculer({ docId }: { docId: string }) {
 
   // ---- Bond picking (left click in select mode) -------------------------
   // Toggle bond selection.  Bonds are identified by "i-j" key (sorted).
-  const handleBondPick = (bp: NonNullable<ReturnType<typeof pickBond>>, ctrlKey = false) => {
+  const handleBondPick = (bp: NonNullable<ReturnType<typeof pickBond>>, additive = false) => {
     const bkey = bp.i < bp.j ? `${bp.i}-${bp.j}` : `${bp.j}-${bp.i}`
     if (modeRef.current === 'select') {
-      if (ctrlKey) {
+      if (additive) {
         // Additive toggle
         const set = selectedBondsRef.current
         if (set.has(bkey)) set.delete(bkey)
@@ -3056,8 +3108,8 @@ export default function Moleculer({ docId }: { docId: string }) {
   }
 
   // Outliner selection semantics: a plain click on a target that is already
-  // selected (exactly) toggles it off; Ctrl/Cmd toggles membership; otherwise
-  // select only that target. Matches 3D handlePick / handleBondPick.
+  // selected (exactly) toggles it off; Shift/Ctrl/Cmd toggles membership;
+  // otherwise select only that target. Matches 3D handlePick / handleBondPick.
   const toggleOutlinerSelection = (serials: number[], additive: boolean) => {
     const cur = selectedRef.current
     const same = cur.size === serials.length && serials.every((s) => cur.has(s))
@@ -3522,6 +3574,10 @@ export default function Moleculer({ docId }: { docId: string }) {
   const dragActionRef = useRef<'rotate' | 'pan' | null>(null)
   const movedRef = useRef(false)
   const startRef = useRef({ x: 0, y: 0 })
+  // Rubber-band marquee in select mode: left-button drag draws a screen-space
+  // rectangle and selects every visible atom whose projection falls inside.
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const marqueeStartRef = useRef<{ x: number; y: number } | null>(null)
   const cqRef = useRef<any>(null)
   const modelPosRef = useRef<any>(null)
 
@@ -3575,13 +3631,20 @@ export default function Moleculer({ docId }: { docId: string }) {
         return
       }
       const fragMode = modeRef.current === 'fragment'
+      const selectMode = modeRef.current === 'select'
       let action: 'rotate' | 'pan' | null = null
-      const rotMatch = btn === sc.rotateBtn && ev.altKey === sc.rotateAlt && ev.shiftKey === sc.rotateShift
+      // In select mode the left button is reserved for click / marquee select,
+      // even under the VESTA scheme (where left-drag normally rotates). VESTA
+      // users can still rotate in select mode with middle-drag.
+      const rotMatch = !(selectMode && btn === 0)
+        && btn === sc.rotateBtn && ev.altKey === sc.rotateAlt && ev.shiftKey === sc.rotateShift
       const panMatch = btn === sc.panBtn && ev.altKey === sc.panAlt && ev.shiftKey === sc.panShift
       if (rotMatch) {
         // Blender extra: Shift+Middle pans instead of rotating.
         if (sc.rotateBtn === 1 && ev.shiftKey && scheme === 'blender') action = 'pan'
         else if (!fragMode || sc.rotateBtn !== 0) action = 'rotate'
+      } else if (selectMode && sc.rotateBtn === 0 && btn === 1 && !ev.altKey && !ev.shiftKey) {
+        action = 'rotate'
       } else if (panMatch) {
         action = 'pan'
       }
@@ -3596,11 +3659,12 @@ export default function Moleculer({ docId }: { docId: string }) {
         return
       }
       if (btn === 0) {
-        // Selection / placement button (click without drag).
+        // Selection / placement button (click or marquee drag).
         ev.preventDefault()
         ev.stopPropagation()
         movedRef.current = false
         startRef.current = getXY(ev)
+        marqueeStartRef.current = selectMode ? getXY(ev) : null
         return
       }
       if (btn === 2) {
@@ -3614,9 +3678,28 @@ export default function Moleculer({ docId }: { docId: string }) {
       // ended without a mouseup (e.g. released outside the canvas) — stop it.
       if (ev.buttons === 0) {
         dragActionRef.current = null
+        if (marqueeStartRef.current) { marqueeStartRef.current = null; setMarquee(null) }
         return
       }
       const action = dragActionRef.current
+      const ms = marqueeStartRef.current
+      if (!action && ms && modeRef.current === 'select') {
+        const p = getXY(ev)
+        const dx = p.x - ms.x, dy = p.y - ms.y
+        if (Math.hypot(dx, dy) > 4) {
+          movedRef.current = true
+          ev.stopPropagation()
+          ev.preventDefault()
+          const off = v.canvasOffset()
+          setMarquee({
+            x: Math.min(ms.x, p.x) - off.left,
+            y: Math.min(ms.y, p.y) - off.top,
+            w: Math.abs(dx),
+            h: Math.abs(dy),
+          })
+        }
+        return
+      }
       if (!action) return
       ev.stopPropagation()
       ev.preventDefault()
@@ -3634,6 +3717,9 @@ export default function Moleculer({ docId }: { docId: string }) {
       if (ev.button === 0) {
         ev.stopPropagation()
         ev.preventDefault()
+        const ms = marqueeStartRef.current
+        marqueeStartRef.current = null
+        setMarquee(null)
         if (modeRef.current === 'fragment') {
           if (!movedRef.current) {
             const f = armedRef.current
@@ -3654,13 +3740,43 @@ export default function Moleculer({ docId }: { docId: string }) {
           dragActionRef.current = null
           return
         }
+        if (ms && movedRef.current && modeRef.current === 'select') {
+          const p = getXY(ev)
+          const minX = Math.min(ms.x, p.x), maxX = Math.max(ms.x, p.x)
+          const minY = Math.min(ms.y, p.y), maxY = Math.max(ms.y, p.y)
+          const s = viewRef.current
+          const orig = origSerialsRef.current
+          const picked = new Set<number>()
+          for (const a of (modelRef.current?.atoms || []) as any[]) {
+            if (typeof a.x !== 'number') continue
+            if (orig.size > 0 && !orig.has(a.serial) && s.showBoundaryAtoms === false) continue
+            if (s.atomOverrides[a.serial]?.visible === false) continue
+            const sp = v.modelToScreen({ x: a.x, y: a.y, z: a.z })
+            if (Number.isFinite(sp?.x) && Number.isFinite(sp?.y)
+              && sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY) {
+              picked.add(a.serial as number)
+            }
+          }
+          selectedBondsRef.current = new Set()
+          const additive = ev.shiftKey || ev.ctrlKey || ev.metaKey
+          selectedRef.current = additive
+            ? new Set([...selectedRef.current, ...picked])
+            : picked
+          syncActiveAtom()
+          applyAllStyles(v)
+          rebuildScene(v)
+          persistView()
+          consoleLog(`Marquee selected ${picked.size} atom(s)`)
+          dragActionRef.current = null
+          return
+        }
         if (!movedRef.current) {
           const pick = pickAtom(ev)
-          if (pick) handlePick(pick, ev.ctrlKey || ev.metaKey)
+          if (pick) handlePick(pick, ev.shiftKey || ev.ctrlKey || ev.metaKey)
           else {
             // No atom hit — try picking a bond
             const bp = pickBond(ev)
-            if (bp) handleBondPick(bp, ev.ctrlKey || ev.metaKey)
+            if (bp) handleBondPick(bp, ev.shiftKey || ev.ctrlKey || ev.metaKey)
             else if (modeRef.current === 'select') clearSelection()
           }
         }
@@ -4117,6 +4233,40 @@ export default function Moleculer({ docId }: { docId: string }) {
     cqRef.current = null
     modelPosRef.current = null
     setMolZoomValue(1)
+    v.render()
+  }
+
+  // VESTA-style quick axis views: look from +a/+b/+c (or +X/+Y/+Z for
+  // non-periodic structures) with the next basis axis pointing up; sign=-1
+  // looks from the opposite side. Uses the same camera convention as the 3D
+  // compass: the selected axis is rotated onto camera +Z (toward the viewer).
+  const onViewAxis = (idx: number, sign: 1 | -1) => {
+    const v: any = viewerRef.current
+    if (!v) return
+    const cell = cellRef.current && isValidCell(cellRef.current) ? cellRef.current : null
+    const raw = cell ? cellToVectors(cell) : ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3T[])
+    const dirs = raw.map((r) => v3Unit([r[0], r[1], r[2]]))
+    const ups: Vec3T[] = cell
+      ? [dirs[1], dirs[2], dirs[0]]
+      : [[0, 1, 0], [0, 0, 1], [0, 1, 0]]
+    const dir: Vec3T = [dirs[idx][0] * sign, dirs[idx][1] * sign, dirs[idx][2] * sign]
+    const qAlign = q4FromTo(dir, [0, 0, 1])
+    const u = rotateByQuat(
+      { x: qAlign[0], y: qAlign[1], z: qAlign[2], w: qAlign[3] },
+      ups[idx][0], ups[idx][1], ups[idx][2],
+    )
+    const phi = Math.PI / 2 - Math.atan2(u.y, u.x)
+    const qRoll: Q4 = [0, 0, Math.sin(phi / 2), Math.cos(phi / 2)]
+    const q = q4Mul(qRoll, qAlign)
+    const cur = v.getView()
+    if (isValidCamera(cur)) {
+      const next = cur.slice(0, 4)
+      next.push(q[0], q[1], q[2], q[3])
+      try { v.setView(next) } catch { /* noop */ }
+    } else {
+      try { v.rotationGroup.quaternion.set(q[0], q[1], q[2], q[3]) } catch { /* noop */ }
+    }
+    cqRef.current = null
     v.render()
   }
 
@@ -5167,6 +5317,13 @@ export default function Moleculer({ docId }: { docId: string }) {
     border: '0.5px solid var(--border-tertiary)',
     background: 'var(--bg-secondary)', color: 'var(--text-primary)', boxSizing: 'border-box',
   }
+  const viewAxisLabels = cellRef.current && isValidCell(cellRef.current)
+    ? ['a', 'b', 'c'] : ['X', 'Y', 'Z']
+  const axisBtnStyle: CSSProperties = {
+    padding: '4px 6px', borderRadius: 4, fontSize: 11, fontWeight: 600,
+    border: '0.5px solid var(--border-tertiary)', background: 'var(--bg-secondary)',
+    color: 'var(--text-primary)', cursor: 'pointer',
+  }
   const toolbar = (
     <>
       <span className="module-label">Moleculer (3Dmol.js)</span>
@@ -5220,6 +5377,35 @@ export default function Moleculer({ docId }: { docId: string }) {
         aria-label={t('moleculer.toolbar.bonding')}
       >
         <Waypoints size={16} />
+      </button>
+      <span style={{ opacity: 0.4 }}>|</span>
+      {/* VESTA-style one-click axis views: project straight down a/b/c (or X/Y/Z),
+          with a caret menu for the opposite directions and the oblique home view. */}
+      {viewAxisLabels.map((lbl, i) => (
+        <button
+          key={lbl}
+          type="button"
+          className="icon-btn"
+          data-testid={`toolbar-view-axis-${lbl}`}
+          onClick={() => onViewAxis(i, 1)}
+          title={`${t('moleculer.viewAxis.title')} +${lbl}`}
+          aria-label={`${t('moleculer.viewAxis.title')} +${lbl}`}
+          style={{ fontSize: 11, fontWeight: 700, width: 24, padding: '0 4px' }}
+        >
+          {lbl}
+        </button>
+      ))}
+      <button
+        ref={viewAxisBtnRef}
+        type="button"
+        className={`icon-btn${viewAxisOpen ? ' active' : ''}`}
+        data-testid="toolbar-view-axis-more"
+        onClick={() => { setViewAxisOpen((o) => !o); setCellMenuOpen(false); setBoundaryOpen(false) }}
+        title={t('moleculer.viewAxis.title')}
+        aria-label={t('moleculer.viewAxis.title')}
+      >
+        <Compass size={16} />
+        <ChevronDown className="tool-btn-caret-icon" size={9} strokeWidth={2.5} aria-hidden />
       </button>
       {cellMenuOpen && cellSupported && (
         <PortalFlyout mode="anchor-below" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
@@ -5468,6 +5654,38 @@ export default function Moleculer({ docId }: { docId: string }) {
         </PortalFlyout>
         )
       })()}
+      {viewAxisOpen && (
+        <PortalFlyout mode="anchor-below" anchor={viewAxisBtnRef.current} onClose={() => setViewAxisOpen(false)}>
+          <div data-testid="view-axis-flyout" style={{
+            width: 208, background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
+            borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 10,
+            color: 'var(--text-primary)', fontSize: 11,
+          }}>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>{t('moleculer.viewAxis.title')}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              {([1, -1] as const).map((sign) => viewAxisLabels.map((lbl, i) => (
+                <button
+                  key={`${sign}-${lbl}`}
+                  type="button"
+                  data-testid={`view-axis-${sign > 0 ? '+' : '-'}${lbl}`}
+                  style={axisBtnStyle}
+                  onClick={() => { onViewAxis(i, sign); setViewAxisOpen(false) }}
+                >
+                  {sign > 0 ? '+' : '−'}{lbl}
+                </button>
+              )))}
+            </div>
+            <button
+              type="button"
+              data-testid="view-axis-oblique"
+              style={{ ...axisBtnStyle, width: '100%', marginTop: 6 }}
+              onClick={() => { onResetToRH(); setViewAxisOpen(false) }}
+            >
+              {t('moleculer.viewAxis.oblique')}
+            </button>
+          </div>
+        </PortalFlyout>
+      )}
       <div className="fill" />
       <button
         type="button"
@@ -5570,7 +5788,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                       onClick={(ev) => {
                         selectedBondsRef.current = new Set()
                         setActiveAtom(null)
-                        toggleOutlinerSelection(serials, ev.ctrlKey || ev.metaKey)
+                        toggleOutlinerSelection(serials, ev.shiftKey || ev.ctrlKey || ev.metaKey)
                         applyAllStyles(viewerRef.current); persistView()
                       }}
                     >
@@ -5595,7 +5813,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                           data-testid="atom-child-row"
                           onClick={(ev) => {
                             selectedBondsRef.current = new Set()
-                            toggleOutlinerSelection([a.serial], ev.ctrlKey || ev.metaKey)
+                            toggleOutlinerSelection([a.serial], ev.shiftKey || ev.ctrlKey || ev.metaKey)
                             syncActiveAtom()
                             applyAllStyles(viewerRef.current); persistView()
                           }}
@@ -5643,7 +5861,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                       setActiveAtom(null)
                       const set = selectedBondsRef.current
                       const same = set.size === 1 && set.has(bkey)
-                      if (ev.ctrlKey || ev.metaKey) {
+                      if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
                         if (same) set.delete(bkey)
                         else set.add(bkey)
                       } else if (same) {
@@ -5690,7 +5908,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                   className={`atom-row${selectedRef.current.has(p.serial) ? ' active' : ''}`}
                   onClick={(ev) => {
                     selectedBondsRef.current = new Set()
-                    toggleOutlinerSelection([p.serial], ev.ctrlKey || ev.metaKey)
+                    toggleOutlinerSelection([p.serial], ev.shiftKey || ev.ctrlKey || ev.metaKey)
                     syncActiveAtom()
                     applyAllStyles(viewerRef.current); persistView()
                   }}
@@ -5710,7 +5928,7 @@ export default function Moleculer({ docId }: { docId: string }) {
   )
   const measureHint =
     measureMode === 'select'
-      ? `${t('moleculer.measure.helpSelect')} ${t(`moleculer.control.${scheme}`)}`
+      ? `${t('moleculer.measure.helpSelect')} ${t(`moleculer.control.${scheme}`)} · ${t('moleculer.control.selectHint')}`
       : measureMode === 'addH'
       ? t('moleculer.measure.helpAddH')
       : measureMode === 'deleteAtom'
@@ -5791,9 +6009,9 @@ export default function Moleculer({ docId }: { docId: string }) {
                         const opts = COMMON_ELEMENTS.includes(cur) ? COMMON_ELEMENTS : [cur, ...COMMON_ELEMENTS]
                         return (
                           <>
-                            <div className="panel-label">Atom {labelOf(activeAtom)}</div>
+                            <div className="panel-label">{tr('moleculer.atomProp.title', { label: labelOf(activeAtom) })}</div>
                             <div className="row">
-                              <span>Element</span>
+                              <span>{t('moleculer.atomProp.element')}</span>
                               <select
                                 className="elem-select"
                                 value={cur}
@@ -5808,22 +6026,22 @@ export default function Moleculer({ docId }: { docId: string }) {
                         )
                       })()}
                       <div className="row">
-                        <span>Color</span>
+                        <span>{t('moleculer.atomProp.color')}</span>
                         <ColorField
                           value={activeOverride?.color || effectiveColor(atomsList.find((a) => a.serial === activeAtom)?.elem || 'X', activeAtom)}
                           onChange={(v) => setAtomOverride(activeAtom, { color: v })}
                           allowTransparent={false}
                         />
-                        {activeOverride?.color && <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-tertiary)', fontSize: 11 }} onClick={() => setAtomOverride(activeAtom, { color: undefined })}>reset</button>}
+                        {activeOverride?.color && <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-tertiary)', fontSize: 11 }} onClick={() => setAtomOverride(activeAtom, { color: undefined })}>{t('moleculer.atomProp.reset')}</button>}
                       </div>
                       <div className="row">
-                        <span>Radius</span>
+                        <span>{t('moleculer.atomProp.radius')}</span>
                         <input type="range" min={0.1} max={1.5} step={0.05} value={activeOverride?.scale ?? ui.atomScale} onChange={(e) => setAtomOverride(activeAtom, { scale: Number(e.target.value) })} />
                         <span style={{ width: 32, textAlign: 'right' }}>{(activeOverride?.scale ?? ui.atomScale).toFixed(2)}</span>
                       </div>
                       <label className="panel-check">
                         <input type="checkbox" checked={activeOverride?.visible !== false} onChange={(e) => toggleAtomVisible(activeAtom, e.target.checked)} />
-                        Visible
+                        {t('moleculer.atomProp.visible')}
                       </label>
                     </div>
                   )}
@@ -5832,28 +6050,28 @@ export default function Moleculer({ docId }: { docId: string }) {
                     const fmt3 = (v: [number, number, number]) => v.map((x) => x.toFixed(4)).join(', ')
                     return (
                       <div className="atom-prop" data-testid="site-details">
-                        <div className="panel-label">Crystallographic site</div>
-                        <div className="row"><span>Site</span><span>{si.siteLabel}</span></div>
+                        <div className="panel-label">{t('moleculer.site.title')}</div>
+                        <div className="row"><span>{t('moleculer.site.site')}</span><span>{si.siteLabel}</span></div>
                         <div className="row">
-                          <span>Wyckoff</span>
-                          <span>{si.wyckoff}{si.wyckoffEstimated ? ' (est.)' : ''}</span>
+                          <span>{t('moleculer.site.wyckoff')}</span>
+                          <span>{si.wyckoff}{si.wyckoffEstimated ? t('moleculer.site.estimated') : ''}</span>
                         </div>
-                        <div className="row"><span>Multiplicity</span><span>{si.multiplicity}</span></div>
-                        <div className="row"><span>Site symmetry</span><span>order {si.siteSymmetryOrder}</span></div>
-                        <div className="row"><span>Operation</span><span style={{ fontSize: 10 }}>{si.symop}</span></div>
-                        <div className="row"><span>Translation</span><span>{fmt3(si.translation)}</span></div>
-                        <div className="row"><span>Fractional (x,y,z)</span><span style={{ fontSize: 10 }}>{fmt3(si.frac)}</span></div>
-                        {si.uiso != null && <div className="row"><span>Uiso (Å²)</span><span>{si.uiso.toFixed(4)}</span></div>}
+                        <div className="row"><span>{t('moleculer.site.multiplicity')}</span><span>{si.multiplicity}</span></div>
+                        <div className="row"><span>{t('moleculer.site.siteSymmetry')}</span><span>{tr('moleculer.site.order', { order: si.siteSymmetryOrder })}</span></div>
+                        <div className="row"><span>{t('moleculer.site.operation')}</span><span style={{ fontSize: 10 }}>{si.symop}</span></div>
+                        <div className="row"><span>{t('moleculer.site.translation')}</span><span>{fmt3(si.translation)}</span></div>
+                        <div className="row"><span>{t('moleculer.site.fractional')}</span><span style={{ fontSize: 10 }}>{fmt3(si.frac)}</span></div>
+                        {si.uiso != null && <div className="row"><span>{t('moleculer.site.uiso')}</span><span>{si.uiso.toFixed(4)}</span></div>}
                         {si.aniso && (
                           <div className="row">
-                            <span>Aniso {si.aniso.kind === 'beta' ? 'β' : 'U'}ij</span>
+                            <span>{tr('moleculer.site.aniso', { kind: si.aniso.kind === 'beta' ? 'β' : 'U' })}</span>
                             <span style={{ fontSize: 10 }}>
                               {[si.aniso.u11, si.aniso.u22, si.aniso.u33, si.aniso.u12, si.aniso.u13, si.aniso.u23]
                                 .map((x) => x.toFixed(3)).join(', ')}
                             </span>
                           </div>
                         )}
-                        {si.occupancy != null && <div className="row"><span>Occupancy</span><span>{si.occupancy.toFixed(3)}</span></div>}
+                        {si.occupancy != null && <div className="row"><span>{t('moleculer.site.occupancy')}</span><span>{si.occupancy.toFixed(3)}</span></div>}
                       </div>
                     )
                   })()}
@@ -5916,7 +6134,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                           {m.value.toFixed(m.type === 'distance' ? 3 : 1)}
                           {MEASURE_UNIT[m.type]}
                         </span>
-                        <button className="meas-del" title="Delete" onClick={() => removeMeasurement(m.id)}>
+                        <button className="meas-del" title={t('moleculer.measure.delete')} onClick={() => removeMeasurement(m.id)}>
                           ×
                         </button>
                       </div>
@@ -6258,6 +6476,13 @@ export default function Moleculer({ docId }: { docId: string }) {
             <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: 'var(--danger)', padding: 16 }}>
               {t('moleculer.loadFailed')}
             </div>
+          )}
+          {marquee && (
+            <div
+              className="mol-marquee"
+              data-testid="mol-marquee"
+              style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+            />
           )}
           {/* Live world-coordinates under the cursor (top-left). Uses the
               shared `.coord-readout` pill so it matches the Canvas viewer. */}

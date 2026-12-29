@@ -1782,6 +1782,32 @@ const zhCN = {
   'dfigExtract.title': '提取图中嵌入的数据',
   'dfigExtract.empty': '此图中没有找到嵌入数据',
   'dfigExtract.openAll': '全部打开',
+
+  // Moleculer 属性面板与坐标轴视角快捷切换
+  'moleculer.atomProp.title': '原子 {label}',
+  'moleculer.atomProp.element': '元素',
+  'moleculer.atomProp.color': '颜色',
+  'moleculer.atomProp.reset': '重置',
+  'moleculer.atomProp.radius': '半径',
+  'moleculer.atomProp.visible': '可见',
+  'moleculer.site.title': '晶体学位点',
+  'moleculer.site.site': '位点',
+  'moleculer.site.wyckoff': 'Wyckoff',
+  'moleculer.site.estimated': '（估）',
+  'moleculer.site.multiplicity': '多重度',
+  'moleculer.site.siteSymmetry': '位点对称性',
+  'moleculer.site.order': '阶数 {order}',
+  'moleculer.site.operation': '对称操作',
+  'moleculer.site.translation': '平移',
+  'moleculer.site.fractional': '分数坐标 (x,y,z)',
+  'moleculer.site.uiso': 'Uiso (Å²)',
+  'moleculer.site.aniso': '各向异性 {kind}ij',
+  'moleculer.site.occupancy': '占位率',
+  'moleculer.measure.delete': '删除',
+  'moleculer.viewAxis.title': '沿坐标轴观察',
+  'moleculer.viewAxis.oblique': '斜视（默认）',
+  'moleculer.viewAxis.negative': '反方向',
+  'moleculer.control.selectHint': '拖动框选，Shift 多选',
 } as const
 
 export default zhCN

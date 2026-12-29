@@ -1715,6 +1715,32 @@ const en = {
   'dfigExtract.title': 'Extract Embedded Data',
   'dfigExtract.empty': 'No embedded data found in this figure',
   'dfigExtract.openAll': 'Open all',
+
+  // Moleculer properties panel + axis-view shortcuts
+  'moleculer.atomProp.title': 'Atom {label}',
+  'moleculer.atomProp.element': 'Element',
+  'moleculer.atomProp.color': 'Color',
+  'moleculer.atomProp.reset': 'reset',
+  'moleculer.atomProp.radius': 'Radius',
+  'moleculer.atomProp.visible': 'Visible',
+  'moleculer.site.title': 'Crystallographic site',
+  'moleculer.site.site': 'Site',
+  'moleculer.site.wyckoff': 'Wyckoff',
+  'moleculer.site.estimated': ' (est.)',
+  'moleculer.site.multiplicity': 'Multiplicity',
+  'moleculer.site.siteSymmetry': 'Site symmetry',
+  'moleculer.site.order': 'order {order}',
+  'moleculer.site.operation': 'Operation',
+  'moleculer.site.translation': 'Translation',
+  'moleculer.site.fractional': 'Fractional (x,y,z)',
+  'moleculer.site.uiso': 'Uiso (Å²)',
+  'moleculer.site.aniso': 'Aniso {kind}ij',
+  'moleculer.site.occupancy': 'Occupancy',
+  'moleculer.measure.delete': 'Delete',
+  'moleculer.viewAxis.title': 'View along axis',
+  'moleculer.viewAxis.oblique': 'Oblique view',
+  'moleculer.viewAxis.negative': 'Opposite direction',
+  'moleculer.control.selectHint': 'Drag to box-select, Shift to multi-select',
 } as const
 
 export default en

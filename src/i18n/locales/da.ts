@@ -1616,6 +1616,32 @@ const da = {
   'dfigExtract.title': 'Udtræk indlejrede data',
   'dfigExtract.empty': 'Ingen indlejrede data i denne figur',
   'dfigExtract.openAll': 'Åbn alle',
+
+  // Moleculer properties panel + axis-view shortcuts
+  'moleculer.atomProp.title': 'Atom {label}',
+  'moleculer.atomProp.element': 'Grundstof',
+  'moleculer.atomProp.color': 'Farve',
+  'moleculer.atomProp.reset': 'nulstil',
+  'moleculer.atomProp.radius': 'Radius',
+  'moleculer.atomProp.visible': 'Synlig',
+  'moleculer.site.title': 'Krystallografisk sted',
+  'moleculer.site.site': 'Sted',
+  'moleculer.site.wyckoff': 'Wyckoff',
+  'moleculer.site.estimated': ' (est.)',
+  'moleculer.site.multiplicity': 'Multiplicitet',
+  'moleculer.site.siteSymmetry': 'Stedsymmetri',
+  'moleculer.site.order': 'orden {order}',
+  'moleculer.site.operation': 'Operation',
+  'moleculer.site.translation': 'Translation',
+  'moleculer.site.fractional': 'Fraktionerede (x,y,z)',
+  'moleculer.site.uiso': 'Uiso (Å²)',
+  'moleculer.site.aniso': 'Anisotrop {kind}ij',
+  'moleculer.site.occupancy': 'Belægning',
+  'moleculer.measure.delete': 'Slet',
+  'moleculer.viewAxis.title': 'Vis langs akse',
+  'moleculer.viewAxis.oblique': 'Skrå visning',
+  'moleculer.viewAxis.negative': 'Modsat retning',
+  'moleculer.control.selectHint': 'Træk for at markere, Shift for flervalg',
 } as const
 
 export default da
