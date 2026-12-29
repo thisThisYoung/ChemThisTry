@@ -31,7 +31,6 @@ import {
   Square,
   Atom,
   Hexagon,
-  Axis3d,
   ChevronDown,
   ChevronRight,
   ChevronLeft,
@@ -5176,9 +5175,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       </button>
       <button type="button" className="icon-btn" onClick={onResetView} title={t('moleculer.resetView')} aria-label={t('moleculer.resetView')}>
         <RotateCcw size={16} />
-      </button>
-      <button type="button" className="icon-btn" data-testid="toolbar-standard-rh" onClick={onResetToRH} title={t('moleculer.standardRHTitle')} aria-label={t('moleculer.standardRHTitle')}>
-        <Axis3d size={16} />
       </button>
       <button type="button" className="icon-btn" onClick={() => setExportStructOpen(true)} title={t('moleculer.exportStructTitle')} aria-label={t('moleculer.exportStructTitle')}>
         <Upload size={16} />
