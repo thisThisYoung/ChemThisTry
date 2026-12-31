@@ -23,7 +23,7 @@
  */
 
 import { createRequire } from 'node:module'
-import { existsSync, rmSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, renameSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve, extname } from 'node:path'
 
@@ -31,7 +31,7 @@ const require = createRequire(import.meta.url)
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const SERVER_NAME = 'chemthistry-mcp'
-const SERVER_VERSION = '1.0.0'
+const SERVER_VERSION = '1.1.0'
 const PROTOCOL_VERSION = '2024-11-05'
 
 /**
@@ -87,10 +87,13 @@ function isSqliteFile(filePath) {
 
 /** Read a .ctt (SQLite, or legacy JSON) into a plain project object. */
 function readProject(filePath) {
+  if (extname(filePath).toLowerCase() !== '.ctt') throw new Error('Expected a .ctt project')
   if (!existsSync(filePath)) throw new Error(`File not found: ${filePath}`)
   if (!isSqliteFile(filePath)) {
     const parsed = JSON.parse(readFileSync(filePath, 'utf-8'))
+    if (!parsed?.docs || typeof parsed.docs !== 'object' || Array.isArray(parsed.docs)) throw new Error('Invalid .ctt project')
     return {
+      ...parsed,
       version: Number(parsed.version ?? 1),
       projectName: parsed.projectName ?? 'Untitled',
       theme: parsed.theme ?? 'system',
@@ -123,13 +126,37 @@ function readProject(filePath) {
   }
 }
 
-/** Write a whole project object to a fresh .ctt SQLite database. */
-function writeProject(filePath, data) {
-  if (existsSync(filePath)) rmSync(filePath)
-  // Also remove any stale WAL/SHM side files from a prior write.
-  for (const ext of ['-wal', '-shm']) { const s = filePath + ext; if (existsSync(s)) rmSync(s) }
-
+// All add_* operations insert exactly one document. Preserve other tables,
+// attachments and metadata instead of deleting and rebuilding the project.
+function appendDocument(filePath, data, id) {
+  if (extname(filePath).toLowerCase() !== '.ctt') throw new Error('Expected a .ctt project')
+  if (!isSqliteFile(filePath)) {
+    const temp = filePath + '.' + uid('tmp')
+    writeFileSync(temp, JSON.stringify(data), { flag: 'wx', mode: 0o600 })
+    renameSync(temp, filePath)
+    return
+  }
   const db = openDb(filePath, false)
+  try {
+    db.exec('BEGIN IMMEDIATE')
+    for (const table of ['docs', 'datasets']) {
+      if (!Object.hasOwn(data[table], id)) continue
+      db.prepare('INSERT INTO ' + table + ' (id, ord, json) SELECT ?, COALESCE(MAX(ord), -1)+1, ? FROM ' + table)
+        .run(id, JSON.stringify(data[table][id]))
+    }
+    db.exec('COMMIT')
+  } finally {
+    db.close()
+  }
+}
+
+function writeProject(filePath, data) {
+  if (['-wal', '-shm', '-journal'].some(ext => existsSync(filePath + ext))) {
+    throw new Error('Project has SQLite side files. Close it first or choose a new path.')
+  }
+  const temp = filePath + '.' + uid('new')
+  writeFileSync(temp, '', { flag: 'wx', mode: 0o600 })
+  const db = openDb(temp, false)
   try {
     db.exec('PRAGMA journal_mode = WAL')
     db.exec(`
@@ -159,9 +186,11 @@ function writeProject(filePath, data) {
     }
     // Collapse the WAL into the main file so the .ctt is a single, portable file.
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    db.exec('PRAGMA journal_mode = DELETE')
   } finally {
     db.close()
   }
+  renameSync(temp, filePath)
 }
 
 // ---------------------------------------------------------------------------
@@ -441,6 +470,20 @@ const TOOLS = [
     },
   },
   {
+    name: 'add_article',
+    description: 'Append a Markdown article to a closed .ctt project.',
+    inputSchema: { type: 'object', properties: {
+      file: { type: 'string' }, name: { type: 'string' }, mdText: { type: 'string' },
+    }, required: ['file', 'mdText'] },
+  },
+  {
+    name: 'read_article',
+    description: 'Read Markdown by article ID or name.',
+    inputSchema: { type: 'object', properties: {
+      file: { type: 'string' }, article: { type: 'string' },
+    }, required: ['file', 'article'] },
+  },
+  {
     name: 'add_flow',
     description: "Add a Flow diagram (FlowViewer) document to a .ctt file. Provide a React Flow model: { nodes: [...], edges: [...] }. Each node needs id, position {x,y}, data { shape, label }, and uses type 'shape' (the app's single custom node type); edges need id, source, target, and optional data { label, stroke, strokeWidth, dashed, arrow }. Stored as the document's flow JSON. Returns the new doc id and node/edge counts.",
     inputSchema: {
@@ -545,7 +588,7 @@ const handlers = {
   create_project(args) {
     const file = String(args.file)
     if (extname(file).toLowerCase() !== '.ctt') throw new Error('File must have a .ctt extension')
-    if (existsSync(file) && !args.overwrite) throw new Error('File already exists (set overwrite=true to replace)')
+    if (existsSync(file) && args.overwrite !== true) throw new Error('File already exists (set overwrite=true to replace)')
     const project = emptyProject(args.projectName)
     writeProject(file, project)
     return { ok: true, file, projectName: project.projectName }
@@ -562,7 +605,7 @@ const handlers = {
     const columns = cols.map((c) => makeColumn(c.name, c.values, c.unit))
     project.docs[id] = { id, type: 'sheet', name, modified: false }
     project.datasets[id] = { id, name, columns }
-    writeProject(file, project)
+    appendDocument(file, project, id)
     const rowCount = columns.length ? Math.max(...columns.map((c) => c.values.length)) : 0
     return { ok: true, sheetId: id, sheetName: name, rowCount, columns: columns.map((c) => c.name) }
   },
@@ -591,7 +634,7 @@ const handlers = {
       id, type: 'graph', name, modified: false,
       binding: { datasetId: sheet.docId, xCol: xCol.id, yCols, chartType },
     }
-    writeProject(file, project)
+    appendDocument(file, project, id)
     return { ok: true, graphId: id, graphName: name, chartType }
   },
 
@@ -621,7 +664,7 @@ const handlers = {
     const doc = { id, type: 'sketch', name, modified: false, structure: String(args.structure) }
     if (args.view != null) doc.sketcherView = String(args.view)
     project.docs[id] = doc
-    writeProject(file, project)
+    appendDocument(file, project, id)
     return { ok: true, sketchId: id, sketchName: name }
   },
 
@@ -647,7 +690,7 @@ const handlers = {
     }
     const molecule = normalizeMlclDoc(payload)
     project.docs[id] = { id, type: 'molecule', name, modified: false, molecule }
-    writeProject(file, project)
+    appendDocument(file, project, id)
     return { ok: true, moleculeId: id, moleculeName: name, format: molecule.molecule.format }
   },
 
@@ -666,6 +709,23 @@ const handlers = {
     }
   },
 
+  add_article(args) {
+    const file = String(args.file)
+    const project = readProject(file)
+    if (typeof args.mdText !== 'string') throw new Error('Expected mdText')
+    const id = uid('article')
+    const name = String(args.name || '').trim() || 'Article ' + (Object.values(project.docs).filter(d => d.type === 'article').length + 1)
+    project.docs[id] = { id, name, type: 'article', modified: false, mdText: args.mdText }
+    appendDocument(file, project, id)
+    return { ok: true, articleId: id, name }
+  },
+
+  read_article(args) {
+    const doc = resolveDoc(readProject(String(args.file)), args.article, 'article')
+    if (!doc) throw new Error('Article not found')
+    return { id: doc.id, name: doc.name, mdText: doc.mdText ?? '' }
+  },
+
   add_flow(args) {
     const file = String(args.file)
     const project = readProject(file)
@@ -674,7 +734,7 @@ const handlers = {
     const id = uid('flow')
     const name = (args.name && String(args.name).trim()) || `FlowViewer ${existing + 1}`
     project.docs[id] = { id, type: 'flowviewer', name, modified: false, flow: JSON.stringify(model) }
-    writeProject(file, project)
+    appendDocument(file, project, id)
     return { ok: true, flowId: id, flowName: name, nodeCount: model.nodes.length, edgeCount: model.edges.length }
   },
 
@@ -716,7 +776,7 @@ const handlers = {
     const doc = { id, type: 'canvas', name, modified: false }
     if (content) doc.content = content
     project.docs[id] = doc
-    writeProject(file, project)
+    appendDocument(file, project, id)
     return { ok: true, canvasId: id, canvasName: name, hasContent: Boolean(content) }
   },
 
@@ -780,7 +840,7 @@ function handleMessage(msg) {
       const name = params?.name
       const args = params?.arguments ?? {}
       const handler = handlers[name]
-      if (!handler) {
+      if (!Object.hasOwn(handlers, name)) {
         reply(id, { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true })
         return
       }
@@ -801,30 +861,48 @@ function handleMessage(msg) {
   }
 }
 
-// Read newline-delimited JSON messages from stdin.
-let buffer = ''
-process.stdin.setEncoding('utf-8')
-process.stdin.on('data', (chunk) => {
-  buffer += chunk
-  let nl
-  while ((nl = buffer.indexOf('\n')) >= 0) {
-    const line = buffer.slice(0, nl).trim()
-    buffer = buffer.slice(nl + 1)
-    if (!line) continue
-    let msg
-    try {
-      msg = JSON.parse(line)
-    } catch {
-      continue // ignore malformed lines
+// Single-call adapter for agents with shell access but no MCP client.
+if (process.argv[2] === '--call') {
+  try {
+    const name = process.argv[3]
+    if (name === 'tools/list') console.log(JSON.stringify(TOOLS))
+    else {
+      if (!Object.hasOwn(handlers, name)) throw new Error('Unknown tool')
+      const args = JSON.parse(process.argv[4] ?? readFileSync(0, 'utf8'))
+      console.log(JSON.stringify(handlers[name](args)))
     }
-    try {
-      handleMessage(msg)
-    } catch (e) {
-      if (msg && msg.id !== undefined) replyError(msg.id, -32603, e instanceof Error ? e.message : String(e))
-    }
+  } catch (err) {
+    console.error(err.message)
+    process.exitCode = 1
   }
-})
+} else startStdio()
 
-process.stdin.on('end', () => process.exit(0))
+function startStdio() {
+  // Read newline-delimited JSON messages from stdin.
+  let buffer = ''
+  process.stdin.setEncoding('utf-8')
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk
+    let nl
+    while ((nl = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, nl).trim()
+      buffer = buffer.slice(nl + 1)
+      if (!line) continue
+      let msg
+      try {
+        msg = JSON.parse(line)
+      } catch {
+        continue // ignore malformed lines
+      }
+      try {
+        handleMessage(msg)
+      } catch (e) {
+        if (msg && msg.id !== undefined) replyError(msg.id, -32603, e instanceof Error ? e.message : String(e))
+      }
+    }
+  })
 
-process.stderr.write(`${SERVER_NAME} v${SERVER_VERSION} ready (stdio)\n`)
+  process.stdin.on('end', () => process.exit(0))
+
+  process.stderr.write(`${SERVER_NAME} v${SERVER_VERSION} ready (stdio)\n`)
+}

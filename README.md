@@ -14,6 +14,12 @@
 
 ChemThisTry 由七个相互联动的模块组成，共享一个无限画布工作区；各模块之间实时联动——修改结构，画布上关联的图形会自动更新。ChemThisTry bundles seven linked modules on an infinite-canvas workspace, with live updates between them — edit a structure and the linked figure updates automatically.
 
+### AI 调用
+
+[本地 MCP 接入指南](mcp/README.md) · [ChemThisTry Skill](skills/chemthistry/SKILL.md)
+
+运行 `node mcp/config.mjs both` 生成本机配置。实时服务连接已打开的桌面项目，离线服务直接操作已关闭的 .ctt 文件。两者请勿同时编辑同一文件。
+
 ### 📊 DataViewer — 电子表格与数据编辑 Spreadsheet & data editor
 电子表格式数据编辑器，支持自定义分隔符、公式列、描述统计与绘图控制台，是 GraphViewer 的数据来源。A spreadsheet-style data editor with custom delimiters, formula columns, descriptive statistics, and a plotting console — the data source for GraphViewer.
 - 导入 Import: `.csv` · `.tsv` · `.tab` · `.txt` · `.dat` · `.prn`（空格 / 逗号 / 制表符 / 自定义分隔符，支持剪贴板粘贴）(space / comma / tab / custom delimiters, plus clipboard paste)

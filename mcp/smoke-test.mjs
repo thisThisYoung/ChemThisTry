@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SERVER = join(__dirname, 'chemthistry-mcp.mjs')
@@ -73,7 +73,7 @@ async function main() {
   // 2. tools/list
   const list = await call('tools/list', {})
   const names = (list.result?.tools ?? []).map((t) => t.name)
-  const expected = ['list_projects', 'read_project', 'read_sheet', 'create_project', 'add_sheet', 'add_graph', 'export_sheet_csv', 'add_sketch', 'read_sketch', 'add_molecule', 'read_molecule', 'add_flow', 'read_flow', 'add_canvas', 'read_canvas']
+  const expected = ['list_projects', 'read_project', 'read_sheet', 'create_project', 'add_sheet', 'add_graph', 'export_sheet_csv', 'add_sketch', 'read_sketch', 'add_molecule', 'read_molecule', 'add_flow', 'read_flow', 'add_canvas', 'read_canvas', 'add_article', 'read_article']
   assert(expected.every((n) => names.includes(n)), `tools/list has all ${expected.length} tools (${names.length} total)`)
 
   // 3. create_project
@@ -172,8 +172,29 @@ async function main() {
   const types = proj2.data.documents.map((d) => d.type).sort()
   assert(types.includes('sketch') && types.includes('molecule') && types.includes('flowviewer') && types.includes('canvas'), 'project lists sketch/molecule/flowviewer/canvas types')
 
+  const legacy = TEST_FILE + '.legacy.ctt'
+  try {
+    writeFileSync(legacy, JSON.stringify({ docs: {}, figures: { sample: 'image-data' }, folders: ['A'] }))
+    const added = toolResult(await call('tools/call', { name: 'add_article', arguments: {
+      file: legacy, mdText: '![图](attachment:sample)',
+    } }))
+    const saved = JSON.parse(readFileSync(legacy, 'utf8'))
+    assert(added.data.ok && saved.figures.sample === 'image-data' && saved.folders[0] === 'A',
+      'legacy attachments and folders survive edits')
+  } finally {
+    rmSync(legacy, { force: true })
+  }
+
   // 9. error path
   const err = toolResult(await call('tools/call', { name: 'read_sheet', arguments: { file: TEST_FILE, sheet: 'DoesNotExist' } }))
+  const article = toolResult(await call('tools/call', { name: 'add_article', arguments: {
+    file: TEST_FILE, name: 'Notes', mdText: '# 光谱数据',
+  } }))
+  assert(article.data.ok, 'add_article succeeds')
+  const notes = toolResult(await call('tools/call', { name: 'read_article', arguments: {
+    file: TEST_FILE, article: article.data.articleId,
+  } }))
+  assert(notes.data.mdText === '# 光谱数据', 'article Markdown round-trips')
   assert(err.isError, 'missing sheet returns isError')
 
   // cleanup

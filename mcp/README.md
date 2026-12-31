@@ -1,3 +1,28 @@
+# ChemThisTry AI 接入
+
+在项目根目录使用 Node.js 22.13+ 或 24+。运行 `node mcp/config.mjs both` 输出含实际路径的本地 MCP 配置。可将所需条目合并到支持 stdio 的客户端，保留已有配置。仅使用一种模式时把 both 改为 offline 或 live。
+
+- 离线模式提供 17 个文件工具。操作已关闭的 .ctt 文件，无需启动桌面应用。先用 read_project 核对项目。修改会直接写盘，重要文件请先备份。
+- 实时模式先运行 `npm ci --prefix mcp --ignore-scripts`，在新版桌面端偏好设置的常规页面启用外部代理连接。建议先启用只读模式，然后刷新工具列表。用 list_documents 查询当前项目。实时修改需要在应用内保存。
+- 支持 Skill 或 Shell 的客户端可使用 [ChemThisTry Skill](../skills/chemthistry/SKILL.md)。单次调用示例为 `node mcp/chemthistry-mcp.mjs --call tools/list`。
+- Codex 可在项目根目录执行下列命令注册离线服务。实时模式改用名称 chemthistry-live 和文件 stdio.mjs。
+
+~~~sh
+codex mcp add chemthistry-offline -- "$(command -v node)" "$PWD/mcp/chemthistry-mcp.mjs"
+~~~
+
+仅在可信本机环境使用。离线服务可访问当前用户可访问的项目文件。实时服务可能执行 Python。不要公开 agent.json、令牌或本机 HTTP 端口。远程客户端需要独立的受保护 MCP 接入方式。
+
+## 安装与验证
+
+- [独立 Skill ZIP](../skills/chemthistry.zip) 解压到客户端的 skills 目录。保留 chemthistry 目录结构，其中包含离线 MCP 和 pydfig。豆包工作可从「插件 · 技能 → 添加 → 新建自定义连接器」选择 STDIO，命令填写 Node 的绝对路径，参数为解压后 chemthistry/mcp/chemthistry-mcp.mjs 的绝对路径。
+- WorkBuddy 的用户配置为 ~/.workbuddy/mcp.json。合并生成的 mcpServers 条目。DeepSeek Harness 桌面版可在 MCP 设置中使用同一命令和参数。使用独立 Skill 时，参数应指向安装副本。
+- [桌面插件 ZIP](../skills/chemthistry-desktop.zip) 包含 plugin.json、mcp.json、Skill 和本地工具。支持个人插件导入的 ChatGPT 账号可在网页插件页添加 ZIP，在桌面端运行。宿主需能从 PATH 找到 Node。避免同时在同一客户端重复注册。
+- 运行 `python3 mcp/package-skill.py` 重新打包。科学图片解码使用随包提供的 pydfig 0.4.1，使用前可用 `PYTHONPATH=python/pydfig python3 -m pydfig decode --help` 核对 --txt 和 --panel。
+- 用 `npm ci --prefix mcp --ignore-scripts` 安装测试依赖，再运行 `node mcp/check-stdio.mjs "$(command -v node)" "$PWD/mcp/chemthistry-mcp.mjs"`。测试会在临时目录新建项目并核对数据表和单位。客户端验收时，请用客户端读取一个已知的测试项目，核对返回的项目名。
+
+---
+
 # chemthis-mcp
 
 MCP server for [ChemThisTry](https://github.com/thisThisYoung/ChemThisTry) — lets MCP-capable AI agents (WorkBuddy, Claude Desktop, …) read and edit an **open ChemThisTry desktop project**: sheets, graphs, chemical structures, canvas drawings, articles and flows, plus run Python in the app's scientific runtime.
@@ -35,7 +60,7 @@ or with a local clone of the repository:
 
 ## Tools
 
-The proxy exposes the app's full tool set (about 26 tools, read + write): create/edit sheets, create graphs, fit curves, add structures from SMILES/MOL, create canvas/article/flow documents, export documents, and `run_python` — the app's shared Pyodide runtime with numpy / scipy / pandas / matplotlib, including a `graph()` helper that turns a DataFrame into a ChemThisTry chart.
+The proxy exposes the app's full tool set (27 application tools, read + write): create/edit sheets, create graphs, fit curves, add structures from SMILES/MOL, create canvas/article/flow documents, export documents, and `run_python` — the app's shared Pyodide runtime with numpy / scipy / pandas / matplotlib, including a `graph()` helper that turns a DataFrame into a ChemThisTry chart.
 
 In the app's read-only mode, only read-shaped tools are allowed; `run_python` is rejected.
 
@@ -55,7 +80,7 @@ Apache-2.0 — same as ChemThisTry.
 
 # ChemThisTry MCP Server
 
-> **适用 App 版本：v0.1.5（2026-09）。** 本 MCP 服务器自身版本为 `1.0.0`（见 `chemthistry-mcp.mjs` 的 `SERVER_VERSION`，为独立版本轨道，不随 App 版本变化）。
+> **适用 App 版本：v0.2.0。** 本 MCP 服务器自身版本为 `1.1.0`（见 `chemthistry-mcp.mjs` 的 `SERVER_VERSION`，为独立版本轨道，不随 App 版本变化）。
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets any
 MCP-capable AI client (Claude Desktop, Cline, Continue, Cursor, custom agents, …)
@@ -67,7 +92,7 @@ natively in ChemThisTry, and files the app saves can be read back here.
 
 ## Requirements
 
-- **Node.js ≥ 22.5** (recommended). The server uses the built-in `node:sqlite`
+- **Node.js ≥ 22.13** (recommended). The server uses the built-in `node:sqlite`
   module, so there are **no native dependencies to compile** and no
   architecture-mismatch problems.
 - On older Node it falls back to the app's bundled `better-sqlite3`
@@ -82,7 +107,7 @@ No extra packages are needed — the server is a single self-contained `.mjs`.
 ```bash
 # from the project root
 npm run mcp          # start the server on stdio
-npm run mcp:test     # run the smoke test (covers all 15 tools, incl. canvas round-trip)
+npm run mcp:test     # run the smoke test (covers all 17 tools, incl. canvas round-trip)
 ```
 
 The server speaks JSON-RPC 2.0 over stdio (newline-delimited), the MCP stdio
@@ -114,6 +139,8 @@ UI. The server name is `chemthistry`.
 
 | Tool | Purpose |
 | --- | --- |
+| `add_article` | Add a Markdown article using file, name and mdText. |
+| `read_article` | Retrieve Markdown by file and article ID or name. |
 | `list_projects` | List `.ctt` files in a directory (name, path, size, mtime). |
 | `read_project` | Summarize a project: documents (id/type/name) + datasets (columns, row count). Document `type` is one of the five built-ins (`sheet`, `graph`, `sketch`, `molecule`, `canvas`) or the plugin type `flowviewer` (diagrams/flow). Legacy files may carry `flow`/`drawer`/`diagram`, which the app migrates to `flowviewer` on open (this server returns the stored value as-is). |
 | `read_sheet` | Read a sheet's columns and cell values. |
@@ -136,8 +163,9 @@ can drive the server naturally. Documents of any type are referenced by
 
 ### Document types
 
-The server can write and read all six document types:
+The server can write and read all seven document types:
 
+- **Articles** — Markdown in `mdText` via `add_article` and `read_article`.
 - **Data**: `sheet` (data grid) + `graph` (plot bound to a sheet).
 - **Structures**: `sketch` (2D structure, stores a MOLfile in `structure`),
   `molecule` (3D scene, stores canonical `.mlcl` `{ format: 'mlcl', version: 1, molecule: { text, format, bonds? }, view? }` in `molecule`; legacy flat docs are migrated on read).
