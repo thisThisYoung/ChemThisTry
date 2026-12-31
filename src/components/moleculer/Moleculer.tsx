@@ -586,6 +586,30 @@ const orientMatrixOf = (q: Q4): Triple3[] => {
     [c1.z, c2.z, c3.z],
   ]
 }
+/** Current camera → VESTA projection / upward indices, scaled to dominant 1. */
+const currentOrientationIndices = (
+  q: Q4 | null,
+  cell: CellParams | null,
+  mode: OrientationMode,
+): { proj: Triple3; up: Triple3 } => {
+  let proj: Triple3 = [0, 0, -1]
+  let up: Triple3 = [0, 1, 0]
+  if (q) {
+    const qInv = { x: -q[0], y: -q[1], z: -q[2], w: q[3] }
+    const zModel = rotateByQuat(qInv, 0, 0, 1)
+    const yModel = rotateByQuat(qInv, 0, 1, 0)
+    proj = [-zModel.x, -zModel.y, -zModel.z]
+    up = [yModel.x, yModel.y, yModel.z]
+  }
+  const scale = (p: Triple3): Triple3 => {
+    const m = Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]))
+    return m > 1e-9 ? [p[0] / m, p[1] / m, p[2] / m] : p
+  }
+  return {
+    proj: scale(mode === 'uvw' ? orientToLattice(cell, proj) : orientToRecip(cell, proj)),
+    up: scale(mode === 'uvw' ? orientToRecip(cell, up) : orientToLattice(cell, up)),
+  }
+}
 
 function detectFormat(name: string): string {
   const n = name.toLowerCase()
@@ -1351,7 +1375,7 @@ export default function Moleculer({ docId }: { docId: string }) {
   const [orientationMode, setOrientationMode] = useState<OrientationMode>('uvw')
   const [orientProj, setOrientProj] = useState<[string, string, string]>(['0', '0', '-1'])
   const [orientUp, setOrientUp] = useState<[string, string, string]>(['0', '1', '0'])
-  const [orientMatrix, setOrientMatrix] = useState<Triple3[]>([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+  const [orientCam, setOrientCam] = useState<Q4 | null>(null)
   const [orientAutoUp, setOrientAutoUp] = useState(false)
   const [orientError, setOrientError] = useState('')
   const openOrientationRef = useRef<(() => void) | null>(null)
@@ -4422,25 +4446,14 @@ export default function Moleculer({ docId }: { docId: string }) {
   const openOrientation = () => {
     const q = currentCamQuat(viewerRef.current)
     const cell = cellRef.current && isValidCell(cellRef.current) ? cellRef.current : null
-    let proj: Triple3 = [0, 0, -1]
-    let up: Triple3 = [0, 1, 0]
-    if (q) {
-      const qInv = { x: -q[0], y: -q[1], z: -q[2], w: q[3] }
-      const zModel = rotateByQuat(qInv, 0, 0, 1)
-      const yModel = rotateByQuat(qInv, 0, 1, 0)
-      proj = [-zModel.x, -zModel.y, -zModel.z]
-      up = [yModel.x, yModel.y, yModel.z]
-    }
     // Scale to the dominant component = 1 so axis views show clean integers
     // (e.g. lattice [0,0,-1/6] for a 6 Å c axis becomes [0,0,-1]).
-    const toTriple = (p: Triple3): [string, string, string] => {
-      const scale = Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]))
-      const s = scale > 1e-9 ? 1 / scale : 1
-      return [orientFmt(p[0] * s), orientFmt(p[1] * s), orientFmt(p[2] * s)]
-    }
-    setOrientProj(toTriple(orientationMode === 'uvw' ? orientToLattice(cell, proj) : orientToRecip(cell, proj)))
-    setOrientUp(toTriple(orientationMode === 'uvw' ? orientToRecip(cell, up) : orientToLattice(cell, up)))
-    setOrientMatrix(q ? orientMatrixOf(q) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    const toTriple = (p: Triple3): [string, string, string] =>
+      [orientFmt(p[0]), orientFmt(p[1]), orientFmt(p[2])]
+    const idx = currentOrientationIndices(q, cell, orientationMode)
+    setOrientProj(toTriple(idx.proj))
+    setOrientUp(toTriple(idx.up))
+    setOrientCam(q)
     setOrientAutoUp(false)
     setOrientError('')
     setOrientationOpen(true)
@@ -4528,7 +4541,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     cqRef.current = null
     setOrientAutoUp(autoUp)
-    setOrientMatrix(orientMatrixOf(q))
+    setOrientCam(q)
     v.render()
   }
 
@@ -5694,10 +5707,8 @@ export default function Moleculer({ docId }: { docId: string }) {
         onClick={() => openOrientation()}
         title={`${t('moleculer.orientation.title')} (Cmd/Ctrl+Shift+O)`}
         aria-label={t('moleculer.orientation.title')}
-        style={{ gap: 5, fontSize: 11, fontWeight: 600, padding: '3px 7px', whiteSpace: 'nowrap' }}
       >
-        <Compass size={15} />
-        {t('moleculer.orientation.title')}
+        <Compass size={16} />
       </button>
       {cellMenuOpen && cellSupported && (
         <PortalFlyout mode="anchor-below" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
@@ -7038,22 +7049,92 @@ export default function Moleculer({ docId }: { docId: string }) {
                 {t('moleculer.orientation.projectHkl')}
               </label>
             </fieldset>
-            <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
-              <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
-                {t('moleculer.orientation.matrix')}
-              </legend>
-              <div data-testid="orientation-matrix" style={{
-                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11,
-                lineHeight: 1.7, background: 'var(--bg-secondary)', borderRadius: 4, padding: '6px 10px',
-                display: 'grid', gridTemplateRows: 'repeat(3, auto)',
-              }}>
-                {orientMatrix.map((row, i) => (
-                  <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
-                    {row.map((val, j) => <span key={j}>{orientMatrixFmt(val)}</span>)}
+            {(() => {
+              const cell = cellRef.current && isValidCell(cellRef.current) ? cellRef.current : null
+              const curIdx = currentOrientationIndices(orientCam, cell, orientationMode)
+              const matrix: Triple3[] = orientCam ? orientMatrixOf(orientCam) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+              const names = cell ? ['a', 'b', 'c'] : ['X', 'Y', 'Z']
+              const colors = theme === 'dark'
+                ? ['#ff6b6b', '#5dd879', '#5b9dff']
+                : ['#e5484d', '#46a758', '#3b82f6']
+              const cx = 46, cy = 46, R = 29
+              const arrows = [0, 1, 2].map((i) => {
+                const vx = matrix[0][i], vy = matrix[1][i], vz = matrix[2][i]
+                const len = Math.hypot(vx, vy, vz) || 1
+                const ux = vx / len, uy = vy / len
+                const x2 = cx + ux * R, y2 = cy - uy * R
+                const headOn = Math.hypot(ux, uy) < 0.18
+                return {
+                  x2, y2, depth: vz, headOn,
+                  lx: headOn ? cx + 11 : cx + ux * (R + 9),
+                  ly: headOn ? cy + 11 : cy - uy * (R + 9),
+                  head1: `${x2 - 6 * Math.cos(Math.atan2(y2 - cy, x2 - cx) - 0.45)},${y2 - 6 * Math.sin(Math.atan2(y2 - cy, x2 - cx) - 0.45)}`,
+                  head2: `${x2 - 6 * Math.cos(Math.atan2(y2 - cy, x2 - cx) + 0.45)},${y2 - 6 * Math.sin(Math.atan2(y2 - cy, x2 - cx) + 0.45)}`,
+                }
+              })
+              const projTag = orientationMode === 'uvw' ? '[u v w]' : '(h k l)*'
+              const upTag = orientationMode === 'uvw' ? '(h k l)*' : '[u v w]'
+              return (
+                <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
+                  <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
+                    {t('moleculer.orientation.matrix')}
+                  </legend>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <svg width="92" height="92" viewBox="0 0 92 92" data-testid="orientation-triad"
+                      style={{ flex: '0 0 92px', background: 'var(--bg-secondary)', borderRadius: 6 }}>
+                      <circle cx={cx} cy={cy} r="2.5" fill="var(--text-tertiary)" />
+                      {arrows.map((a, i) => (
+                        <g key={i} opacity={a.depth < -0.1 ? 0.6 : 1}>
+                          {a.headOn ? (
+                            <>
+                              <circle cx={cx} cy={cy} r="5" fill={a.depth > 0 ? colors[i] : 'none'}
+                                stroke={colors[i]} strokeWidth="1.6" />
+                              {a.depth < 0 && (
+                                <path d={`M${cx - 3.5},${cy - 3.5} L${cx + 3.5},${cy + 3.5} M${cx + 3.5},${cy - 3.5} L${cx - 3.5},${cy + 3.5}`}
+                                  stroke={colors[i]} strokeWidth="1.2" />
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <line x1={cx} y1={cy} x2={a.x2} y2={a.y2} stroke={colors[i]} strokeWidth="1.8"
+                                strokeDasharray={a.depth < -0.1 ? '3 2' : undefined} />
+                              <polygon points={`${a.x2},${a.y2} ${a.head1} ${a.head2}`} fill={colors[i]} />
+                            </>
+                          )}
+                          <text x={a.lx} y={a.ly} fill={colors[i]} fontSize="10" fontWeight="700"
+                            textAnchor="middle" dominantBaseline="central" fontFamily="sans-serif">{names[i]}</text>
+                        </g>
+                      ))}
+                    </svg>
+                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ fontSize: 11 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>{t('moleculer.orientation.currentView')} </span>
+                        <span data-testid="orientation-current-proj" style={{ fontFamily: 'ui-monospace, monospace' }}>
+                          {projTag} [{curIdx.proj.map(orientFmt).join(' ')}]
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>{t('moleculer.orientation.currentUp')} </span>
+                        <span data-testid="orientation-current-up" style={{ fontFamily: 'ui-monospace, monospace' }}>
+                          {upTag} ({curIdx.up.map(orientFmt).join(' ')})
+                        </span>
+                      </div>
+                      <div data-testid="orientation-matrix" style={{
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 10.5,
+                        lineHeight: 1.5, background: 'var(--bg-secondary)', borderRadius: 4, padding: '4px 7px',
+                        display: 'grid', gridTemplateRows: 'repeat(3, auto)',
+                      }}>
+                        {matrix.map((row, i) => (
+                          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                            {row.map((val, j) => <span key={j}>{orientMatrixFmt(val)}</span>)}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
-            </fieldset>
+                </fieldset>
+              )
+            })()}
             <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
               <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
                 {t('moleculer.orientation.viewDirection')}

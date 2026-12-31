@@ -1731,6 +1731,8 @@ const en = {
   'moleculer.site.occupancy': 'Occupancy',
   'moleculer.measure.delete': 'Delete',
   'moleculer.orientation.title': 'Orientation',
+  'moleculer.orientation.currentView': 'Current view direction',
+  'moleculer.orientation.currentUp': 'Screen up',
   'moleculer.orientation.manner': 'Manner of specifying directions',
   'moleculer.orientation.projectUvw': 'Project along [u v w]',
   'moleculer.orientation.projectHkl': 'Project along the normal to (h k l)',
