@@ -414,6 +414,7 @@ const da = {
   'moleculer.outliner': 'Oversigt',
   'flow.outliner': 'Oversigt',
   'moleculer.properties': 'Egenskaber',
+  'moleculer.settings': 'Indstillinger',
   'moleculer.measurements': 'Målinger',
   'moleculer.polyhedra': 'Polyedre',
   'moleculer.exportImage': 'Eksporter billede',

@@ -552,6 +552,7 @@ const zhCN = {
   'moleculer.import': '导入',
   'moleculer.outliner': '大纲',
   'moleculer.properties': '属性',
+  'moleculer.settings': '设置',
   'moleculer.dragToResize': '拖动调整高度',
   'panel.dragToResize': '拖动调整高度',
   'moleculer.measurements': '测量',

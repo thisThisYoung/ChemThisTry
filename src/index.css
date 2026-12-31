@@ -1688,6 +1688,86 @@ select {
   line-height: 1.5;
   color: var(--text-primary);
 }
+
+/* ---- Moleculer Properties & Settings: one consistent type scale --------
+ * Previously mixed 10 / 11 / 12 / 13 / 15px inline and class sizes. Every
+ * Moleculer property surface (right Properties panel and status-bar Settings
+ * popover) now uses exactly two sizes: 11px for section/label/hint text and
+ * 12px for group headings, values, checkboxes and form controls. */
+.mol-props {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mol-props .panel-section-head,
+.mol-props .mol-settings-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.mol-props .prop-group-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.mol-props .panel-label,
+.mol-props .mol-prop-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.mol-props .readonly-value,
+.mol-props .panel-check,
+.mol-props .atom-prop .row,
+.mol-props .atom-prop select.elem-select,
+.mol-props .meas-row,
+.mol-props .mol-prop-value,
+.mol-props select,
+.mol-props button,
+.mol-props input:not([type='checkbox']):not([type='radio']) {
+  font-size: 12px;
+}
+.mol-props .mol-prop-hint {
+  line-height: 1.4;
+}
+.mol-props .mol-prop-value {
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.mol-props .mol-prop-link {
+  font-size: 11px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  padding: 0;
+}
+/* Status-bar "Settings" popover (mirrors ExtraInfoButton's upward anchor). */
+.mol-settings-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+.mol-settings-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: 320px;
+  padding: 10px 12px 12px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 10px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mol-settings-pop .prop-group + .prop-group {
+  border-top: 0.5px solid var(--border-tertiary);
+  margin-top: 8px;
+  padding-top: 10px;
+}
 .stat-opts {
   display: flex;
   flex-direction: column;

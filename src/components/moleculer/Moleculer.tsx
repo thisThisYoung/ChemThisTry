@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
 import ViewerFrame, { ToolButton, ViewerStatusBar, ExtraInfoButton } from '../workspace/ViewerFrame'
 import { PortalFlyout } from '../workspace/PortalFlyout'
 import { useCanvasExport, moleculerLinkBus } from '../../lib/canvasExport'
@@ -35,6 +35,7 @@ import {
   ChevronRight,
   ChevronLeft,
   Compass,
+  Settings,
 } from 'lucide-react'
 import { PeriodicTableModal, RingIcon, FragTemplate, cpk, elementSymbol } from './fragments'
 import { AngleIcon, DihedralIcon, AddHIcon, DeleteAtomIcon } from './measureIcons'
@@ -44,6 +45,7 @@ import { ClearableNumber } from '../common/ClearableNumber'
 import { ColorField } from '../common/ColorField'
 import { detectPointGroup } from '../../lib/pointGroup'
 import { convexHullMesh } from '../../lib/polyhedra3d'
+import { computePeriodicCoordination, type PeriodicCoordination } from './coordination'
 import {
   getUserPrefs,
   PREFS_CHANGED_EVENT,
@@ -324,6 +326,11 @@ const METALS = new Set([
   'Ga','Rb','Sr','Y','Zr','Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','In','Sn','Cs','Ba',
   'La','Hf','Ta','W','Re','Os','Ir','Pt','Au','Hg','Tl','Pb','Bi','Ce','Pr','Nd','Sm','Eu','Gd',
 ])
+/** Case-insensitive membership for 3Dmol's element symbols (e.g. "CU"/"Cu"). */
+const isPolyCenterMetal = (elem: string): boolean => {
+  const e = (elem || '').trim()
+  return METALS.has(e) || METALS.has(e.charAt(0).toUpperCase() + e.slice(1).toLowerCase())
+}
 
 // Per-atom display colours mirror the palette exported from `fragments` (as
 // `cpk`) so the periodic table, the Outliner swatches and the 3D spheres all
@@ -1201,6 +1208,10 @@ export default function Moleculer({ docId }: { docId: string }) {
     return { text: `${allAtoms.length}\n${comment}\n${xyzBody}`, format: 'xyz', bonds }
   }
   const polyCentersRef = useRef<Array<{ serial: number; elem: string; cn: number }>>([])
+  // True (periodic-aware) coordination numbers + neighbour positions, computed
+  // once per structure in computeInfo and shared by the Outliner CN labels and
+  // drawPolyhedra().
+  const coordRef = useRef<PeriodicCoordination | null>(null)
   interface BondRule { id: number; a: string; b: string; min: number; max: number; order: number; enabled: boolean }
   const DEFAULT_RULES: BondRule[] = [
     { id: 1, a: 'C', b: 'C', min: 0.5, max: 2.0, order: 1, enabled: true },
@@ -1236,6 +1247,35 @@ export default function Moleculer({ docId }: { docId: string }) {
   const bondRulesRef = useRef<BondRule[]>(DEFAULT_RULES)
   const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null)
   const [bondModalOpen, setBondModalOpen] = useState(false)
+  // Status-bar Settings popover (display/style/surface/density settings moved
+  // out of the right Properties panel, matching Sketcher's Settings button).
+  const [molSettingsOpen, setMolSettingsOpen] = useState(false)
+  const [extraInfoOpen, setExtraInfoOpen] = useState(false)
+  const [settingsMaxH, setSettingsMaxH] = useState(600)
+  const settingsBtnRef = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!molSettingsOpen || !settingsBtnRef.current) return
+    const r = settingsBtnRef.current.getBoundingClientRect()
+    const container =
+      (settingsBtnRef.current.closest('.viewer-main') as HTMLElement | null) ??
+      (settingsBtnRef.current.closest('.viewer-frame') as HTMLElement | null)
+    const boundary = Math.max(container ? container.getBoundingClientRect().top : 0, 0)
+    setSettingsMaxH(Math.max(220, Math.min(r.top - boundary - 14, 680)))
+  }, [molSettingsOpen])
+  // Non-modal dismissal: close on any outside mousedown WITHOUT swallowing the
+  // event, so a single click on the viewport / Outliner both dismisses Settings
+  // and performs its normal action (no modal backdrop blocking interaction).
+  useEffect(() => {
+    if (!molSettingsOpen) return
+    const onDown = (ev: MouseEvent) => {
+      const target = ev.target as Node | null
+      const wrap = settingsBtnRef.current?.closest('.mol-settings-wrap')
+      if (target && wrap?.contains(target)) return
+      setMolSettingsOpen(false)
+    }
+    document.addEventListener('mousedown', onDown, true)
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [molSettingsOpen])
   type ArmedFrag = { kind: 'element'; tpl: FragTemplate } | { kind: 'ring'; value: string }
   const [armedFragment, setArmedFragment] = useState<ArmedFrag | null>(null)
   const [fragMenu, setFragMenu] = useState<'ring' | null>(null)
@@ -1594,6 +1634,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       const s = viewRef.current
       const orig = origSerialsRef.current
       const hideBoundary = s.showBoundaryAtoms === false && orig.size > 0
+      const coord = coordRef.current
       // Coordination polyhedra are structural objects: they follow the model's
       // connectivity and Show boundary atoms, NOT atom/bond display toggles or
       // per-atom visibility. Only showPolyhedra and polyVis gate them.
@@ -1603,12 +1644,17 @@ export default function Moleculer({ docId }: { docId: string }) {
         if (!isShown(a)) continue
         if (s.polyVis?.[a.serial as number] === false) continue
         const elem = (a.elem || '').toUpperCase()
-        const isCentral = METALS.has(elem) || (a.bonds && a.bonds.length >= 4)
+        const isCentral = isPolyCenterMetal(a.elem || '') || (a.bonds && a.bonds.length >= 4)
         if (!isCentral) continue
-        const neigh = (a.bonds || [])
-          .map((bi: number) => atoms[bi])
-          .filter(isShown)
-          .map((b: any) => [b.x as number, b.y as number, b.z as number] as [number, number, number])
+        // For crystals use the true periodic coordination sphere; for finite
+        // molecules fall back to the model's explicit bonds among shown atoms.
+        const periodicNbs = coord?.neighborsBySerial.get(a.serial as number)
+        const neigh: Array<[number, number, number]> = periodicNbs
+          ? periodicNbs
+          : (a.bonds || [])
+              .map((bi: number) => atoms[bi])
+              .filter(isShown)
+              .map((b: any) => [b.x as number, b.y as number, b.z as number] as [number, number, number])
         if (neigh.length < 3) continue
         const mesh = convexHullMesh(neigh)
         if (mesh.faceArr.length === 0) continue
@@ -2167,9 +2213,20 @@ export default function Moleculer({ docId }: { docId: string }) {
     }
     setBondsList(bl)
     bondsListRef.current = bl
+    // True coordination numbers: for periodic structures count bonded neighbours
+    // across lattice translations, not just those inside the display range.
+    const cellForCoord = cellRef.current
+    const coord = cellForCoord && isValidCell(cellForCoord) && !(savedModel.current.bonds?.length)
+      ? computePeriodicCoordination(atoms, cellForCoord, bondRulesRef.current)
+      : null
+    coordRef.current = coord
     const centers = shown
-      .filter((a: any) => METALS.has((a.elem || '').toUpperCase()) || (a.bonds && a.bonds.length >= 4))
-      .map((a: any) => ({ serial: a.serial as number, elem: (a.elem as string) || 'X', cn: (a.bonds?.length as number) || 0 }))
+      .filter((a: any) => isPolyCenterMetal(a.elem || '') || (a.bonds && a.bonds.length >= 4))
+      .map((a: any) => ({
+        serial: a.serial as number,
+        elem: (a.elem as string) || 'X',
+        cn: coord?.cnBySerial.get(a.serial as number) ?? ((a.bonds?.length as number) || 0),
+      }))
     setPolyCenters(centers)
     polyCentersRef.current = centers
     // Formula describes the crystallographic unit cell content, not the
@@ -6043,6 +6100,293 @@ export default function Moleculer({ docId }: { docId: string }) {
   }
   const outlinerRowStyle: CSSProperties = splitPx != null ? { height: splitPx, flex: '0 0 auto' } : {}
 
+  // Display / rendering settings live in the status-bar Settings popover,
+  // keeping the right Properties panel focused on structure & measurements.
+  const settingsContent = (
+    <>
+      <div className="prop-group">
+        <div className="prop-group-head">{t('moleculer.style')}</div>
+        <div className="prop-group-body">
+          <div className="panel-label">{t('moleculer.display.rendering')}</div>
+          <select data-testid="display-rendering" value={ui.style} onChange={(e) => onStyleChange(e.target.value as StyleKey)}>
+            {(Object.keys(STYLE_LABELS) as StyleKey[]).map((k) => (
+              <option key={k} value={k}>{STYLE_LABELS[k]}</option>
+            ))}
+          </select>
+          <div className="panel-label">{t('moleculer.display.atomRadius')} · {ui.atomScale.toFixed(2)}</div>
+          <input type="range" min={0.1} max={1.2} step={0.05} value={ui.atomScale} onChange={(e) => onAtomScale(Number(e.target.value))} {...persistSliderProps} />
+          <div className="panel-label">{t('moleculer.display.bondRadius')} · {ui.bondRadius.toFixed(2)}</div>
+          <input type="range" min={0.04} max={0.4} step={0.01} value={ui.bondRadius} onChange={(e) => onBondRadius(Number(e.target.value))} {...persistSliderProps} />
+          <div className="panel-label">{t('moleculer.colorScheme')}</div>
+          <select value={ui.colorScheme} onChange={(e) => onColorScheme(e.target.value as ColorScheme)}>
+            <option value="cpk">{t('moleculer.colorscheme.cpk')}</option>
+            <option value="uniform">{t('moleculer.colorscheme.uniform')}</option>
+            <option value="chain">{t('moleculer.colorscheme.chain')}</option>
+          </select>
+          {ui.colorScheme === 'uniform' && (
+            <div className="panel-check" style={{ marginTop: 2 }}>
+              <ColorField value={ui.uniformColor} onChange={(v) => onUniformColor(v)} allowTransparent={false} />
+            </div>
+          )}
+          <div className="panel-label">{t('moleculer.renderStyle')}</div>
+          <select value={ui.renderStyle} onChange={(e) => onRenderStyleChange(e.target.value as RenderStyleKey)}>
+            {(Object.keys(RENDER_STYLE_LABELS) as RenderStyleKey[]).map((k) => (
+              <option key={k} value={k}>{RENDER_STYLE_LABELS[k]}</option>
+            ))}
+          </select>
+          {ui.renderStyle === 'outline' && (
+            <>
+              <div className="panel-label">{t('moleculer.outlineColor')}</div>
+              <div className="panel-check" style={{ marginTop: 2 }}>
+                <ColorField value={ui.outlineColor} onChange={(v) => onOutlineColorChange(v)} allowTransparent={false} />
+              </div>
+              <div className="panel-label" style={{ marginTop: 6 }}>{t('moleculer.outlineWidth')}</div>
+              <input
+                type="range"
+                min={0.02}
+                max={0.5}
+                step={0.01}
+                value={ui.outlineWidth}
+                onChange={(e) => onOutlineWidthChange(parseFloat(e.target.value))}
+              />
+              <span className="mol-prop-hint">{ui.outlineWidth.toFixed(2)}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="prop-group">
+        <div className="prop-group-head">{t('moleculer.surface')}</div>
+        <div className="prop-group-body">
+          <div className="panel-label">{t('moleculer.surface.type')}</div>
+          <select value={ui.surface} onChange={(e) => onSurfaceChange(e.target.value as SurfaceKey)}>
+            <option value="none">{t('moleculer.surface.none')}</option>
+            <option value="sas">{t('moleculer.surface.sas')}</option>
+            <option value="ses">{t('moleculer.surface.ses')}</option>
+            <option value="vdw">{t('moleculer.surface.vdw')}</option>
+          </select>
+          {ui.surface !== 'none' && (
+            <>
+              <div className="panel-label">{t('moleculer.surface.opacity')} · {ui.surfaceOpacity.toFixed(2)}</div>
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={ui.surfaceOpacity}
+                onChange={(e) => onSurfaceOpacity(Number(e.target.value))}
+                {...persistSliderProps}
+              />
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="prop-group">
+        <div className="prop-group-head">{t('moleculer.display')}</div>
+        <div className="prop-group-body">
+          <div className="panel-label">{t('moleculer.background')}</div>
+          <div className="panel-check">
+            <ColorField
+              value={ui.bgColor === 'transparent' ? bgFallbackRef.current : ui.bgColor}
+              onChange={(v) => onBgChange(v)}
+              allowTransparent={false}
+            />
+          </div>
+          <label className="panel-check">
+            <input type="checkbox" data-testid="display-transparent-bg" checked={ui.bgColor === 'transparent'} onChange={(e) => onBgChange(e.target.checked ? 'transparent' : bgFallbackRef.current)} />
+            {t('moleculer.display.transparentBg')}
+          </label>
+          <label className="panel-check">
+            <input type="checkbox" checked={ui.showUnitCell} onChange={onToggleUnitCell} />
+            {t('moleculer.showUnitCell')}
+          </label>
+          {ui.showUnitCell && (
+            <div style={{ marginLeft: 20, marginBottom: 4 }}>
+              <div className="panel-label">{t('moleculer.display.cellLineWidth')} · {ui.cellLineWidth}</div>
+              <input
+                type="range"
+                min={0.5}
+                max={8}
+                step={0.5}
+                value={ui.cellLineWidth}
+                onChange={(e) => { setView({ cellLineWidth: Number(e.target.value) }); rebuildScene() }}
+                {...persistSliderProps}
+                style={{ width: '100%' }}
+              />
+            </div>
+          )}
+          <label className="panel-check" data-testid="thermal-ellipsoids-row">
+            <input
+              type="checkbox"
+              data-testid="thermal-ellipsoids-toggle"
+              checked={ui.showThermalEllipsoids}
+              onChange={onToggleThermalEllipsoids}
+            />
+            {t('moleculer.display.thermalEllipsoids')}
+          </label>
+          {ui.showThermalEllipsoids && (
+            <div style={{ marginLeft: 20, marginBottom: 4 }}>
+              <div className="panel-label">
+                {t('moleculer.display.ellipsoidProbability')}
+              </div>
+              <select
+                data-testid="thermal-probability"
+                value={ui.ellipsoidProbability}
+                onChange={(e) => onEllipsoidProbability(Number(e.target.value))}
+                style={{
+                  padding: '2px 4px', borderRadius: 4,
+                  border: '0.5px solid var(--border-tertiary)',
+                  background: 'var(--bg-secondary)', color: 'var(--text-primary)',
+                }}
+              >
+                {[0.3, 0.5, 0.9].map((p) => (
+                  <option key={p} value={p}>{Math.round(p * 100)}%</option>
+                ))}
+              </select>
+              <div
+                data-testid="thermal-ellipsoid-hint"
+                className="mol-prop-hint"
+                style={{ marginTop: 3 }}
+              >
+                {t('moleculer.display.ellipsoidHint')
+                  .replace('{count}', String(anisoCount))}
+              </div>
+            </div>
+          )}
+          <label className="panel-check">
+            <input type="checkbox" data-testid="display-show-axes" checked={ui.showAxes} onChange={onToggleAxes} />
+            {t('moleculer.showAxes')}
+          </label>
+          {ui.showAxes && (
+            <>
+              <div className="panel-label">{t('moleculer.display.axesScale')} · {ui.axesScale.toFixed(1)}×</div>
+              <input
+                type="range" data-testid="display-axes-scale"
+                min={MIN_AXES_SCALE} max={MAX_AXES_SCALE} step={0.1} value={ui.axesScale}
+                onChange={(e) => onAxesScale(Number(e.target.value))}
+                {...persistSliderProps}
+              />
+            </>
+          )}
+          <label className="panel-check">
+            <input type="checkbox" data-testid="display-boundary-atoms" checked={ui.showBoundaryAtoms} onChange={onToggleBoundaryAtoms} />
+            {t('moleculer.display.boundaryAtoms')}
+          </label>
+          <label className="panel-check">
+            <input type="checkbox" data-testid="display-atom-labels" checked={ui.showAtomLabels} onChange={onToggleAtomLabels} />
+            {t('moleculer.showLabels')}
+          </label>
+          <label className="panel-check">
+            <input type="checkbox" data-testid="display-atom-indices" checked={ui.showAtomIndices} onChange={onToggleAtomIndices} />
+            {t('moleculer.showIndices')}
+          </label>
+          <label className="panel-check">
+            <input type="checkbox" checked={ui.spin} onChange={(e) => onToggleSpin(e.target.checked)} />
+            {t('moleculer.spin')}
+          </label>
+          <div className="panel-label">{t('moleculer.display.spinSpeed')} · {ui.spinSpeed.toFixed(1)}</div>
+          <input type="range" min={0.2} max={5} step={0.1} value={ui.spinSpeed} onChange={(e) => onSpinSpeed(Number(e.target.value))} {...persistSliderProps} />
+        </div>
+      </div>
+
+      {traj.count > 1 && (
+        <div className="prop-group">
+          <div className="prop-group-head">{t('moleculer.trajectory')}</div>
+          <div className="prop-group-body">
+            <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+              <button
+                type="button"
+                className="panel-btn"
+                onClick={() => (traj.playing ? pauseTraj() : playTraj())}
+              >
+                {traj.playing ? t('moleculer.trajectory.pause') : t('moleculer.trajectory.play')}
+              </button>
+              <label className="panel-check" style={{ marginLeft: 'auto' }}>
+                <input
+                  type="checkbox"
+                  checked={traj.loop}
+                  onChange={(e) => setTraj((p) => ({ ...p, loop: e.target.checked }))}
+                />
+                {t('moleculer.trajectory.loop')}
+              </label>
+            </div>
+            <div className="panel-label">{t('moleculer.trajectory.frame')} · {traj.current + 1} / {traj.count}</div>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, traj.count - 1)}
+              step={1}
+              value={traj.current}
+              onChange={(e) => setTrajFrame(Number(e.target.value))}
+            />
+            <div className="panel-label">{t('moleculer.trajectory.speed')} · {traj.speed.toFixed(1)}×</div>
+            <input
+              type="range"
+              min={0.2}
+              max={20}
+              step={0.1}
+              value={traj.speed}
+              onChange={(e) => setTrajSpeed(Number(e.target.value))}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="prop-group">
+        <div className="prop-group-head">{t('moleculer.density')}</div>
+        <div className="prop-group-body">
+          {!hasVolume ? (
+            <button type="button" className="panel-btn" onClick={() => volFileRef.current?.click()}>
+              {t('moleculer.density.load')}
+            </button>
+          ) : (
+            <>
+              <div className="panel-label">{t('moleculer.density.isoval')} · {volParams.isoval.toFixed(3)}</div>
+              <input
+                type="range"
+                min={0.001}
+                max={0.5}
+                step={0.001}
+                value={volParams.isoval}
+                onChange={(e) => updateVolParam({ isoval: Number(e.target.value) })}
+              />
+              <div className="panel-label">{t('moleculer.density.opacity')} · {volParams.opacity.toFixed(2)}</div>
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={volParams.opacity}
+                onChange={(e) => updateVolParam({ opacity: Number(e.target.value) })}
+              />
+              <div className="panel-label">{t('moleculer.density.color')}</div>
+              <div className="panel-check">
+                <ColorField value={volParams.color} onChange={(v) => updateVolParam({ color: v })} allowTransparent={false} />
+              </div>
+              <label className="panel-check">
+                <input
+                  type="checkbox"
+                  checked={volParams.negIso}
+                  onChange={(e) => updateVolParam({ negIso: e.target.checked })}
+                />
+                {t('moleculer.density.negative')}
+              </label>
+              {volParams.negIso && (
+                <div className="panel-check">
+                  <ColorField value={volParams.negColor} onChange={(v) => updateVolParam({ negColor: v })} allowTransparent={false} />
+                </div>
+              )}
+              <button type="button" className="panel-btn btn-danger" style={{ marginTop: 6 }} onClick={removeVolumeData}>
+                {t('moleculer.density.remove')}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  )
+
   const panel = (
     <div className="ws-phonecol mol-split" ref={splitRef}>
       <div className="ws-col-left mol-row" style={outlinerRowStyle}>{outliner}</div>
@@ -6050,7 +6394,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         <span className="mol-splitter-grip" />
       </div>
       <div className="ws-col-right mol-row">
-        <div className="panel-section">
+        <div className="panel-section mol-props">
           <div className="panel-section-head">{t('moleculer.properties')}</div>
           <div className="panel-section-body">
             <div className="prop-group">
@@ -6100,7 +6444,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                           onChange={(v) => setAtomOverride(activeAtom, { color: v })}
                           allowTransparent={false}
                         />
-                        {activeOverride?.color && <button style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-tertiary)', fontSize: 11 }} onClick={() => setAtomOverride(activeAtom, { color: undefined })}>{t('moleculer.atomProp.reset')}</button>}
+                        {activeOverride?.color && <button className="mol-prop-link" onClick={() => setAtomOverride(activeAtom, { color: undefined })}>{t('moleculer.atomProp.reset')}</button>}
                       </div>
                       <div className="row">
                         <span>{t('moleculer.atomProp.radius')}</span>
@@ -6126,14 +6470,14 @@ export default function Moleculer({ docId }: { docId: string }) {
                         </div>
                         <div className="row"><span>{t('moleculer.site.multiplicity')}</span><span>{si.multiplicity}</span></div>
                         <div className="row"><span>{t('moleculer.site.siteSymmetry')}</span><span>{tr('moleculer.site.order', { order: si.siteSymmetryOrder })}</span></div>
-                        <div className="row"><span>{t('moleculer.site.operation')}</span><span style={{ fontSize: 10 }}>{si.symop}</span></div>
-                        <div className="row"><span>{t('moleculer.site.translation')}</span><span>{fmt3(si.translation)}</span></div>
-                        <div className="row"><span>{t('moleculer.site.fractional')}</span><span style={{ fontSize: 10 }}>{fmt3(si.frac)}</span></div>
-                        {si.uiso != null && <div className="row"><span>{t('moleculer.site.uiso')}</span><span>{si.uiso.toFixed(4)}</span></div>}
+                        <div className="row"><span>{t('moleculer.site.operation')}</span><span className="mol-prop-value">{si.symop}</span></div>
+                        <div className="row"><span>{t('moleculer.site.translation')}</span><span className="mol-prop-value">{fmt3(si.translation)}</span></div>
+                        <div className="row"><span>{t('moleculer.site.fractional')}</span><span className="mol-prop-value">{fmt3(si.frac)}</span></div>
+                        {si.uiso != null && <div className="row"><span>{t('moleculer.site.uiso')}</span><span className="mol-prop-value">{si.uiso.toFixed(4)}</span></div>}
                         {si.aniso && (
                           <div className="row">
                             <span>{tr('moleculer.site.aniso', { kind: si.aniso.kind === 'beta' ? 'β' : 'U' })}</span>
-                            <span style={{ fontSize: 10 }}>
+                            <span className="mol-prop-value">
                               {[si.aniso.u11, si.aniso.u22, si.aniso.u33, si.aniso.u12, si.aniso.u13, si.aniso.u23]
                                 .map((x) => x.toFixed(3)).join(', ')}
                             </span>
@@ -6169,13 +6513,13 @@ export default function Moleculer({ docId }: { docId: string }) {
                   {t('moleculer.analyzeSymmetry')}
                 </button>
                 {symResult && (
-                  <div style={{ fontSize: 12, lineHeight: 1.5 }}>
+                  <div className="mol-prop-value" style={{ textAlign: 'left', lineHeight: 1.5 }}>
                     <div style={{ fontWeight: 600, color: 'var(--accent)' }}>{symResult.pointGroup}</div>
-                    <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>{symResult.description}</div>
+                    <div className="mol-prop-hint" style={{ marginTop: 2 }}>{symResult.description}</div>
                     {symResult.elements.length > 0 && (
-                      <div style={{ marginTop: 4, color: 'var(--text-tertiary)' }}>
+                      <div className="mol-prop-hint" style={{ marginTop: 4 }}>
                         {symResult.elements.map((e, i) => (
-                          <div key={i} style={{ fontSize: 11 }}>• {e}</div>
+                          <div key={i}>• {e}</div>
                         ))}
                       </div>
                     )}
@@ -6187,9 +6531,9 @@ export default function Moleculer({ docId }: { docId: string }) {
             <div className="prop-group">
               <div className="prop-group-head">{t('moleculer.measurements')}</div>
               <div className="prop-group-body">
-                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', lineHeight: 1.4 }}>{measureHint}</div>
+                <div className="mol-prop-hint">{measureHint}</div>
                 {measurements.length === 0 ? (
-                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{t('moleculer.measure.empty')}</div>
+                  <div className="mol-prop-hint">{t('moleculer.measure.empty')}</div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     {measurements.map((m) => (
@@ -6208,286 +6552,6 @@ export default function Moleculer({ docId }: { docId: string }) {
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
-            </div>
-
-            <div className="prop-group">
-              <div className="prop-group-head">{t('moleculer.style')}</div>
-              <div className="prop-group-body">
-                <div className="panel-label">{t('moleculer.display.rendering')}</div>
-                <select data-testid="display-rendering" value={ui.style} onChange={(e) => onStyleChange(e.target.value as StyleKey)}>
-                  {(Object.keys(STYLE_LABELS) as StyleKey[]).map((k) => (
-                    <option key={k} value={k}>{STYLE_LABELS[k]}</option>
-                  ))}
-                </select>
-                <div className="panel-label">{t('moleculer.display.atomRadius')} · {ui.atomScale.toFixed(2)}</div>
-                <input type="range" min={0.1} max={1.2} step={0.05} value={ui.atomScale} onChange={(e) => onAtomScale(Number(e.target.value))} {...persistSliderProps} />
-                <div className="panel-label">{t('moleculer.display.bondRadius')} · {ui.bondRadius.toFixed(2)}</div>
-                <input type="range" min={0.04} max={0.4} step={0.01} value={ui.bondRadius} onChange={(e) => onBondRadius(Number(e.target.value))} {...persistSliderProps} />
-                <div className="panel-label">{t('moleculer.colorScheme')}</div>
-                <select value={ui.colorScheme} onChange={(e) => onColorScheme(e.target.value as ColorScheme)}>
-                  <option value="cpk">{t('moleculer.colorscheme.cpk')}</option>
-                  <option value="uniform">{t('moleculer.colorscheme.uniform')}</option>
-                  <option value="chain">{t('moleculer.colorscheme.chain')}</option>
-                </select>
-                {ui.colorScheme === 'uniform' && (
-                  <div className="panel-check" style={{ marginTop: 2 }}>
-                    <ColorField value={ui.uniformColor} onChange={(v) => onUniformColor(v)} allowTransparent={false} />
-                  </div>
-                )}
-                <div className="panel-label">{t('moleculer.renderStyle')}</div>
-                <select value={ui.renderStyle} onChange={(e) => onRenderStyleChange(e.target.value as RenderStyleKey)}>
-                  {(Object.keys(RENDER_STYLE_LABELS) as RenderStyleKey[]).map((k) => (
-                    <option key={k} value={k}>{RENDER_STYLE_LABELS[k]}</option>
-                  ))}
-                </select>
-                {ui.renderStyle === 'outline' && (
-                  <>
-                    <div className="panel-label">{t('moleculer.outlineColor')}</div>
-                    <div className="panel-check" style={{ marginTop: 2 }}>
-                      <ColorField value={ui.outlineColor} onChange={(v) => onOutlineColorChange(v)} allowTransparent={false} />
-                    </div>
-                    <div className="panel-label" style={{ marginTop: 6 }}>{t('moleculer.outlineWidth')}</div>
-                    <input
-                      type="range"
-                      min={0.02}
-                      max={0.5}
-                      step={0.01}
-                      value={ui.outlineWidth}
-                      onChange={(e) => onOutlineWidthChange(parseFloat(e.target.value))}
-                    />
-                    <span style={{ fontSize: 11, color: '#888' }}>{ui.outlineWidth.toFixed(2)}</span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="prop-group">
-              <div className="prop-group-head">{t('moleculer.surface')}</div>
-              <div className="prop-group-body">
-                <div className="panel-label">{t('moleculer.surface.type')}</div>
-                <select value={ui.surface} onChange={(e) => onSurfaceChange(e.target.value as SurfaceKey)}>
-                  <option value="none">{t('moleculer.surface.none')}</option>
-                  <option value="sas">{t('moleculer.surface.sas')}</option>
-                  <option value="ses">{t('moleculer.surface.ses')}</option>
-                  <option value="vdw">{t('moleculer.surface.vdw')}</option>
-                </select>
-                {ui.surface !== 'none' && (
-                  <>
-                    <div className="panel-label">{t('moleculer.surface.opacity')} · {ui.surfaceOpacity.toFixed(2)}</div>
-                    <input
-                      type="range"
-                      min={0.05}
-                      max={1}
-                      step={0.05}
-                      value={ui.surfaceOpacity}
-                      onChange={(e) => onSurfaceOpacity(Number(e.target.value))}
-                      {...persistSliderProps}
-                    />
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="prop-group">
-              <div className="prop-group-head">{t('moleculer.display')}</div>
-              <div className="prop-group-body">
-                <div className="panel-label">{t('moleculer.background')}</div>
-                <div className="panel-check">
-                  <ColorField
-                    value={ui.bgColor === 'transparent' ? bgFallbackRef.current : ui.bgColor}
-                    onChange={(v) => onBgChange(v)}
-                    allowTransparent={false}
-                  />
-                </div>
-                <label className="panel-check">
-                  <input type="checkbox" data-testid="display-transparent-bg" checked={ui.bgColor === 'transparent'} onChange={(e) => onBgChange(e.target.checked ? 'transparent' : bgFallbackRef.current)} />
-                  {t('moleculer.display.transparentBg')}
-                </label>
-                <label className="panel-check">
-                  <input type="checkbox" checked={ui.showUnitCell} onChange={onToggleUnitCell} />
-                  {t('moleculer.showUnitCell')}
-                </label>
-                {ui.showUnitCell && (
-                  <div style={{ marginLeft: 20, marginBottom: 4 }}>
-                    <div className="panel-label" style={{ fontSize: 11 }}>{t('moleculer.display.cellLineWidth')} · {ui.cellLineWidth}</div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={8}
-                      step={0.5}
-                      value={ui.cellLineWidth}
-                      onChange={(e) => { setView({ cellLineWidth: Number(e.target.value) }); rebuildScene() }}
-                      {...persistSliderProps}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-                )}
-                <label className="panel-check" data-testid="thermal-ellipsoids-row">
-                  <input
-                    type="checkbox"
-                    data-testid="thermal-ellipsoids-toggle"
-                    checked={ui.showThermalEllipsoids}
-                    onChange={onToggleThermalEllipsoids}
-                  />
-                  {t('moleculer.display.thermalEllipsoids')}
-                </label>
-                {ui.showThermalEllipsoids && (
-                  <div style={{ marginLeft: 20, marginBottom: 4 }}>
-                    <div className="panel-label" style={{ fontSize: 11 }}>
-                      {t('moleculer.display.ellipsoidProbability')}
-                    </div>
-                    <select
-                      data-testid="thermal-probability"
-                      value={ui.ellipsoidProbability}
-                      onChange={(e) => onEllipsoidProbability(Number(e.target.value))}
-                      style={{
-                        padding: '2px 4px', borderRadius: 4, fontSize: 11,
-                        border: '0.5px solid var(--border-tertiary)',
-                        background: 'var(--bg-secondary)', color: 'var(--text-primary)',
-                      }}
-                    >
-                      {[0.3, 0.5, 0.9].map((p) => (
-                        <option key={p} value={p}>{Math.round(p * 100)}%</option>
-                      ))}
-                    </select>
-                    <div
-                      data-testid="thermal-ellipsoid-hint"
-                      style={{ fontSize: 10, color: 'var(--text-tertiary)', marginTop: 3, lineHeight: 1.4 }}
-                    >
-                      {t('moleculer.display.ellipsoidHint')
-                        .replace('{count}', String(anisoCount))}
-                    </div>
-                  </div>
-                )}
-                <label className="panel-check">
-                  <input type="checkbox" data-testid="display-show-axes" checked={ui.showAxes} onChange={onToggleAxes} />
-                  {t('moleculer.showAxes')}
-                </label>
-                {ui.showAxes && (
-                  <>
-                    <div className="panel-label">{t('moleculer.display.axesScale')} · {ui.axesScale.toFixed(1)}×</div>
-                    <input
-                      type="range" data-testid="display-axes-scale"
-                      min={MIN_AXES_SCALE} max={MAX_AXES_SCALE} step={0.1} value={ui.axesScale}
-                      onChange={(e) => onAxesScale(Number(e.target.value))}
-                      {...persistSliderProps}
-                    />
-                  </>
-                )}
-                <label className="panel-check">
-                  <input type="checkbox" data-testid="display-boundary-atoms" checked={ui.showBoundaryAtoms} onChange={onToggleBoundaryAtoms} />
-                  {t('moleculer.display.boundaryAtoms')}
-                </label>
-                <label className="panel-check">
-                  <input type="checkbox" data-testid="display-atom-labels" checked={ui.showAtomLabels} onChange={onToggleAtomLabels} />
-                  {t('moleculer.showLabels')}
-                </label>
-                <label className="panel-check">
-                  <input type="checkbox" data-testid="display-atom-indices" checked={ui.showAtomIndices} onChange={onToggleAtomIndices} />
-                  {t('moleculer.showIndices')}
-                </label>
-                <label className="panel-check">
-                  <input type="checkbox" checked={ui.spin} onChange={(e) => onToggleSpin(e.target.checked)} />
-                  {t('moleculer.spin')}
-                </label>
-                <div className="panel-label">{t('moleculer.display.spinSpeed')} · {ui.spinSpeed.toFixed(1)}</div>
-                <input type="range" min={0.2} max={5} step={0.1} value={ui.spinSpeed} onChange={(e) => onSpinSpeed(Number(e.target.value))} {...persistSliderProps} />
-              </div>
-            </div>
-
-            {traj.count > 1 && (
-              <div className="prop-group">
-                <div className="prop-group-head">{t('moleculer.trajectory')}</div>
-                <div className="prop-group-body">
-                  <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-                    <button
-                      type="button"
-                      className="panel-btn"
-                      onClick={() => (traj.playing ? pauseTraj() : playTraj())}
-                    >
-                      {traj.playing ? t('moleculer.trajectory.pause') : t('moleculer.trajectory.play')}
-                    </button>
-                    <label className="panel-check" style={{ marginLeft: 'auto' }}>
-                      <input
-                        type="checkbox"
-                        checked={traj.loop}
-                        onChange={(e) => setTraj((p) => ({ ...p, loop: e.target.checked }))}
-                      />
-                      {t('moleculer.trajectory.loop')}
-                    </label>
-                  </div>
-                  <div className="panel-label">{t('moleculer.trajectory.frame')} · {traj.current + 1} / {traj.count}</div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(1, traj.count - 1)}
-                    step={1}
-                    value={traj.current}
-                    onChange={(e) => setTrajFrame(Number(e.target.value))}
-                  />
-                  <div className="panel-label">{t('moleculer.trajectory.speed')} · {traj.speed.toFixed(1)}×</div>
-                  <input
-                    type="range"
-                    min={0.2}
-                    max={20}
-                    step={0.1}
-                    value={traj.speed}
-                    onChange={(e) => setTrajSpeed(Number(e.target.value))}
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="prop-group">
-              <div className="prop-group-head">{t('moleculer.density')}</div>
-              <div className="prop-group-body">
-                {!hasVolume ? (
-                  <button type="button" className="panel-btn" onClick={() => volFileRef.current?.click()}>
-                    {t('moleculer.density.load')}
-                  </button>
-                ) : (
-                  <>
-                    <div className="panel-label">{t('moleculer.density.isoval')} · {volParams.isoval.toFixed(3)}</div>
-                    <input
-                      type="range"
-                      min={0.001}
-                      max={0.5}
-                      step={0.001}
-                      value={volParams.isoval}
-                      onChange={(e) => updateVolParam({ isoval: Number(e.target.value) })}
-                    />
-                    <div className="panel-label">{t('moleculer.density.opacity')} · {volParams.opacity.toFixed(2)}</div>
-                    <input
-                      type="range"
-                      min={0.05}
-                      max={1}
-                      step={0.05}
-                      value={volParams.opacity}
-                      onChange={(e) => updateVolParam({ opacity: Number(e.target.value) })}
-                    />
-                    <div className="panel-label">{t('moleculer.density.color')}</div>
-                    <div className="panel-check">
-                      <ColorField value={volParams.color} onChange={(v) => updateVolParam({ color: v })} allowTransparent={false} />
-                    </div>
-                    <label className="panel-check">
-                      <input
-                        type="checkbox"
-                        checked={volParams.negIso}
-                        onChange={(e) => updateVolParam({ negIso: e.target.checked })}
-                      />
-                      {t('moleculer.density.negative')}
-                    </label>
-                    {volParams.negIso && (
-                      <div className="panel-check">
-                        <ColorField value={volParams.negColor} onChange={(v) => updateVolParam({ negColor: v })} allowTransparent={false} />
-                      </div>
-                    )}
-                    <button type="button" className="panel-btn btn-danger" style={{ marginTop: 6 }} onClick={removeVolumeData}>
-                      {t('moleculer.density.remove')}
-                    </button>
-                  </>
                 )}
               </div>
             </div>
@@ -6653,7 +6717,51 @@ export default function Moleculer({ docId }: { docId: string }) {
           right; % is relative to the fitted view (100% == zoomTo). */}
       <ViewerStatusBar
         left={
-          <ExtraInfoButton width={480}>
+          <>
+            {/* Settings — mirrors Sketcher's status-bar Settings button.
+                Display / style / surface / density settings were moved here so
+                the right Properties panel stays focused on object properties. */}
+            <div className="mol-settings-wrap">
+              <button
+                ref={settingsBtnRef}
+                type="button"
+                data-testid="moleculer-settings-button"
+                title={t('moleculer.settings')}
+                onClick={() => { setMolSettingsOpen((v) => !v); setExtraInfoOpen(false) }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  height: 20,
+                  padding: '0 8px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: molSettingsOpen ? 'var(--accent)' : 'var(--text-secondary)',
+                  background: molSettingsOpen ? 'var(--bg-primary)' : 'transparent',
+                  border: `0.5px solid ${molSettingsOpen ? 'var(--accent)' : 'var(--border-tertiary)'}`,
+                  borderRadius: 6,
+                  cursor: 'pointer',
+                }}
+              >
+                <Settings size={14} />
+                {t('moleculer.settings')}
+              </button>
+              {molSettingsOpen && (
+                <div
+                  className="mol-settings-pop mol-props"
+                  data-testid="moleculer-settings-pop"
+                  style={{ maxHeight: settingsMaxH }}
+                >
+                    <div className="mol-settings-title" style={{ marginBottom: 8 }}>{t('moleculer.settings')}</div>
+                    {settingsContent}
+                </div>
+              )}
+            </div>
+            <ExtraInfoButton
+              width={480}
+              open={extraInfoOpen}
+              onOpenChange={(o) => { setExtraInfoOpen(o); if (o) setMolSettingsOpen(false) }}
+            >
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.source')}</div>
             <textarea
               spellCheck={false}
@@ -6722,7 +6830,8 @@ export default function Moleculer({ docId }: { docId: string }) {
                 onClick={() => void applySourceSafe()}
               >{t('moleculer.apply')}</button>
             </div>
-          </ExtraInfoButton>
+            </ExtraInfoButton>
+          </>
         }
         zoomPct={Math.round(molZoom * 100)}
         onZoomOut={() => molZoomBy(1 / 1.25)}

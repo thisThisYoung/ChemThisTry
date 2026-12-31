@@ -414,6 +414,7 @@ const es = {
   'moleculer.outliner': 'Esquema',
   'flow.outliner': 'Esquema',
   'moleculer.properties': 'Propiedades',
+  'moleculer.settings': 'Ajustes',
   'moleculer.measurements': 'Mediciones',
   'moleculer.polyhedra': 'Poliedros',
   'moleculer.exportImage': 'Exportar imagen',

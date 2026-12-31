@@ -414,6 +414,7 @@ const zhTW = {
   'moleculer.outliner': '大綱',
   'flow.outliner': '大綱',
   'moleculer.properties': '屬性',
+  'moleculer.settings': '設定',
   'moleculer.measurements': '測量',
   'moleculer.polyhedra': '多面體',
   'moleculer.exportImage': '匯出圖片',

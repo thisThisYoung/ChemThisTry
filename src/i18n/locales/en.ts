@@ -461,6 +461,7 @@ const en = {
   'moleculer.import': 'Import',
   'moleculer.outliner': 'Outliner',
   'moleculer.properties': 'Properties',
+  'moleculer.settings': 'Settings',
   'moleculer.dragToResize': 'Drag to resize',
   'panel.dragToResize': 'Drag to resize',
   'moleculer.measurements': 'Measurements',

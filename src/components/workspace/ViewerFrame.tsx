@@ -114,6 +114,8 @@ export function ExtraInfoButton({
   icon,
   width = 320,
   align = 'left',
+  open: controlledOpen,
+  onOpenChange,
 }: {
   children: ReactNode
   icon?: ReactNode
@@ -121,9 +123,18 @@ export function ExtraInfoButton({
   width?: number
   /** Anchor the popover to the left or right edge of the button. */
   align?: 'left' | 'right'
+  /** Optional controlled open state (e.g. to coordinate with a sibling popover). */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = (next: boolean | ((v: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(open) : next
+    if (controlledOpen === undefined) setUncontrolledOpen(value)
+    onOpenChange?.(value)
+  }
   const btnRef = useRef<HTMLButtonElement>(null)
   // The popover anchors UPWARD (bottom: calc(100% + 6px)), so its content grows
   // past the viewport top when it gets tall (e.g. many inherited 附加信息

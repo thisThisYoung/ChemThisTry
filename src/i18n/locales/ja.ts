@@ -414,6 +414,7 @@ const ja = {
   'moleculer.outliner': 'アウトライナー',
   'flow.outliner': 'アウトライナー',
   'moleculer.properties': 'プロパティ',
+  'moleculer.settings': '設定',
   'moleculer.measurements': '測定',
   'moleculer.polyhedra': '多面体',
   'moleculer.exportImage': '画像をエクスポート',

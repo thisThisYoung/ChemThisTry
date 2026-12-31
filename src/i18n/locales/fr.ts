@@ -414,6 +414,7 @@ const fr = {
   'moleculer.outliner': 'Plan',
   'flow.outliner': 'Plan',
   'moleculer.properties': 'Propriétés',
+  'moleculer.settings': 'Paramètres',
   'moleculer.measurements': 'Mesures',
   'moleculer.polyhedra': 'Polyèdres',
   'moleculer.exportImage': 'Exporter l\'image',
