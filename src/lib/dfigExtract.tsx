@@ -3,6 +3,7 @@
  * a dFIG payload (curves, structures, context blocks) and lets the user open
  * each as a first-party document, or all at once.
  */
+import { atomTable } from './dfigCoordinates'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
@@ -27,37 +28,23 @@ export const useDfigExtractStore = create<DfigExtractState>((set) => ({
 }))
 
 const PAGE = 5
-function GraphPreview({ item }: { item: DfigItem }) {
+function DataTable({ headers, count, row }: {
+  headers: string[]
+  count: number
+  row: (i: number) => unknown[]
+}) {
   const t = useT()
-  const [index, select] = useState(0)
   const [start, turn] = useState(0)
-  const { curves, points } = item.data
-  const curve = curves[index]
-  const count = curve ? Math.min(curve.x.length, curve.y.length) : points.length
   const end = Math.min(start + PAGE, count)
-  const headers = (['x', 'y'] as const).map(axis => {
-    const { label, unit } = graphAxis(item, axis, index)
-    return unit ? `${label} (${unit})` : label
-  })
   return <>
-    {curves.length > 1 && (
-      <select aria-label={t('dfigExtract.series')} value={index} onChange={e => {
-        select(Number(e.target.value))
-        turn(0)
-      }}>
-        {curves.map((c: { label?: string }, i: number) =>
-          <option key={i} value={i}>{i + 1} · {String(c.label || graphAxis(item, 'y', i).label)}</option>)}
-      </select>
-    )}
     <div className="dfig-table">
       <table>
-        <thead><tr><th>#</th><th>{headers[0]}</th><th>{headers[1]}</th></tr></thead>
+        <thead><tr><th>#</th>{headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
         <tbody>{Array.from({ length: end - start }, (_, offset) => {
           const i = start + offset
           return <tr key={i}>
             <td>{i + 1}</td>
-            <td>{String((curve ? curve.x[i] : points[i].x) ?? '—')}</td>
-            <td>{String((curve ? curve.y[i] : points[i].y) ?? '—')}</td>
+            {row(i).map((v, j) => <td key={j}>{String(v ?? '—')}</td>)}
           </tr>
         })}</tbody>
       </table>
@@ -67,6 +54,47 @@ function GraphPreview({ item }: { item: DfigItem }) {
       <span aria-live="polite">{start + 1}–{end} / {count}</span>
       <button aria-label={t('dfigExtract.next')} disabled={end >= count} onClick={() => turn(end)}><ChevronRight size={14}/></button>
     </div>}
+  </>
+}
+
+function GraphPreview({ item }: { item: DfigItem }) {
+  const t = useT()
+  const [index, select] = useState(0)
+  const { curves, points } = item.data
+  const curve = curves[index]
+  const count = curve ? Math.min(curve.x.length, curve.y.length) : points.length
+  const headers = (['x', 'y'] as const).map(axis => {
+    const { label, unit } = graphAxis(item, axis, index)
+    return unit ? `${label} (${unit})` : label
+  })
+  return <>
+    {curves.length > 1 && (
+      <select aria-label={t('dfigExtract.series')} value={index} onChange={e => {
+        select(Number(e.target.value))
+      }}>
+        {curves.map((c: { label?: string }, i: number) =>
+          <option key={i} value={i}>{i + 1} · {String(c.label || graphAxis(item, 'y', i).label)}</option>)}
+      </select>
+    )}
+    <DataTable key={index} headers={headers} count={count}
+      row={i => curve ? [curve.x[i], curve.y[i]] : [points[i].x, points[i].y]}/>
+  </>
+}
+
+function StructurePreview({ item }: { item: DfigItem }) {
+  const t = useT()
+  const { format, content, formula, display } = item.data
+  const table = atomTable(format, content, display)
+  return <>
+    {typeof formula === 'string' && formula && <div>
+      {t('moleculer.structure.formula')} <strong>{formula.split(/(?<=[A-Za-z)\]])(\d+(?:\.\d+)?)/).map((part, i) =>
+        i % 2 ? <sub key={i}>{part}</sub> : part)}</strong>
+    </div>}
+    {table ? <DataTable
+      headers={[t('moleculer.atomProp.element'), ...['X', 'Y', 'Z'].map(axis => table.unit ? `${axis} (${table.unit})` : axis)]}
+      count={table.rows.length}
+      row={i => table.rows[i]}
+    /> : format !== 'formula' && <pre>{content.slice(0, 500)}{content.length > 500 ? '…' : ''}</pre>}
   </>
 }
 
@@ -93,10 +121,7 @@ function Preview({ item, onOpen }: { item: DfigItem; onOpen?: () => void }) {
           <summary>{t('dfigExtract.' + key)}</summary>
           <pre>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>
         </details>
-      )) : <>
-        {typeof data.formula === 'string' && <div>{t('moleculer.structure.formula')} <strong>{data.formula}</strong></div>}
-        <pre>{data.content.slice(0, 500)}{data.content.length > 500 ? '…' : ''}</pre>
-      </>}
+      )) : <StructurePreview item={item}/>}
   </section>
 }
 

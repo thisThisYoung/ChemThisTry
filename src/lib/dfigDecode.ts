@@ -82,7 +82,7 @@ function classifyRecord(p: Record<string, any>): DfigItem[] {
     items.push({
       id: 'structure',
       kind: sketchFormats.includes(fmt) ? 'sketch' : 'molecule',
-      data: { format: fmt, content: st.content, formula: p.formula },
+      data: { format: fmt, content: st.content, formula: p.formula ?? (fmt === 'formula' ? st.content.trim() : undefined), display: p.chemthistry?.display },
     })
   }
   if (typeof p.smiles === 'string' && p.smiles.trim()) {
