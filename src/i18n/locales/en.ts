@@ -572,14 +572,6 @@ const en = {
     'Click an atom to select / deselect (highlighted in red). Mouse: Middle = rotate · Shift+Middle / Right = pan · Alt+Middle = reset view · Wheel = zoom. Trackpad: two-finger = rotate · pinch = zoom · Shift+two-finger = pan.',
   'moleculer.measure.empty': 'No measurements yet.',
   // Moleculer measure hints
-  'moleculer.measure.helpSelect':
-    'Click an atom to select / deselect (highlighted in red).',
-  'moleculer.control.blender':
-    'Mouse: Middle = rotate · Right / Shift+Middle = pan · Alt+Middle = reset view. Trackpad: two-finger = rotate · pinch = zoom · Shift+two-finger = pan.',
-  'moleculer.control.3dsmax':
-    'Mouse: Alt+Middle = rotate · Middle = pan · Wheel = zoom · Alt+Right = reset view.',
-  'moleculer.control.vesta':
-    'Mouse: Left-drag = rotate · Right-drag = pan · Wheel = zoom · Alt+Middle = reset view.',
   'moleculer.measure.helpAddH': 'Click an atom to add 1 hydrogen (rearranges existing H).',
   'moleculer.measure.helpDeleteAtom': 'Click an atom to delete it (removes atom & its bonds).',
   'moleculer.measure.helpFragmentPick': 'Pick an Element or Ring fragment from the toolbox, then click in the scene.',
@@ -1741,7 +1733,6 @@ const en = {
   'moleculer.viewAxis.title': 'View along axis',
   'moleculer.viewAxis.oblique': 'Oblique view',
   'moleculer.viewAxis.negative': 'Opposite direction',
-  'moleculer.control.selectHint': 'Drag to box-select, Shift to multi-select',
 } as const
 
 export default en

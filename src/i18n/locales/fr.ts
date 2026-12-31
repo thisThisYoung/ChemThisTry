@@ -496,8 +496,6 @@ const fr = {
     'Cliquer un atome pour le sélectionner/désélectionner (surligné en rouge). Souris : Molette = rotation · Shift+Molette / Droit = panoramique · Alt+Molette = rétablir la vue · Roue = zoom. Pavé tactile : deux doigts = rotation · pincer = zoom · Shift+deux doigts = panoramique.',
   'moleculer.measure.empty': 'Aucune mesure pour l\'instant.',
   // Moleculer measure hints
-  'moleculer.measure.helpSelect':
-    'Cliquer un atome pour le sélectionner/désélectionner (surligné en rouge). Souris : Molette = rotation · Shift+Molette / Droit = panoramique · Alt+Molette = rétablir la vue · Roue = zoom. Pavé tactile : deux doigts = rotation · pincer = zoom · Shift+deux doigts = panoramique.',
   'moleculer.measure.helpAddH': 'Cliquer un atome pour ajouter 1 hydrogène (réorganise les H existants).',
   'moleculer.measure.helpDeleteAtom': 'Cliquer un atome pour le supprimer (supprime l\'atome et ses liaisons).',
   'moleculer.measure.helpFragmentPick': 'Choisir un fragment d\'élément ou de cycle dans la boîte à outils, puis cliquer dans la scène.',
@@ -1224,9 +1222,6 @@ const fr = {
   'general.testing': 'Test…',
   'general.backendOk': 'Connecté :',
   'general.backendFail': 'Échec :',
-  'moleculer.control.3dsmax': 'Souris : Alt+Milieu = rotation · Milieu = déplacement · Molette = zoom · Alt+Droit = réinitialiser la vue.',
-  'moleculer.control.blender': 'Souris : Milieu = rotation · Droite / Shift+Milieu = déplacement · Alt+Milieu = réinitialiser la vue. Trackpad : deux doigts = rotation · pincement = zoom · Shift+deux doigts = déplacement.',
-  'moleculer.control.vesta': 'Souris : Glisser avec le bouton gauche = rotation · Glisser avec le bouton droit = déplacement · Molette = zoom · Alt+Milieu = réinitialiser la vue.',
   'moleculer.display.cellLineWidth': 'Épaisseur de la maille',
   'moleculer.dragToResize': 'Glissez pour redimensionner',
   'panel.dragToResize': 'Glissez pour redimensionner',
@@ -1642,7 +1637,6 @@ const fr = {
   'moleculer.viewAxis.title': 'Vue selon un axe',
   'moleculer.viewAxis.oblique': 'Vue oblique',
   'moleculer.viewAxis.negative': 'Sens opposé',
-  'moleculer.control.selectHint': 'Glisser pour sélectionner, Maj pour multi-sélection',
 } as const
 
 export default fr

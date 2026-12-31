@@ -6108,7 +6108,7 @@ export default function Moleculer({ docId }: { docId: string }) {
   )
   const measureHint =
     measureMode === 'select'
-      ? `${t('moleculer.measure.helpSelect')} ${t(`moleculer.control.${scheme}`)} · ${t('moleculer.control.selectHint')}`
+      ? ''
       : measureMode === 'addH'
       ? t('moleculer.measure.helpAddH')
       : measureMode === 'deleteAtom'
@@ -6586,7 +6586,7 @@ export default function Moleculer({ docId }: { docId: string }) {
             <div className="prop-group">
               <div className="prop-group-head">{t('moleculer.measurements')}</div>
               <div className="prop-group-body">
-                <div className="mol-prop-hint">{measureHint}</div>
+                {measureHint && <div className="mol-prop-hint">{measureHint}</div>}
                 {measurements.length === 0 ? (
                   <div className="mol-prop-hint">{t('moleculer.measure.empty')}</div>
                 ) : (

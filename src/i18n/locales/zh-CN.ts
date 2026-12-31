@@ -663,14 +663,6 @@ const zhCN = {
     '点击原子进行选择/取消选择（红色高亮）。鼠标：中键 = 旋转 · Shift+中键/右键 = 平移 · Alt+中键 = 重置视图 · 滚轮 = 缩放。触控板：双指 = 旋转 · 捏合 = 缩放 · Shift+双指 = 平移。',
   'moleculer.measure.empty': '暂无测量结果。',
   // Moleculer measure hints
-  'moleculer.measure.helpSelect':
-    '点击原子进行选择/取消选择（红色高亮）。',
-  'moleculer.control.blender':
-    '鼠标：中键 = 旋转 · 右键/Shift+中键 = 平移 · Alt+中键 = 重置视图。触控板：双指 = 旋转 · 捏合 = 缩放 · Shift+双指 = 平移。',
-  'moleculer.control.3dsmax':
-    '鼠标：Alt+中键 = 旋转 · 中键 = 平移 · 滚轮 = 缩放 · Alt+右键 = 重置视图。',
-  'moleculer.control.vesta':
-    '鼠标：左键拖拽 = 旋转 · 右键拖拽 = 平移 · 滚轮 = 缩放 · Alt+中键 = 重置视图。',
   'moleculer.measure.helpAddH': '点击原子添加1个氢原子（会重新排列现有氢原子）。',
   'moleculer.measure.helpDeleteAtom': '点击原子将其删除（移除原子及其键）。',
   'moleculer.measure.helpFragmentPick': '从工具箱中选择元素或环片段，然后点击场景中。',
@@ -1808,7 +1800,6 @@ const zhCN = {
   'moleculer.viewAxis.title': '沿坐标轴观察',
   'moleculer.viewAxis.oblique': '斜视（默认）',
   'moleculer.viewAxis.negative': '反方向',
-  'moleculer.control.selectHint': '拖动框选，Shift 多选',
 } as const
 
 export default zhCN

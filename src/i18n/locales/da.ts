@@ -496,8 +496,6 @@ const da = {
     'Klik på et atom for at vælge/fravælge (fremhævet i rødt). Mus: Midterknap = roter · Shift+Midterknap / Højre = panorer · Alt+Midterknap = nulstil visning · Hjul = zoom. Pegefelt: to fingre = roter · klem = zoom · Shift+to fingre = panorer.',
   'moleculer.measure.empty': 'Ingen målinger endnu.',
   // Moleculer measure hints
-  'moleculer.measure.helpSelect':
-    'Klik på et atom for at vælge/fravælge (fremhævet i rødt). Mus: Midterknap = roter · Shift+Midterknap / Højre = panorer · Alt+Midterknap = nulstil visning · Hjul = zoom. Pegefelt: to fingre = roter · klem = zoom · Shift+to fingre = panorer.',
   'moleculer.measure.helpAddH': 'Klik på et atom for at tilføje 1 brint (omarrangerer eksisterende H).',
   'moleculer.measure.helpDeleteAtom': 'Klik på et atom for at slette det (fjerner atomet og dets bindinger).',
   'moleculer.measure.helpFragmentPick': 'Vælg et grundstof- eller ringfragment fra værktøjskassen, og klik derefter i scenen.',
@@ -1224,9 +1222,6 @@ const da = {
   'general.testing': 'Tester…',
   'general.backendOk': 'Forbundet:',
   'general.backendFail': 'Mislykkedes:',
-  'moleculer.control.3dsmax': 'Mus: Alt+Midt = roter · Midt = panorer · Hjul = zoom · Alt+Højre = nulstil visning.',
-  'moleculer.control.blender': 'Mus: Midt = roter · Højre / Shift+Midt = panorer · Alt+Midt = nulstil visning. Trackpad: to fingre = roter · knib = zoom · Shift+to fingre = panorer.',
-  'moleculer.control.vesta': 'Mus: Venstre-træk = roter · Højre-træk = panorer · Hjul = zoom · Alt+Midt = nulstil visning.',
   'moleculer.display.cellLineWidth': 'Celletykkelse',
   'moleculer.dragToResize': 'Træk for at ændre størrelse',
   'panel.dragToResize': 'Træk for at ændre størrelse',
@@ -1642,7 +1637,6 @@ const da = {
   'moleculer.viewAxis.title': 'Vis langs akse',
   'moleculer.viewAxis.oblique': 'Skrå visning',
   'moleculer.viewAxis.negative': 'Modsat retning',
-  'moleculer.control.selectHint': 'Træk for at markere, Shift for flervalg',
 } as const
 
 export default da

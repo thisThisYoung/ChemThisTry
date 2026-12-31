@@ -496,8 +496,6 @@ const es = {
     'Haga clic en un átomo para seleccionar/deseleccionar (resaltado en rojo). Ratón: Botón central = rotar · Shift+Central / Derecho = desplazar · Alt+Central = restablecer vista · Rueda = zoom. Panel táctil: dos dedos = rotar · pellizcar = zoom · Shift+dos dedos = desplazar.',
   'moleculer.measure.empty': 'Aún no hay mediciones.',
   // Moleculer measure hints
-  'moleculer.measure.helpSelect':
-    'Haga clic en un átomo para seleccionar/deseleccionar (resaltado en rojo). Ratón: Botón central = rotar · Shift+Central / Derecho = desplazar · Alt+Central = restablecer vista · Rueda = zoom. Panel táctil: dos dedos = rotar · pellizcar = zoom · Shift+dos dedos = desplazar.',
   'moleculer.measure.helpAddH': 'Haga clic en un átomo para añadir 1 hidrógeno (reorganiza los H existentes).',
   'moleculer.measure.helpDeleteAtom': 'Haga clic en un átomo para eliminarlo (elimina el átomo y sus enlaces).',
   'moleculer.measure.helpFragmentPick': 'Elija un fragmento de elemento o anillo de la caja de herramientas, luego haga clic en la escena.',
@@ -1224,9 +1222,6 @@ const es = {
   'general.testing': 'Probando…',
   'general.backendOk': 'Conectado:',
   'general.backendFail': 'Error:',
-  'moleculer.control.3dsmax': 'Ratón: Alt+Central = rotar · Central = desplazar · Rueda = zoom · Alt+Secundario = restablecer vista.',
-  'moleculer.control.blender': 'Ratón: Central = rotar · Derecho / Shift+Central = desplazar · Alt+Central = restablecer vista. Trackpad: dos dedos = rotar · pellizcar = zoom · Shift+dos dedos = desplazar.',
-  'moleculer.control.vesta': 'Ratón: Arrastrar con izquierdo = rotar · Arrastrar con derecho = desplazar · Rueda = zoom · Alt+Central = restablecer vista.',
   'moleculer.display.cellLineWidth': 'Grosor de celda',
   'moleculer.dragToResize': 'Arrastra para redimensionar',
   'panel.dragToResize': 'Arrastra para redimensionar',
@@ -1642,7 +1637,6 @@ const es = {
   'moleculer.viewAxis.title': 'Vista por eje',
   'moleculer.viewAxis.oblique': 'Vista oblicua',
   'moleculer.viewAxis.negative': 'Dirección opuesta',
-  'moleculer.control.selectHint': 'Arrastrar para seleccionar, Mayús para multiselección',
 } as const
 
 export default es

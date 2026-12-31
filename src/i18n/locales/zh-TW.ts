@@ -496,8 +496,6 @@ const zhTW = {
     '點擊原子進行選取/取消選取（紅色高亮）。滑鼠：中鍵 = 旋轉 · Shift+中鍵/右鍵 = 平移 · Alt+中鍵 = 重設檢視 · 滾輪 = 縮放。觸控板：雙指 = 旋轉 · 捏合 = 縮放 · Shift+雙指 = 平移。',
   'moleculer.measure.empty': '尚無測量結果。',
   // Moleculer measure hints
-  'moleculer.measure.helpSelect':
-    '點擊原子進行選取/取消選取（紅色高亮）。滑鼠：中鍵 = 旋轉 · Shift+中鍵/右鍵 = 平移 · Alt+中鍵 = 重設檢視 · 滾輪 = 縮放。觸控板：雙指 = 旋轉 · 捏合 = 縮放 · Shift+雙指 = 平移。',
   'moleculer.measure.helpAddH': '點擊原子新增1個氫原子（會重新排列現有氫原子）。',
   'moleculer.measure.helpDeleteAtom': '點擊原子將其刪除（移除原子及其鍵）。',
   'moleculer.measure.helpFragmentPick': '從工具箱中選擇元素或環片段，然後點擊場景中。',
@@ -1229,9 +1227,6 @@ const zhTW = {
   'general.testing': '測試中…',
   'general.backendOk': '已連線：',
   'general.backendFail': '連線失敗：',
-  'moleculer.control.3dsmax': '滑鼠：Alt+中 = 旋轉 · 中 = 平移 · 滾輪 = 縮放 · Alt+右 = 重設視圖。',
-  'moleculer.control.blender': '滑鼠：中 = 旋轉 · 右 / Shift+中 = 平移 · Alt+中 = 重設視圖。觸控板：雙指 = 旋轉 · 捏合 = 縮放 · Shift+雙指 = 平移。',
-  'moleculer.control.vesta': '滑鼠：左鍵拖曳 = 旋轉 · 右鍵拖曳 = 平移 · 滾輪 = 縮放 · Alt+中 = 重設視圖。',
   'moleculer.display.cellLineWidth': '晶胞線寬',
   'moleculer.dragToResize': '拖曳以調整大小',
   'panel.dragToResize': '拖曳以調整大小',
@@ -1653,7 +1648,6 @@ const zhTW = {
   'moleculer.viewAxis.title': '沿座標軸觀察',
   'moleculer.viewAxis.oblique': '斜視（預設）',
   'moleculer.viewAxis.negative': '反方向',
-  'moleculer.control.selectHint': '拖曳框選，Shift 多選',
 } as const
 
 export default zhTW

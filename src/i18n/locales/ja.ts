@@ -496,8 +496,6 @@ const ja = {
     '原子をクリックして選択/選択解除（赤色ハイライト）。マウス：中ボタン = 回転 · Shift+中ボタン/右ボタン = パン · Alt+中ボタン = ビューリセット · ホイール = ズーム。トラックパッド：2本指 = 回転 · ピンチ = ズーム · Shift+2本指 = パン。',
   'moleculer.measure.empty': 'まだ測定がありません。',
   // Moleculer measure hints
-  'moleculer.measure.helpSelect':
-    '原子をクリックして選択/選択解除（赤色ハイライト）。マウス：中ボタン = 回転 · Shift+中ボタン/右ボタン = パン · Alt+中ボタン = ビューリセット · ホイール = ズーム。トラックパッド：2本指 = 回転 · ピンチ = ズーム · Shift+2本指 = パン。',
   'moleculer.measure.helpAddH': '原子をクリックして水素を1つ追加（既存のHを再配置）。',
   'moleculer.measure.helpDeleteAtom': '原子をクリックして削除（原子とその結合を削除）。',
   'moleculer.measure.helpFragmentPick': 'ツールボックスから元素または環フラグメントを選び、シーン内をクリック。',
@@ -1224,9 +1222,6 @@ const ja = {
   'general.testing': 'テスト中…',
   'general.backendOk': '接続しました：',
   'general.backendFail': '失敗：',
-  'moleculer.control.3dsmax': 'マウス: Alt+中央 = 回転 · 中央 = パン · ホイール = ズーム · Alt+右 = ビューをリセット。',
-  'moleculer.control.blender': 'マウス: 中央 = 回転 · 右 / Shift+中央 = パン · Alt+中央 = ビューをリセット。トラックパッド: 二本指 = 回転 · ピンチ = ズーム · Shift+二本指 = パン。',
-  'moleculer.control.vesta': 'マウス: 左ドラッグ = 回転 · 右ドラッグ = パン · ホイール = ズーム · Alt+中央 = ビューをリセット。',
   'moleculer.display.cellLineWidth': 'セル線幅',
   'moleculer.dragToResize': 'ドラッグしてサイズ変更',
   'panel.dragToResize': 'ドラッグしてサイズ変更',
@@ -1642,7 +1637,6 @@ const ja = {
   'moleculer.viewAxis.title': '軸方向から見る',
   'moleculer.viewAxis.oblique': '斜め表示',
   'moleculer.viewAxis.negative': '逆方向',
-  'moleculer.control.selectHint': 'ドラッグで範囲選択、Shift で複数選択',
 } as const
 
 export default ja
