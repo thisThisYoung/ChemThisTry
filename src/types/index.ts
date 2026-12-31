@@ -167,6 +167,8 @@ export interface MoleculeView {
   showAtomIndices: boolean
   cellLineWidth: number
   bondVis: Record<string, boolean>
+  /** Per-polyhedron-centre visibility (serial → false hides that polyhedron). */
+  polyVis?: Record<number, boolean>
   atomOverrides: Record<number, AtomOverride>
   surface: 'none' | 'sas' | 'ses' | 'vdw'
   surfaceOpacity: number

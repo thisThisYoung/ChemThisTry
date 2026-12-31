@@ -2016,6 +2016,11 @@ select {
 .atom-row .ico input {
   cursor: pointer;
 }
+/* Outliner hierarchy: a disabled child checkbox means an ancestor is off. */
+.outliner-list input[type="checkbox"]:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 .atom-row {
   display: flex;
   align-items: center;

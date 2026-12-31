@@ -281,6 +281,8 @@ interface ViewState {
   showAtomIndices: boolean
   cellLineWidth: number
   bondVis: Record<string, boolean>
+  /** Per-polyhedron-centre visibility (serial → false hides that polyhedron). */
+  polyVis: Record<number, boolean>
   atomOverrides: Record<number, { color?: string; scale?: number; visible?: boolean }>
   surface: SurfaceKey
   surfaceOpacity: number
@@ -961,7 +963,8 @@ function viewSceneSignature(v?: MoleculeView): string {
     showBonds: v.showBonds, showPolyhedra: v.showPolyhedra,
     showBoundaryAtoms: v.showBoundaryAtoms, showAtomLabels: v.showAtomLabels,
     showAtomIndices: v.showAtomIndices, cellLineWidth: v.cellLineWidth,
-    bondVis: v.bondVis ?? {}, atomOverrides: v.atomOverrides ?? {}, surface: v.surface,
+    bondVis: v.bondVis ?? {}, polyVis: v.polyVis ?? {},
+    atomOverrides: v.atomOverrides ?? {}, surface: v.surface,
     surfaceOpacity: v.surfaceOpacity, renderStyle: v.renderStyle,
     outlineColor: v.outlineColor, outlineWidth: v.outlineWidth,
     showThermalEllipsoids: v.showThermalEllipsoids,
@@ -1061,6 +1064,7 @@ export default function Moleculer({ docId }: { docId: string }) {
     showAtomIndices: false,
     cellLineWidth: 2,
     bondVis: {},
+    polyVis: {},
     atomOverrides: {},
     surface: 'none',
     surfaceOpacity: 0.6,
@@ -1559,17 +1563,20 @@ export default function Moleculer({ docId }: { docId: string }) {
       else if (s.colorScheme === 'chain') sphere.colorscheme = 'chain'
       else sphere.color = cpkColor(a.elem)
       if (ov?.scale != null) sphere.scale = ov.scale
-      if (ov?.visible === false) sphere.hidden = true
-      else if (ov?.visible === true) delete sphere.hidden
-      // Hide boundary (replicated) atoms when the toggle is off
+      // Visibility is a conjunction of every gate — never let one branch
+      // `delete sphere.hidden` override an independent hide reason (e.g.
+      // showBoundaryAtoms=true used to clear atomOverrides.visible=false on
+      // boundary copies, so unchecking a periodic image atom in the Outliner
+      // did not hide it in the 3D view).
       const isCopy = origSet.size > 0 && !origSet.has(serial)
-      if (isCopy) {
-        if (!s.showBoundaryAtoms) sphere.hidden = true
-        else if (!noAtomStyle) delete sphere.hidden
-      }
       const siteLabel = serialLabelRef.current.get(serial)
-      if (anisoLabels.size > 0 && siteLabel && anisoLabels.has(siteLabel)) sphere.hidden = true
-      if (noAtomStyle) sphere.hidden = true
+      const hidden = noAtomStyle
+        || s.showAtoms === false
+        || ov?.visible === false
+        || (isCopy && !s.showBoundaryAtoms)
+        || (anisoLabels.size > 0 && !!siteLabel && anisoLabels.has(siteLabel))
+      if (hidden) sphere.hidden = true
+      else delete sphere.hidden
       v.setStyle({ serial }, { sphere, stick: hideBond, line: hideBond })
     }
     refreshSelectionOutline(v)
@@ -1587,18 +1594,20 @@ export default function Moleculer({ docId }: { docId: string }) {
       const s = viewRef.current
       const orig = origSerialsRef.current
       const hideBoundary = s.showBoundaryAtoms === false && orig.size > 0
-      const visibleAtom = (x: any) =>
-        Boolean(x)
-        && (!hideBoundary || orig.has(x.serial as number))
-        && viewRef.current.atomOverrides[x.serial as number]?.visible !== false
+      // Coordination polyhedra are structural objects: they follow the model's
+      // connectivity and Show boundary atoms, NOT atom/bond display toggles or
+      // per-atom visibility. Only showPolyhedra and polyVis gate them.
+      const isShown = (x: any) =>
+        Boolean(x) && (!hideBoundary || orig.has(x.serial as number))
       for (const a of atoms) {
-        if (!visibleAtom(a)) continue
+        if (!isShown(a)) continue
+        if (s.polyVis?.[a.serial as number] === false) continue
         const elem = (a.elem || '').toUpperCase()
         const isCentral = METALS.has(elem) || (a.bonds && a.bonds.length >= 4)
         if (!isCentral) continue
         const neigh = (a.bonds || [])
           .map((bi: number) => atoms[bi])
-          .filter(visibleAtom)
+          .filter(isShown)
           .map((b: any) => [b.x as number, b.y as number, b.z as number] as [number, number, number])
         if (neigh.length < 3) continue
         const mesh = convexHullMesh(neigh)
@@ -2204,6 +2213,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       showPolyhedra: v.showPolyhedra, showBoundaryAtoms: v.showBoundaryAtoms,       showAtomLabels: v.showAtomLabels, showAtomIndices: v.showAtomIndices,
       cellLineWidth: v.cellLineWidth ?? 2,
       bondVis: v.bondVis,
+      polyVis: v.polyVis,
       atomOverrides: v.atomOverrides,
       surface: v.surface,
       surfaceOpacity: v.surfaceOpacity,
@@ -2943,6 +2953,7 @@ export default function Moleculer({ docId }: { docId: string }) {
       showAtomIndices: view.showAtomIndices ?? false,
       cellLineWidth: view.cellLineWidth ?? 2,
       bondVis: view.bondVis || {},
+      polyVis: view.polyVis || {},
       atomOverrides: view.atomOverrides || {},
       surface: view.surface ?? 'none',
       surfaceOpacity: view.surfaceOpacity ?? 0.6,
@@ -4176,6 +4187,15 @@ export default function Moleculer({ docId }: { docId: string }) {
     persistView()
   }
   const onTogglePolyhedra = () => { const next = !ui.showPolyhedra; setView({ showPolyhedra: next }); rebuildScene(); persistView() }
+  /** Toggle a single coordination polyhedron from the Outliner. */
+  const togglePolyVisible = (serial: number, visible: boolean) => {
+    const next = { ...viewRef.current.polyVis }
+    if (visible) delete next[serial]
+    else next[serial] = false
+    setView({ polyVis: next })
+    rebuildScene()
+    persistView()
+  }
   const onToggleThermalEllipsoids = () => {
     const next = !ui.showThermalEllipsoids
     setView({ showThermalEllipsoids: next })
@@ -4316,7 +4336,23 @@ export default function Moleculer({ docId }: { docId: string }) {
     setView({ atomOverrides: next })
     applyAllStyles(viewerRef.current)
   }
-  const toggleAtomVisible = (serial: number, visible: boolean) => setAtomOverride(serial, { visible })
+  const toggleAtomVisible = (serial: number, visible: boolean) => {
+    setAtomOverride(serial, { visible })
+    rebuildScene()
+    persistView()
+  }
+  /** Bulk visibility update for an Outliner element group (single rebuild). */
+  const setAtomsVisible = (serials: Array<number | string>, visible: boolean) => {
+    const next = { ...viewRef.current.atomOverrides }
+    for (const s of serials) {
+      const k = Number(s)
+      next[k] = { ...(next[k] || {}), visible }
+    }
+    setView({ atomOverrides: next })
+    applyAllStyles(viewerRef.current)
+    rebuildScene()
+    persistView()
+  }
   const activeOverride = activeAtom != null ? viewRef.current.atomOverrides[activeAtom] : undefined
   const effectiveColor = (elem: string, serial: number) => {
     const ov = viewRef.current.atomOverrides[serial]
@@ -5778,7 +5814,12 @@ export default function Moleculer({ docId }: { docId: string }) {
                 const col = cpkColor(eg.elem)
                 const serials = eg.atoms.map((a) => a.serial)
                 const selCount = serials.filter((s) => selectedRef.current.has(s)).length
-                const allVisible = eg.atoms.every((a) => viewRef.current.atomOverrides[a.serial]?.visible !== false)
+                const atomsOn = ui.showAtoms !== false
+                const visibleCount = eg.atoms.filter((a) => viewRef.current.atomOverrides[a.serial]?.visible !== false).length
+                const allVisible = visibleCount === eg.atoms.length
+                const anyVisible = visibleCount > 0
+                // Tri-state parent: unchecked locks its children; indeterminate
+                // allows toggling individual atoms so a subset can be shown.
                 const expanded = expandedAtoms[eg.elem] !== false
                 return (
                   <div key={eg.elem}>
@@ -5799,13 +5840,20 @@ export default function Moleculer({ docId }: { docId: string }) {
                       <span className="elem">{eg.elem}</span>
                       <span className="serial">×{eg.atoms.length}</span>
                       <span className="ico" onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" checked={allVisible} title={t('moleculer.visible')} onChange={(e2) => { eg.atoms.forEach((a) => toggleAtomVisible(a.serial, e2.target.checked)) }} />
+                        <input
+                          type="checkbox"
+                          checked={atomsOn && allVisible}
+                          disabled={!atomsOn}
+                          ref={(el) => { if (el) el.indeterminate = atomsOn && anyVisible && !allVisible }}
+                          title={t('moleculer.visible')}
+                          onChange={() => setAtomsVisible(serials, !(atomsOn && allVisible))}
+                        />
                       </span>
                     </div>
                     {expanded && eg.atoms.map((a) => {
                       const atom = outlinerAtomBySerial.get(a.serial)
                       const label = labelOf(a.serial)
-                      const visible = viewRef.current.atomOverrides[a.serial]?.visible !== false
+                      const visible = atomsOn && viewRef.current.atomOverrides[a.serial]?.visible !== false
                       return (
                         <div
                           key={a.serial}
@@ -5822,7 +5870,13 @@ export default function Moleculer({ docId }: { docId: string }) {
                           <span className="elem">{label}</span>
                           <span className="serial" title={atom ? `${label} · (${atom.x.toFixed(3)}, ${atom.y.toFixed(3)}, ${atom.z.toFixed(3)})` : undefined} />
                           <span className="ico" onClick={(e) => e.stopPropagation()}>
-                            <input type="checkbox" checked={visible} title={t('moleculer.visible')} onChange={(e2) => toggleAtomVisible(a.serial, e2.target.checked)} />
+                            <input
+                              type="checkbox"
+                              checked={visible}
+                              disabled={!atomsOn || !anyVisible}
+                              title={t('moleculer.visible')}
+                              onChange={(e2) => toggleAtomVisible(a.serial, e2.target.checked)}
+                            />
                           </span>
                         </div>
                       )
@@ -5850,7 +5904,8 @@ export default function Moleculer({ docId }: { docId: string }) {
                 const bkey = b.i < b.j ? `${b.i}-${b.j}` : `${b.j}-${b.i}`
                 const both = selectedRef.current.has(b.i) && selectedRef.current.has(b.j)
                 const bondSel = selectedBondsRef.current.has(bkey)
-                const bvis = viewRef.current.bondVis?.[bkey] !== false
+                const bondsOn = ui.showBonds !== false
+                const bvis = bondsOn && viewRef.current.bondVis?.[bkey] !== false
                 return (
                   <div
                     key={`${b.i}-${b.j}-${idx}`}
@@ -5879,7 +5934,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                     <span className="swatch" style={{ background: effectiveColor(b.ej, b.j) }} />
                     <span className="elem">{labelOf(b.j)}</span>
                     <span className="ico" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" checked={bvis} title={t('moleculer.visible')} onChange={(e) => toggleBond(bkey, e.target.checked)} />
+                      <input type="checkbox" checked={bvis} disabled={!bondsOn} title={t('moleculer.visible')} onChange={(e) => toggleBond(bkey, e.target.checked)} />
                     </span>
                   </div>
                 )
@@ -5902,22 +5957,35 @@ export default function Moleculer({ docId }: { docId: string }) {
           )}
           {openGroups.poly && polyCenters.length > 0 && (
             <div className="outliner-list">
-              {polyCenters.map((p) => (
-                <div
-                  key={p.serial}
-                  className={`atom-row${selectedRef.current.has(p.serial) ? ' active' : ''}`}
-                  onClick={(ev) => {
-                    selectedBondsRef.current = new Set()
-                    toggleOutlinerSelection([p.serial], ev.shiftKey || ev.ctrlKey || ev.metaKey)
-                    syncActiveAtom()
-                    applyAllStyles(viewerRef.current); persistView()
-                  }}
-                >
-                  <span className="swatch" style={{ background: effectiveColor(p.elem, p.serial) }} />
-                  <span className="elem">{labelOf(p.serial)}</span>
-                  <span className="serial">CN {p.cn}</span>
-                </div>
-              ))}
+              {polyCenters.map((p) => {
+                const polyOn = ui.showPolyhedra !== false
+                const pvis = polyOn && viewRef.current.polyVis?.[p.serial] !== false
+                return (
+                  <div
+                    key={p.serial}
+                    className={`atom-row${selectedRef.current.has(p.serial) ? ' active' : ''}`}
+                    onClick={(ev) => {
+                      selectedBondsRef.current = new Set()
+                      toggleOutlinerSelection([p.serial], ev.shiftKey || ev.ctrlKey || ev.metaKey)
+                      syncActiveAtom()
+                      applyAllStyles(viewerRef.current); persistView()
+                    }}
+                  >
+                    <span className="swatch" style={{ background: effectiveColor(p.elem, p.serial) }} />
+                    <span className="elem">{labelOf(p.serial)}</span>
+                    <span className="serial">CN {p.cn}</span>
+                    <span className="ico" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={pvis}
+                        disabled={!polyOn}
+                        title={t('moleculer.visible')}
+                        onChange={(e) => togglePolyVisible(p.serial, e.target.checked)}
+                      />
+                    </span>
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>
