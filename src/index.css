@@ -5874,3 +5874,164 @@ input[type="number"]::-webkit-inner-spin-button {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* ===== Orientation sub-panel ===== */
+.orientation-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.orientation-section { display: flex; flex-direction: column; gap: 7px; }
+.orientation-caption {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.orientation-modes { display: flex; flex-direction: column; gap: 2px; }
+.orientation-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.orientation-mode:hover { background: var(--bg-hover); }
+.orientation-mode.active { background: var(--accent-soft); color: var(--accent); }
+.orientation-mode input { margin: 0; accent-color: var(--accent); }
+.orientation-current {
+  display: flex;
+  gap: 12px;
+  padding: 10px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+.orientation-triad {
+  flex: 0 0 96px;
+  width: 96px;
+  height: 96px;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+}
+.orientation-readout {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.orientation-readout-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+.orientation-readout-row > span { color: var(--text-secondary); }
+.orientation-readout-row code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.orientation-matrix {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text-secondary);
+}
+.orientation-vectors { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.orientation-vector { display: flex; flex-direction: column; gap: 6px; }
+.orientation-vector-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.orientation-vector-label b {
+  font-weight: 500;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-tertiary);
+}
+.orientation-vector-box { display: flex; align-items: flex-end; gap: 3px; }
+.orientation-bracket {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  font-weight: 300;
+  color: var(--text-tertiary);
+  padding-bottom: 4px;
+  user-select: none;
+}
+.orientation-cell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.orientation-cell > span {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.orientation-cell input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 2px;
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  box-sizing: border-box;
+}
+.orientation-cell input:focus { outline: 1.5px solid var(--accent); outline-offset: -1px; }
+.orientation-note {
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+.orientation-note.error { color: var(--danger, #ef4444); }
+.orientation-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--border-tertiary);
+}
+.orientation-footer button {
+  min-width: 76px;
+  padding: 5px 16px;
+  border-radius: 6px;
+  border: 0.5px solid var(--border-tertiary);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.orientation-footer button:hover { background: var(--bg-hover); }
+.orientation-footer button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.orientation-footer button.primary:hover { filter: brightness(1.07); }

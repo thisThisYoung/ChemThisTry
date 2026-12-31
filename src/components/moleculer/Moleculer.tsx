@@ -6992,167 +6992,157 @@ export default function Moleculer({ docId }: { docId: string }) {
         open={orientationOpen}
         title={t('moleculer.orientation.title')}
         hint="(Cmd/Ctrl+Shift+O)"
-        width={400}
+        width={430}
         testId="orientation-dialog"
         onClose={() => setOrientationOpen(false)}
       >
-            <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
-              <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
-                {t('moleculer.orientation.manner')}
-              </legend>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5, cursor: 'pointer' }}>
+        <div className="orientation-panel">
+          <div className="orientation-section">
+            <div className="orientation-caption">{t('moleculer.orientation.manner')}</div>
+            <div className="orientation-modes">
+              <label className={`orientation-mode${orientationMode === 'uvw' ? ' active' : ''}`}>
                 <input type="radio" name="orientation-mode" data-testid="orientation-mode-uvw"
                   checked={orientationMode === 'uvw'} onChange={() => setOrientationMode('uvw')} />
-                {t('moleculer.orientation.projectUvw')}
+                <span>{t('moleculer.orientation.projectUvw')}</span>
               </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <label className={`orientation-mode${orientationMode === 'hkl' ? ' active' : ''}`}>
                 <input type="radio" name="orientation-mode" data-testid="orientation-mode-hkl"
                   checked={orientationMode === 'hkl'} onChange={() => setOrientationMode('hkl')} />
-                {t('moleculer.orientation.projectHkl')}
+                <span>{t('moleculer.orientation.projectHkl')}</span>
               </label>
-            </fieldset>
-            {(() => {
-              const cell = cellRef.current && isValidCell(cellRef.current) ? cellRef.current : null
-              const curIdx = currentOrientationIndices(orientCam, cell, orientationMode)
-              const matrix: Triple3[] = orientCam ? orientMatrixOf(orientCam) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-              const names = cell ? ['a', 'b', 'c'] : ['X', 'Y', 'Z']
-              const colors = theme === 'dark'
-                ? ['#ff6b6b', '#5dd879', '#5b9dff']
-                : ['#e5484d', '#46a758', '#3b82f6']
-              const cx = 46, cy = 46, R = 29
-              const arrows = [0, 1, 2].map((i) => {
-                const vx = matrix[0][i], vy = matrix[1][i], vz = matrix[2][i]
-                const len = Math.hypot(vx, vy, vz) || 1
-                const ux = vx / len, uy = vy / len
-                const x2 = cx + ux * R, y2 = cy - uy * R
-                const headOn = Math.hypot(ux, uy) < 0.18
-                return {
-                  x2, y2, depth: vz, headOn,
-                  lx: headOn ? cx + 11 : cx + ux * (R + 9),
-                  ly: headOn ? cy + 11 : cy - uy * (R + 9),
-                  head1: `${x2 - 6 * Math.cos(Math.atan2(y2 - cy, x2 - cx) - 0.45)},${y2 - 6 * Math.sin(Math.atan2(y2 - cy, x2 - cx) - 0.45)}`,
-                  head2: `${x2 - 6 * Math.cos(Math.atan2(y2 - cy, x2 - cx) + 0.45)},${y2 - 6 * Math.sin(Math.atan2(y2 - cy, x2 - cx) + 0.45)}`,
-                }
-              })
-              const projTag = orientationMode === 'uvw' ? '[u v w]' : '(h k l)*'
-              const upTag = orientationMode === 'uvw' ? '(h k l)*' : '[u v w]'
-              return (
-                <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
-                  <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
-                    {t('moleculer.orientation.matrix')}
-                  </legend>
-                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                    <svg width="92" height="92" viewBox="0 0 92 92" data-testid="orientation-triad"
-                      style={{ flex: '0 0 92px', background: 'var(--bg-secondary)', borderRadius: 6 }}>
-                      <circle cx={cx} cy={cy} r="2.5" fill="var(--text-tertiary)" />
-                      {arrows.map((a, i) => (
-                        <g key={i} opacity={a.depth < -0.1 ? 0.6 : 1}>
-                          {a.headOn ? (
-                            <>
-                              <circle cx={cx} cy={cy} r="5" fill={a.depth > 0 ? colors[i] : 'none'}
-                                stroke={colors[i]} strokeWidth="1.6" />
-                              {a.depth < 0 && (
-                                <path d={`M${cx - 3.5},${cy - 3.5} L${cx + 3.5},${cy + 3.5} M${cx + 3.5},${cy - 3.5} L${cx - 3.5},${cy + 3.5}`}
-                                  stroke={colors[i]} strokeWidth="1.2" />
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              <line x1={cx} y1={cy} x2={a.x2} y2={a.y2} stroke={colors[i]} strokeWidth="1.8"
-                                strokeDasharray={a.depth < -0.1 ? '3 2' : undefined} />
-                              <polygon points={`${a.x2},${a.y2} ${a.head1} ${a.head2}`} fill={colors[i]} />
-                            </>
-                          )}
-                          <text x={a.lx} y={a.ly} fill={colors[i]} fontSize="10" fontWeight="700"
-                            textAnchor="middle" dominantBaseline="central" fontFamily="sans-serif">{names[i]}</text>
-                        </g>
-                      ))}
-                    </svg>
-                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div style={{ fontSize: 11 }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>{t('moleculer.orientation.currentView')} </span>
-                        <span data-testid="orientation-current-proj" style={{ fontFamily: 'ui-monospace, monospace' }}>
-                          {projTag} [{curIdx.proj.map(orientFmt).join(' ')}]
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 11 }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>{t('moleculer.orientation.currentUp')} </span>
-                        <span data-testid="orientation-current-up" style={{ fontFamily: 'ui-monospace, monospace' }}>
-                          {upTag} ({curIdx.up.map(orientFmt).join(' ')})
-                        </span>
-                      </div>
-                      <div data-testid="orientation-matrix" style={{
-                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 10.5,
-                        lineHeight: 1.5, background: 'var(--bg-secondary)', borderRadius: 4, padding: '4px 7px',
-                        display: 'grid', gridTemplateRows: 'repeat(3, auto)',
-                      }}>
-                        {matrix.map((row, i) => (
-                          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
-                            {row.map((val, j) => <span key={j}>{orientMatrixFmt(val)}</span>)}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </fieldset>
-              )
-            })()}
-            <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
-              <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
-                {t('moleculer.orientation.viewDirection')}
-              </legend>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                {([
-                  [t('moleculer.orientation.projection'), orientProj, setOrientProj, 'orient-proj',
-                   orientationMode === 'uvw' ? ['u', 'v', 'w'] : ['h', 'k', 'l']],
-                  [t('moleculer.orientation.upward'), orientUp, setOrientUp, 'orient-up',
-                   orientationMode === 'uvw' ? ['h', 'k', 'l'] : ['u', 'v', 'w']],
-                ] as const).map(([label, values, setter, prefix, keys]) => (
-                  <div key={prefix}>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>{label}</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                      {([0, 1, 2] as const).map((i) => (
-                        <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                          <span style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>{keys[i]}</span>
-                          <input
-                            type="number" step="any" data-testid={`${prefix}-${i}`}
-                            value={values[i]}
-                            onChange={(e) => {
-                              const next = [...values] as [string, string, string]
-                              next[i] = e.target.value
-                              setter(next)
-                              setOrientError('')
-                            }}
-                            style={{
-                              width: '100%', minWidth: 0, padding: '3px 2px', borderRadius: 4,
-                              fontSize: 12, textAlign: 'center', border: '0.5px solid var(--border-tertiary)',
-                              background: 'var(--bg-secondary)', color: 'var(--text-primary)', boxSizing: 'border-box',
-                            }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </fieldset>
-            {orientAutoUp && (
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{t('moleculer.orientation.autoUp')}</div>
-            )}
-            {orientError && (
-              <div data-testid="orientation-error" style={{ fontSize: 11, color: 'var(--danger, #f87171)' }}>{orientError}</div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" data-testid="orientation-ok" onClick={() => { applyOrientation(); setOrientationOpen(false) }}>
-                {t('moleculer.orientation.ok')}
-              </button>
-              <button type="button" data-testid="orientation-cancel" onClick={() => setOrientationOpen(false)}>
-                {t('moleculer.orientation.cancel')}
-              </button>
-              <button type="button" data-testid="orientation-apply" onClick={applyOrientation}>
-                {t('moleculer.orientation.apply')}
-              </button>
             </div>
+          </div>
+          {(() => {
+            const cell = cellRef.current && isValidCell(cellRef.current) ? cellRef.current : null
+            const curIdx = currentOrientationIndices(orientCam, cell, orientationMode)
+            const matrix: Triple3[] = orientCam ? orientMatrixOf(orientCam) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+            const names = cell ? ['a', 'b', 'c'] : ['X', 'Y', 'Z']
+            const colors = theme === 'dark'
+              ? ['#ff6b6b', '#5dd879', '#5b9dff']
+              : ['#e5484d', '#46a758', '#3b82f6']
+            const cx = 48, cy = 48, R = 31
+            const arrows = [0, 1, 2].map((i) => {
+              const vx = matrix[0][i], vy = matrix[1][i], vz = matrix[2][i]
+              const len = Math.hypot(vx, vy, vz) || 1
+              const ux = vx / len, uy = vy / len
+              const x2 = cx + ux * R, y2 = cy - uy * R
+              const headOn = Math.hypot(ux, uy) < 0.18
+              const ang = Math.atan2(y2 - cy, x2 - cx)
+              return {
+                x2, y2, depth: vz, headOn,
+                lx: headOn ? cx + 12 : cx + ux * (R + 9),
+                ly: headOn ? cy + 11 : cy - uy * (R + 9),
+                head1: `${x2 - 6 * Math.cos(ang - 0.45)},${y2 - 6 * Math.sin(ang - 0.45)}`,
+                head2: `${x2 - 6 * Math.cos(ang + 0.45)},${y2 - 6 * Math.sin(ang + 0.45)}`,
+              }
+            })
+            const projTag = orientationMode === 'uvw' ? '[u v w]' : '(h k l)*'
+            const upTag = orientationMode === 'uvw' ? '(h k l)*' : '[u v w]'
+            return (
+              <div className="orientation-section">
+                <div className="orientation-caption">{t('moleculer.orientation.matrix')}</div>
+                <div className="orientation-current">
+                  <svg className="orientation-triad" viewBox="0 0 96 96" data-testid="orientation-triad">
+                    <circle cx={cx} cy={cy} r="2.5" fill="var(--text-tertiary)" />
+                    {arrows.map((a, i) => (
+                      <g key={i} opacity={a.depth < -0.1 ? 0.6 : 1}>
+                        {a.headOn ? (
+                          <>
+                            <circle cx={cx} cy={cy} r="5" fill={a.depth > 0 ? colors[i] : 'none'}
+                              stroke={colors[i]} strokeWidth="1.6" />
+                            {a.depth < 0 && (
+                              <path d={`M${cx - 3.5},${cy - 3.5} L${cx + 3.5},${cy + 3.5} M${cx + 3.5},${cy - 3.5} L${cx - 3.5},${cy + 3.5}`}
+                                stroke={colors[i]} strokeWidth="1.2" />
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <line x1={cx} y1={cy} x2={a.x2} y2={a.y2} stroke={colors[i]} strokeWidth="1.8"
+                              strokeDasharray={a.depth < -0.1 ? '3 2' : undefined} />
+                            <polygon points={`${a.x2},${a.y2} ${a.head1} ${a.head2}`} fill={colors[i]} />
+                          </>
+                        )}
+                        <text x={a.lx} y={a.ly} fill={colors[i]} fontSize="10" fontWeight="700"
+                          textAnchor="middle" dominantBaseline="central" fontFamily="sans-serif">{names[i]}</text>
+                      </g>
+                    ))}
+                  </svg>
+                  <div className="orientation-readout">
+                    <div className="orientation-readout-row">
+                      <span>{t('moleculer.orientation.currentView')}</span>
+                      <code data-testid="orientation-current-proj">[{curIdx.proj.map(orientFmt).join(' ')}]</code>
+                    </div>
+                    <div className="orientation-readout-row">
+                      <span>{t('moleculer.orientation.currentUp')}</span>
+                      <code data-testid="orientation-current-up">({curIdx.up.map(orientFmt).join(' ')})</code>
+                    </div>
+                    <div className="orientation-matrix" data-testid="orientation-matrix">
+                      {matrix.flatMap((row, i) => row.map((val, j) => (
+                        <span key={`${i}-${j}`}>{orientMatrixFmt(val)}</span>
+                      )))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
+          <div className="orientation-section">
+            <div className="orientation-caption">{t('moleculer.orientation.viewDirection')}</div>
+            <div className="orientation-vectors">
+              {([
+                [t('moleculer.orientation.projection'), orientProj, setOrientProj, 'orient-proj',
+                 orientationMode === 'uvw' ? ['u', 'v', 'w'] : ['h', 'k', 'l'],
+                 orientationMode === 'uvw' ? '[' : '(', orientationMode === 'uvw' ? '[u v w]' : '(h k l)'],
+                [t('moleculer.orientation.upward'), orientUp, setOrientUp, 'orient-up',
+                 orientationMode === 'uvw' ? ['h', 'k', 'l'] : ['u', 'v', 'w'],
+                 orientationMode === 'uvw' ? '(' : '[', orientationMode === 'uvw' ? '(h k l)' : '[u v w]'],
+              ] as const).map(([label, values, setter, prefix, keys, bracket, tag]) => (
+                <div className="orientation-vector" key={prefix}>
+                  <div className="orientation-vector-label">
+                    <span>{label}</span>
+                    <b>{tag}</b>
+                  </div>
+                  <div className="orientation-vector-box">
+                    <span className="orientation-bracket">{bracket}</span>
+                    {([0, 1, 2] as const).map((i) => (
+                      <div className="orientation-cell" key={i}>
+                        <span>{keys[i]}</span>
+                        <input
+                          type="number" step="any" data-testid={`${prefix}-${i}`}
+                          value={values[i]}
+                          onChange={(e) => {
+                            const next = [...values] as [string, string, string]
+                            next[i] = e.target.value
+                            setter(next)
+                            setOrientError('')
+                          }}
+                        />
+                      </div>
+                    ))}
+                    <span className="orientation-bracket">{bracket === '[' ? ']' : ')'}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          {(orientAutoUp || orientError) && (
+            <div className={`orientation-note${orientError ? ' error' : ''}`} data-testid={orientError ? 'orientation-error' : undefined}>
+              {orientError || t('moleculer.orientation.autoUp')}
+            </div>
+          )}
+          <div className="orientation-footer">
+            <button type="button" data-testid="orientation-cancel" onClick={() => setOrientationOpen(false)}>
+              {t('moleculer.orientation.cancel')}
+            </button>
+            <button type="button" data-testid="orientation-apply" onClick={applyOrientation}>
+              {t('moleculer.orientation.apply')}
+            </button>
+            <button type="button" className="primary" data-testid="orientation-ok"
+              onClick={() => { applyOrientation(); setOrientationOpen(false) }}>
+              {t('moleculer.orientation.ok')}
+            </button>
+          </div>
+        </div>
       </ModuleDialog>
       <ModuleDialog
         open={bondModalOpen}
