@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useSubPanelDrag, useSubPanelEscape } from './subPanel'
 
-export type PortalFlyoutMode = 'anchor-right' | 'anchor-below' | 'cursor'
+export type PortalFlyoutMode = 'anchor-right' | 'anchor-below' | 'cursor' | 'center'
 
 export interface PortalFlyoutProps {
   /** When false, render nothing (caller controls visibility). Default true. */
@@ -77,7 +77,9 @@ export function PortalFlyout({
     openTimeRef.current = Date.now()
 
     const compute = () => {
-      if (mode === 'anchor-right' && anchor) {
+      if (mode === 'center') {
+        setPos({ top: 0, left: 0 })
+      } else if (mode === 'anchor-right' && anchor) {
         const r = anchor.getBoundingClientRect()
         setPos({ top: r.top, left: r.right + 6 })
       } else if (mode === 'anchor-below' && anchor) {
@@ -128,18 +130,28 @@ export function PortalFlyout({
   }, [open, anchor])
 
   if (!open || !pos) return null
-  return createPortal(
-    <div
-      ref={popupRef}
-      className={`module-subpanel ${className}`}
-      data-module-subpanel="true"
-      style={{
+  const style: CSSProperties = mode === 'center'
+    ? {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        zIndex: 1000,
+        transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`,
+        cursor: 'move',
+      }
+    : {
         position: 'fixed',
         top: pos.top + offset.y,
         left: pos.left + offset.x,
         zIndex: 1000,
         cursor: 'move',
-      }}
+      }
+  return createPortal(
+    <div
+      ref={popupRef}
+      className={`module-subpanel ${className}`}
+      data-module-subpanel="true"
+      style={style}
       onMouseDown={(e) => startDrag(e)}
     >
       {children}

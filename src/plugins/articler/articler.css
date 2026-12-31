@@ -675,10 +675,9 @@
   inset: 0;
   z-index: 10000;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding-top: 18vh;
-  background: rgba(0, 0, 0, 0.28);
+  background: transparent;
 }
 .ctt-art-ask {
   width: 420px;

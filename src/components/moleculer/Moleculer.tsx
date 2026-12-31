@@ -46,7 +46,7 @@ import { ColorField } from '../common/ColorField'
 import { detectPointGroup } from '../../lib/pointGroup'
 import { convexHullMesh } from '../../lib/polyhedra3d'
 import { computePeriodicCoordination, type PeriodicCoordination } from './coordination'
-import { ModuleDialog, useSubPanelDrag, useSubPanelEscape } from '../workspace/subPanel'
+import { ModuleDialog, ModulePopover } from '../workspace/subPanel'
 import {
   getUserPrefs,
   PREFS_CHANGED_EVENT,
@@ -1336,33 +1336,7 @@ export default function Moleculer({ docId }: { docId: string }) {
   // out of the right Properties panel, matching Sketcher's Settings button).
   const [molSettingsOpen, setMolSettingsOpen] = useState(false)
   const [extraInfoOpen, setExtraInfoOpen] = useState(false)
-  const [settingsMaxH, setSettingsMaxH] = useState(600)
   const settingsBtnRef = useRef<HTMLButtonElement>(null)
-  useLayoutEffect(() => {
-    if (!molSettingsOpen || !settingsBtnRef.current) return
-    const r = settingsBtnRef.current.getBoundingClientRect()
-    const container =
-      (settingsBtnRef.current.closest('.viewer-main') as HTMLElement | null) ??
-      (settingsBtnRef.current.closest('.viewer-frame') as HTMLElement | null)
-    const boundary = Math.max(container ? container.getBoundingClientRect().top : 0, 0)
-    setSettingsMaxH(Math.max(220, Math.min(r.top - boundary - 14, 680)))
-  }, [molSettingsOpen])
-  // Non-modal dismissal: close on any outside mousedown WITHOUT swallowing the
-  // event, so a single click on the viewport / Outliner both dismisses Settings
-  // and performs its normal action (no modal backdrop blocking interaction).
-  useSubPanelEscape(molSettingsOpen, () => setMolSettingsOpen(false))
-  const { offset: settingsOffset, startDrag: startSettingsDrag } = useSubPanelDrag(molSettingsOpen)
-  useEffect(() => {
-    if (!molSettingsOpen) return
-    const onDown = (ev: MouseEvent) => {
-      const target = ev.target as Node | null
-      const wrap = settingsBtnRef.current?.closest('.mol-settings-wrap')
-      if (target && wrap?.contains(target)) return
-      setMolSettingsOpen(false)
-    }
-    document.addEventListener('mousedown', onDown, true)
-    return () => document.removeEventListener('mousedown', onDown, true)
-  }, [molSettingsOpen])
   type ArmedFrag = { kind: 'element'; tpl: FragTemplate } | { kind: 'ring'; value: string }
   const [armedFragment, setArmedFragment] = useState<ArmedFrag | null>(null)
   const [fragMenu, setFragMenu] = useState<'ring' | null>(null)
@@ -5476,7 +5450,7 @@ export default function Moleculer({ docId }: { docId: string }) {
           />
         )}
         {fragMenu === 'ring' && (
-          <PortalFlyout anchor={fragGroupRef.current} onClose={() => setFragMenu(null)}>
+          <PortalFlyout mode="center" anchor={fragGroupRef.current} onClose={() => setFragMenu(null)}>
             <div className="frag-menu">
               <div className="frag-menu-title module-subpanel-title">{t('moleculer.ringFragments')}</div>
               <div className="frag-menu-ring-grid">
@@ -5709,7 +5683,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         <Compass size={16} />
       </button>
       {cellMenuOpen && cellSupported && (
-        <PortalFlyout mode="anchor-below" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
+        <PortalFlyout mode="center" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
           <div data-testid="cell-transform-flyout" className="no-spinner" style={{
             width: 268, maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
@@ -5817,7 +5791,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         const bdCols = '30px 1fr 1fr 1fr 72px 60px 36px'
         const cell = cutoffCell()
         return (
-        <PortalFlyout mode="anchor-below" anchor={boundaryBtnRef.current} onClose={() => setBoundaryOpen(false)}>
+        <PortalFlyout mode="center" anchor={boundaryBtnRef.current} onClose={() => setBoundaryOpen(false)}>
           <div data-testid="boundary-flyout" className="no-spinner" style={{
             width: 372, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
@@ -6919,22 +6893,17 @@ export default function Moleculer({ docId }: { docId: string }) {
                 <Settings size={14} />
                 {t('moleculer.settings')}
               </button>
-              {molSettingsOpen && (
-                <div
-                  className="mol-settings-pop mol-props module-subpanel"
-                  data-module-subpanel="true"
-                  data-testid="moleculer-settings-pop"
-                  style={{
-                    maxHeight: settingsMaxH,
-                    transform: `translate(${settingsOffset.x}px, ${settingsOffset.y}px)`,
-                    cursor: 'move',
-                  }}
-                  onMouseDown={(e) => startSettingsDrag(e)}
-                >
-                    <div className="module-subpanel-title" style={{ marginBottom: 0 }}>{t('moleculer.settings')}</div>
-                    {settingsContent}
-                </div>
-              )}
+              <ModulePopover
+                open={molSettingsOpen}
+                onClose={() => setMolSettingsOpen(false)}
+                width={320}
+                className="mol-settings-pop mol-props"
+                testId="moleculer-settings-pop"
+                anchor={settingsBtnRef.current}
+              >
+                <div className="module-subpanel-title" style={{ marginBottom: 0 }}>{t('moleculer.settings')}</div>
+                {settingsContent}
+              </ModulePopover>
             </div>
             <ExtraInfoButton
               width={480}

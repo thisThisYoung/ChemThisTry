@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ZoomIn, ZoomOut, Maximize2, Info, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useUiLayoutStore } from '../../store/uiLayoutStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
 import { useResizeDrag } from '../../lib/useResizeDrag'
 import { useT } from '../../i18n'
-import { useSubPanelDrag, useSubPanelEscape } from './subPanel'
+import { ModulePopover } from './subPanel'
 
 /**
  * Shared bottom status bar for the viewers (Canvas / Graph / Moleculer).
@@ -137,54 +137,6 @@ export function ExtraInfoButton({
     onOpenChange?.(value)
   }
   const btnRef = useRef<HTMLButtonElement>(null)
-  // The popover anchors UPWARD (bottom: calc(100% + 6px)), so its content grows
-  // past the viewport top when it gets tall (e.g. many inherited 附加信息
-  // chunks on a canvas). Cap the height to the space actually available between
-  // the viewport top and the anchor button, measured at open time (a static
-  // vh cap is not enough — the status bar does not always sit at the window
-  // bottom, e.g. above a bottom dock). Content then scrolls internally;
-  // `overscroll-behavior: contain` keeps the wheel from chaining to the
-  // canvas/document behind the popover.
-  const [popMax, setPopMax] = useState(680)
-  const { offset, startDrag } = useSubPanelDrag(open)
-  useSubPanelEscape(open, () => setOpen(false))
-  useLayoutEffect(() => {
-    if (!open || !btnRef.current) return
-    const r = btnRef.current.getBoundingClientRect()
-    // Top boundary: the viewer's main area (.viewer-main — the container the
-    // status bar lives in, below the toolbar) when findable — the popover must
-    // not climb over the toolbar/tab strip above the workspace — falling back
-    // to the viewport top. The status bar does not always sit at the window
-    // bottom (a bottom dock may sit below it), so the anchor position, not a
-    // static vh cap, decides how much room there really is.
-    const container =
-      (btnRef.current.closest('.viewer-main') as HTMLElement | null) ??
-      (btnRef.current.closest('.viewer-frame') as HTMLElement | null)
-    const containerTop = container ? container.getBoundingClientRect().top : 0
-    const boundary = Math.max(containerTop, 0)
-    // Popup bottom lands at r.top - 6; leave an 8px gap to the boundary.
-    setPopMax(Math.max(200, Math.min(r.top - boundary - 14, 680)))
-  }, [open])
-  const popupStyle: React.CSSProperties = {
-    position: 'absolute',
-    bottom: 'calc(100% + 6px)',
-    zIndex: 50,
-    width,
-    padding: 12,
-    background: 'var(--bg-primary)',
-    border: '0.5px solid var(--border-tertiary)',
-    borderRadius: 10,
-    boxShadow: '0 6px 22px rgba(0,0,0,0.22)',
-    fontSize: 12,
-    boxSizing: 'border-box',
-    maxHeight: popMax,
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
-    transform: `translate(${offset.x}px, ${offset.y}px)`,
-    cursor: 'move',
-  }
-  if (align === 'right') popupStyle.right = 0
-  else popupStyle.left = 0
   return (
     <div style={{ position: 'relative', flex: '0 0 auto' }}>
       <button
@@ -210,24 +162,15 @@ export function ExtraInfoButton({
         {icon ?? <Info size={14} />}
         {t('viewer.extraInfo')}
       </button>
-      {open && (
-        <>
-          <div
-            style={{ position: 'fixed', inset: 0, zIndex: 49 }}
-            onMouseDown={() => setOpen(false)}
-            onContextMenu={(e) => { e.preventDefault(); setOpen(false) }}
-          />
-          <div
-            data-extra-info-pop
-            data-module-subpanel="true"
-            className="module-subpanel"
-            style={popupStyle}
-            onMouseDown={(e) => { e.stopPropagation(); startDrag(e) }}
-          >
-            {children}
-          </div>
-        </>
-      )}
+      <ModulePopover
+        open={open}
+        onClose={() => setOpen(false)}
+        width={width}
+        extraDataAttr="data-extra-info-pop"
+        anchor={btnRef.current}
+      >
+        {children}
+      </ModulePopover>
     </div>
   )
 }

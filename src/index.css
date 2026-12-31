@@ -741,7 +741,7 @@ select {
 .pt-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1743,25 +1743,13 @@ select {
   color: var(--text-tertiary);
   padding: 0;
 }
-/* Status-bar "Settings" popover (mirrors ExtraInfoButton's upward anchor). */
+/* Status-bar "Settings" popover — centered via ModulePopover. */
 .mol-settings-wrap {
   position: relative;
   flex: 0 0 auto;
 }
 .mol-settings-pop {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 50;
-  width: 320px;
   padding: 10px 12px 12px;
-  background: var(--bg-primary);
-  border: 0.5px solid var(--border-tertiary);
-  border-radius: 10px;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
-  box-sizing: border-box;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .mol-settings-pop .prop-group + .prop-group {
   border-top: 0.5px solid var(--border-tertiary);
@@ -1806,7 +1794,7 @@ select {
 .fit-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3672,7 +3660,8 @@ button.primary:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  /* Transparent hit area: outside-click dismisses without dimming the workspace. */
+  background: transparent;
 }
 .modal-panel {
   width: 320px;
@@ -5860,7 +5849,7 @@ input[type="number"]::-webkit-inner-spin-button {
 .module-subpanel-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5875,3 +5864,13 @@ input[type="number"]::-webkit-inner-spin-button {
   box-sizing: border-box;
 }
 .module-dialog-body { display: flex; flex-direction: column; gap: 12px; }
+.module-popover-card {
+  padding: 12px;
+  background: var(--bg-primary);
+  border: 0.5px solid var(--border-tertiary);
+  border-radius: 10px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

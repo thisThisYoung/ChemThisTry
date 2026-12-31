@@ -182,3 +182,68 @@ export function ModuleDialog({
     document.body,
   )
 }
+
+/**
+ * Shared centered, non-modal sub-panel: portals to <body>, centered on screen,
+ * transparent backdrop (no workspace dimming), Esc + outside-click dismissal,
+ * draggable by any non-interactive area. Used by status-bar popovers.
+ */
+export function ModulePopover({
+  open,
+  onClose,
+  width,
+  className = '',
+  testId,
+  extraDataAttr,
+  anchor,
+  children,
+}: {
+  open: boolean
+  onClose: () => void
+  width?: number
+  className?: string
+  testId?: string
+  extraDataAttr?: string
+  anchor?: HTMLElement | null
+  children: ReactNode
+}) {
+  const { offset, startDrag } = useSubPanelDrag(open)
+  useSubPanelEscape(open, onClose)
+  const ref = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  useEffect(() => {
+    if (!open) return
+    const onDown = (ev: MouseEvent) => {
+      const t = ev.target as Node | null
+      if (!t || ref.current?.contains(t) || anchor?.contains(t)) return
+      onCloseRef.current()
+    }
+    document.addEventListener('mousedown', onDown, true)
+    return () => document.removeEventListener('mousedown', onDown, true)
+  }, [open, anchor])
+  if (!open) return null
+  return createPortal(
+    <div
+      ref={ref}
+      className={`module-subpanel module-popover-card ${className}`}
+      data-module-subpanel="true"
+      data-testid={testId}
+      {...(extraDataAttr ? { [extraDataAttr]: '' } : {})}
+      style={{
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        zIndex: 1200,
+        width,
+        maxHeight: 'calc(100vh - 40px)',
+        transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`,
+        cursor: 'move',
+      }}
+      onMouseDown={(e) => startDrag(e)}
+    >
+      {children}
+    </div>,
+    document.body,
+  )
+}
