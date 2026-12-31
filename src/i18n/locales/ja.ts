@@ -1634,9 +1634,19 @@ const ja = {
   'moleculer.site.aniso': '異方性 {kind}ij',
   'moleculer.site.occupancy': '占有確率',
   'moleculer.measure.delete': '削除',
-  'moleculer.viewAxis.title': '軸方向から見る',
-  'moleculer.viewAxis.oblique': '斜め表示',
-  'moleculer.viewAxis.negative': '逆方向',
+  'moleculer.orientation.title': 'Orientation',
+  'moleculer.orientation.manner': '方向の指定方法',
+  'moleculer.orientation.projectUvw': '[u v w] に沿って投影',
+  'moleculer.orientation.projectHkl': '(h k l) の法線に沿って投影',
+  'moleculer.orientation.matrix': '配向行列',
+  'moleculer.orientation.viewDirection': '視線方向',
+  'moleculer.orientation.projection': '投影ベクトル',
+  'moleculer.orientation.upward': '上方向ベクトル',
+  'moleculer.orientation.ok': 'OK',
+  'moleculer.orientation.cancel': 'キャンセル',
+  'moleculer.orientation.apply': '適用',
+  'moleculer.orientation.autoUp': '上方向ベクトルが hu+kv+lw=0 を満たさないため自動設定しました。',
+  'moleculer.orientation.invalid': '投影ベクトルはゼロ以外を指定してください。',
 } as const
 
 export default ja

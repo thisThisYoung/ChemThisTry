@@ -1730,9 +1730,19 @@ const en = {
   'moleculer.site.aniso': 'Aniso {kind}ij',
   'moleculer.site.occupancy': 'Occupancy',
   'moleculer.measure.delete': 'Delete',
-  'moleculer.viewAxis.title': 'View along axis',
-  'moleculer.viewAxis.oblique': 'Oblique view',
-  'moleculer.viewAxis.negative': 'Opposite direction',
+  'moleculer.orientation.title': 'Orientation',
+  'moleculer.orientation.manner': 'Manner of specifying directions',
+  'moleculer.orientation.projectUvw': 'Project along [u v w]',
+  'moleculer.orientation.projectHkl': 'Project along the normal to (h k l)',
+  'moleculer.orientation.matrix': 'Orientation matrix',
+  'moleculer.orientation.viewDirection': 'View direction',
+  'moleculer.orientation.projection': 'Projection vector',
+  'moleculer.orientation.upward': 'Upward vector',
+  'moleculer.orientation.ok': 'OK',
+  'moleculer.orientation.cancel': 'Cancel',
+  'moleculer.orientation.apply': 'Apply',
+  'moleculer.orientation.autoUp': 'Upward vector does not satisfy hu+kv+lw=0; determined automatically.',
+  'moleculer.orientation.invalid': 'Projection vector must not be zero.',
 } as const
 
 export default en

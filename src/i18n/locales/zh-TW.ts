@@ -1645,9 +1645,19 @@ const zhTW = {
   'moleculer.site.aniso': '各向異性 {kind}ij',
   'moleculer.site.occupancy': '佔位率',
   'moleculer.measure.delete': '刪除',
-  'moleculer.viewAxis.title': '沿座標軸觀察',
-  'moleculer.viewAxis.oblique': '斜視（預設）',
-  'moleculer.viewAxis.negative': '反方向',
+  'moleculer.orientation.title': 'Orientation',
+  'moleculer.orientation.manner': '方向指定方式',
+  'moleculer.orientation.projectUvw': '沿 [u v w] 投影',
+  'moleculer.orientation.projectHkl': '沿 (h k l) 法線投影',
+  'moleculer.orientation.matrix': '取向矩陣',
+  'moleculer.orientation.viewDirection': '觀察方向',
+  'moleculer.orientation.projection': '投影向量',
+  'moleculer.orientation.upward': '向上向量',
+  'moleculer.orientation.ok': '確定',
+  'moleculer.orientation.cancel': '取消',
+  'moleculer.orientation.apply': '套用',
+  'moleculer.orientation.autoUp': '向上向量不滿足 hu+kv+lw=0，已自動決定。',
+  'moleculer.orientation.invalid': '投影向量不能為零。',
 } as const
 
 export default zhTW

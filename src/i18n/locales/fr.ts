@@ -1634,9 +1634,19 @@ const fr = {
   'moleculer.site.aniso': 'Anisotrope {kind}ij',
   'moleculer.site.occupancy': 'Occupation',
   'moleculer.measure.delete': 'Supprimer',
-  'moleculer.viewAxis.title': 'Vue selon un axe',
-  'moleculer.viewAxis.oblique': 'Vue oblique',
-  'moleculer.viewAxis.negative': 'Sens opposé',
+  'moleculer.orientation.title': 'Orientation',
+  'moleculer.orientation.manner': 'Manière de spécifier les directions',
+  'moleculer.orientation.projectUvw': 'Projeter selon [u v w]',
+  'moleculer.orientation.projectHkl': 'Projeter selon la normale à (h k l)',
+  'moleculer.orientation.matrix': 'Matrice d\'orientation',
+  'moleculer.orientation.viewDirection': 'Direction de vue',
+  'moleculer.orientation.projection': 'Vecteur de projection',
+  'moleculer.orientation.upward': 'Vecteur vers le haut',
+  'moleculer.orientation.ok': 'OK',
+  'moleculer.orientation.cancel': 'Annuler',
+  'moleculer.orientation.apply': 'Appliquer',
+  'moleculer.orientation.autoUp': 'Le vecteur vers le haut ne satisfait pas hu+kv+lw=0 ; déterminé automatiquement.',
+  'moleculer.orientation.invalid': 'Le vecteur de projection ne doit pas être nul.',
 } as const
 
 export default fr

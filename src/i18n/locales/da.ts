@@ -1634,9 +1634,19 @@ const da = {
   'moleculer.site.aniso': 'Anisotrop {kind}ij',
   'moleculer.site.occupancy': 'Belægning',
   'moleculer.measure.delete': 'Slet',
-  'moleculer.viewAxis.title': 'Vis langs akse',
-  'moleculer.viewAxis.oblique': 'Skrå visning',
-  'moleculer.viewAxis.negative': 'Modsat retning',
+  'moleculer.orientation.title': 'Orientation',
+  'moleculer.orientation.manner': 'Måde at angive retninger på',
+  'moleculer.orientation.projectUvw': 'Projektér langs [u v w]',
+  'moleculer.orientation.projectHkl': 'Projektér langs normalen til (h k l)',
+  'moleculer.orientation.matrix': 'Orienteringsmatrix',
+  'moleculer.orientation.viewDirection': 'Visningsretning',
+  'moleculer.orientation.projection': 'Projektionsvektor',
+  'moleculer.orientation.upward': 'Opadvektor',
+  'moleculer.orientation.ok': 'OK',
+  'moleculer.orientation.cancel': 'Annuller',
+  'moleculer.orientation.apply': 'Anvend',
+  'moleculer.orientation.autoUp': 'Opadvektor opfylder ikke hu+kv+lw=0; bestemt automatisk.',
+  'moleculer.orientation.invalid': 'Projektionsvektor må ikke være nul.',
 } as const
 
 export default da

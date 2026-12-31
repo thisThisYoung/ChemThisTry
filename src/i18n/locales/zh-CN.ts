@@ -1797,9 +1797,19 @@ const zhCN = {
   'moleculer.site.aniso': '各向异性 {kind}ij',
   'moleculer.site.occupancy': '占位率',
   'moleculer.measure.delete': '删除',
-  'moleculer.viewAxis.title': '沿坐标轴观察',
-  'moleculer.viewAxis.oblique': '斜视（默认）',
-  'moleculer.viewAxis.negative': '反方向',
+  'moleculer.orientation.title': 'Orientation',
+  'moleculer.orientation.manner': '方向指定方式',
+  'moleculer.orientation.projectUvw': '沿 [u v w] 投影',
+  'moleculer.orientation.projectHkl': '沿 (h k l) 法线投影',
+  'moleculer.orientation.matrix': '取向矩阵',
+  'moleculer.orientation.viewDirection': '观察方向',
+  'moleculer.orientation.projection': '投影矢量',
+  'moleculer.orientation.upward': '向上矢量',
+  'moleculer.orientation.ok': '确定',
+  'moleculer.orientation.cancel': '取消',
+  'moleculer.orientation.apply': '应用',
+  'moleculer.orientation.autoUp': '向上矢量不满足 hu+kv+lw=0，已自动确定。',
+  'moleculer.orientation.invalid': '投影矢量不能为零。',
 } as const
 
 export default zhCN

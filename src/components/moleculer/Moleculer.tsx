@@ -8,7 +8,7 @@ import { isTouchWeb, webShareOrOpen, showInAppPreview } from '../../lib/webExpor
 import { useProjectStore } from '../../store/projectStore'
 import { useConsoleStore } from '../../store/consoleStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
-import { parseCif, assignAtomsToSites, computeOrbits, orbitDetails, formatSymop, cartToFrac, cellFromCif, cellToVectors, buildCrystal, applyBoundary, DEFAULT_BOUNDARY, isValidBoundary, applyCutoffPlanes, cutoffHalfSpaces, bestPlaneFromPoints, dSpacing, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, transformLattice, ellipsoidAxes, ellipsoidGeometry, type CellParams, type BuiltCrystal, type Matrix3, type AnisoU, type BoundaryRange, type CutoffPlane } from './symmetry'
+import { parseCif, assignAtomsToSites, computeOrbits, orbitDetails, formatSymop, cartToFrac, cellFromCif, cellToVectors, buildCrystal, applyBoundary, DEFAULT_BOUNDARY, isValidBoundary, applyCutoffPlanes, cutoffHalfSpaces, bestPlaneFromPoints, dSpacing, reciprocalVector, parseVasp, writeVasp, writeXyz, writeExtxyz, writePdb, writeCif, extractVestaStructure, drawUnitCell, isValidCell, cellOfText, replaceCellInText, transformLattice, ellipsoidAxes, ellipsoidGeometry, type CellParams, type BuiltCrystal, type Matrix3, type AnisoU, type BoundaryRange, type CutoffPlane } from './symmetry'
 import type { MoleculeView, MlclDoc, ExplicitBond } from '../../types'
 import { normalizeMlclDoc, readMoleculeFields, serializeMlcl } from '../../lib/mlcl'
 import { optimize3D, exportStructure } from '../../lib/rdkitUtils'
@@ -525,6 +525,66 @@ function rotateByQuat(
     y: vy + 2 * (uw * cy + uz * cx - ux * cz),
     z: vz + 2 * (uw * cz + ux * cy - uy * cx),
   }
+}
+
+// ---- VESTA-style Orientation dialog helpers -----------------------------
+type OrientationMode = 'uvw' | 'hkl'
+type Triple3 = [number, number, number]
+const orientFmt = (x: number): string => {
+  const r = Math.round(x * 1000) / 1000
+  return Math.abs(r) < 5e-4 ? '0' : String(r)
+}
+const orientMatrixFmt = (x: number): string => {
+  const r = Math.abs(x) < 5e-7 ? 0 : x
+  return (r >= 0 ? '+' : '') + r.toFixed(6)
+}
+/** Cartesian vector of u*a + v*b + w*c (identity when no periodic cell). */
+const orientLatticeVec = (cell: CellParams | null, u: number, v: number, w: number): Triple3 => {
+  if (!cell || !isValidCell(cell)) return [u, v, w]
+  const [a, b, c] = cellToVectors(cell)
+  return [
+    u * a[0] + v * b[0] + w * c[0],
+    u * a[1] + v * b[1] + w * c[1],
+    u * a[2] + v * b[2] + w * c[2],
+  ]
+}
+/** Cartesian vector of h*a* + k*b* + l*c* (identity when no periodic cell). */
+const orientRecipVec = (cell: CellParams | null, h: number, k: number, l: number): Triple3 => {
+  if (!cell || !isValidCell(cell)) return [h, k, l]
+  return reciprocalVector(cell, h, k, l) ?? [h, k, l]
+}
+/** Cartesian vector → lattice indices (u,v,w). */
+const orientToLattice = (cell: CellParams | null, p: Triple3): Triple3 =>
+  cell && isValidCell(cell) ? cartToFrac(p, cell) : p
+/** Cartesian vector → reciprocal indices (h,k,l) = (p·a, p·b, p·c). */
+const orientToRecip = (cell: CellParams | null, p: Triple3): Triple3 => {
+  if (!cell || !isValidCell(cell)) return p
+  const [a, b, c] = cellToVectors(cell)
+  return [
+    p[0] * a[0] + p[1] * a[1] + p[2] * a[2],
+    p[0] * b[0] + p[1] * b[1] + p[2] * b[2],
+    p[0] * c[0] + p[1] * c[1] + p[2] * c[2],
+  ]
+}
+/** Current model→camera quaternion from 3Dmol's rotationGroup or getView(). */
+const currentCamQuat = (v: any): Q4 | null => {
+  const q = v?.rotationGroup?.quaternion
+  if (q && [q.x, q.y, q.z, q.w].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    return [q.x, q.y, q.z, q.w]
+  }
+  const view = v?.getView?.()
+  return isValidCamera(view) ? [view[4], view[5], view[6], view[7]] : null
+}
+/** 3×3 model→camera rotation matrix (rows) of a getView() quaternion. */
+const orientMatrixOf = (q: Q4): Triple3[] => {
+  const c1 = rotateByQuat({ x: q[0], y: q[1], z: q[2], w: q[3] }, 1, 0, 0)
+  const c2 = rotateByQuat({ x: q[0], y: q[1], z: q[2], w: q[3] }, 0, 1, 0)
+  const c3 = rotateByQuat({ x: q[0], y: q[1], z: q[2], w: q[3] }, 0, 0, 1)
+  return [
+    [c1.x, c2.x, c3.x],
+    [c1.y, c2.y, c3.y],
+    [c1.z, c2.z, c3.z],
+  ]
 }
 
 function detectFormat(name: string): string {
@@ -1284,29 +1344,48 @@ export default function Moleculer({ docId }: { docId: string }) {
   // Top-toolbar popovers for crystal controls (Unit cell & transform / Boundary).
   const [cellMenuOpen, setCellMenuOpen] = useState(false)
   const [boundaryOpen, setBoundaryOpen] = useState(false)
-  const [viewAxisOpen, setViewAxisOpen] = useState(false)
   const cellBtnRef = useRef<HTMLButtonElement>(null)
   const boundaryBtnRef = useRef<HTMLButtonElement>(null)
-  const viewAxisBtnRef = useRef<HTMLButtonElement>(null)
-  // Cmd/Ctrl+B (Bonding) and Cmd/Ctrl+Shift+B (Boundary) must fire from ANY
-  // focus — Console prompt, source editor, rich-text canvas, IME — and beat
-  // capture-phase handlers in other modules. Register on window in the CAPTURE
-  // phase and match ev.code as well as ev.key (IME can report 'Process').
+  // VESTA-style Orientation dialog state.
+  const [orientationOpen, setOrientationOpen] = useState(false)
+  const [orientationMode, setOrientationMode] = useState<OrientationMode>('uvw')
+  const [orientProj, setOrientProj] = useState<[string, string, string]>(['0', '0', '-1'])
+  const [orientUp, setOrientUp] = useState<[string, string, string]>(['0', '1', '0'])
+  const [orientMatrix, setOrientMatrix] = useState<Triple3[]>([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+  const [orientAutoUp, setOrientAutoUp] = useState(false)
+  const [orientError, setOrientError] = useState('')
+  const openOrientationRef = useRef<(() => void) | null>(null)
+  // Cmd/Ctrl+B (Bonding), Cmd/Ctrl+Shift+B (Boundary), and
+  // Cmd/Ctrl+Shift+O (Orientation) must fire from ANY focus — Console prompt,
+  // source editor, rich-text canvas, IME — and beat capture-phase handlers in
+  // other modules. Register on window in the CAPTURE phase and match ev.code
+  // as well as ev.key (IME can report 'Process').
   useEffect(() => {
-    const onBondShortcut = (ev: KeyboardEvent) => {
+    const onModuleShortcut = (ev: KeyboardEvent) => {
       if (!(ev.metaKey || ev.ctrlKey) || ev.altKey) return
-      if (ev.code !== 'KeyB' && ev.key.toLowerCase() !== 'b') return
-      ev.preventDefault()
-      ev.stopImmediatePropagation()
-      if (ev.shiftKey) {
-        setBoundaryOpen((o) => !o)
-        setCellMenuOpen(false)
-      } else {
-        setBondModalOpen(true)
+      const key = ev.code !== 'Process' ? ev.code : `Key${ev.key.toUpperCase()}`
+      if (key === 'KeyB' || ev.key.toLowerCase() === 'b') {
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+        if (ev.shiftKey) {
+          setBoundaryOpen((o) => !o)
+          setCellMenuOpen(false)
+        } else {
+          setBondModalOpen(true)
+        }
+      } else if (ev.shiftKey && (key === 'KeyO' || ev.key.toLowerCase() === 'o')) {
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+        window.dispatchEvent(new CustomEvent('moleculer:open-orientation'))
       }
     }
-    window.addEventListener('keydown', onBondShortcut, true)
-    return () => window.removeEventListener('keydown', onBondShortcut, true)
+    window.addEventListener('keydown', onModuleShortcut, true)
+    return () => window.removeEventListener('keydown', onModuleShortcut, true)
+  }, [])
+  useEffect(() => {
+    const onOpenOrientation = () => openOrientationRef.current?.()
+    window.addEventListener('moleculer:open-orientation', onOpenOrientation)
+    return () => window.removeEventListener('moleculer:open-orientation', onOpenOrientation)
   }, [])
   const [selectedRing, setSelectedRing] = useState<string | null>(null)
   const [sourceText, setSourceText] = useState('')
@@ -4334,28 +4413,111 @@ export default function Moleculer({ docId }: { docId: string }) {
     v.render()
   }
 
-  // VESTA-style quick axis views: look from +a/+b/+c (or +X/+Y/+Z for
-  // non-periodic structures) with the next basis axis pointing up; sign=-1
-  // looks from the opposite side. Uses the same camera convention as the 3D
-  // compass: the selected axis is rotated onto camera +Z (toward the viewer).
-  const onViewAxis = (idx: number, sign: 1 | -1) => {
+  // ---- VESTA-style Orientation dialog -----------------------------------
+  // VESTA's projection vector points FROM the viewpoint TO the screen, i.e.
+  // opposite to camera +Z (which points toward the viewer). In [uvw] mode the
+  // projection is a direct lattice vector and the upward vector is a
+  // reciprocal vector (h k l)*; in (hkl) mode the two swap. hu+kv+lw = 0 is
+  // required for a user-specified upward vector, else VESTA picks one.
+  const openOrientation = () => {
+    const q = currentCamQuat(viewerRef.current)
+    const cell = cellRef.current && isValidCell(cellRef.current) ? cellRef.current : null
+    let proj: Triple3 = [0, 0, -1]
+    let up: Triple3 = [0, 1, 0]
+    if (q) {
+      const qInv = { x: -q[0], y: -q[1], z: -q[2], w: q[3] }
+      const zModel = rotateByQuat(qInv, 0, 0, 1)
+      const yModel = rotateByQuat(qInv, 0, 1, 0)
+      proj = [-zModel.x, -zModel.y, -zModel.z]
+      up = [yModel.x, yModel.y, yModel.z]
+    }
+    // Scale to the dominant component = 1 so axis views show clean integers
+    // (e.g. lattice [0,0,-1/6] for a 6 Å c axis becomes [0,0,-1]).
+    const toTriple = (p: Triple3): [string, string, string] => {
+      const scale = Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]))
+      const s = scale > 1e-9 ? 1 / scale : 1
+      return [orientFmt(p[0] * s), orientFmt(p[1] * s), orientFmt(p[2] * s)]
+    }
+    setOrientProj(toTriple(orientationMode === 'uvw' ? orientToLattice(cell, proj) : orientToRecip(cell, proj)))
+    setOrientUp(toTriple(orientationMode === 'uvw' ? orientToRecip(cell, up) : orientToLattice(cell, up)))
+    setOrientMatrix(q ? orientMatrixOf(q) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    setOrientAutoUp(false)
+    setOrientError('')
+    setOrientationOpen(true)
+  }
+  openOrientationRef.current = openOrientation
+
+  const applyOrientation = () => {
     const v: any = viewerRef.current
     if (!v) return
     const cell = cellRef.current && isValidCell(cellRef.current) ? cellRef.current : null
-    const raw = cell ? cellToVectors(cell) : ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3T[])
-    const dirs = raw.map((r) => v3Unit([r[0], r[1], r[2]]))
-    const ups: Vec3T[] = cell
-      ? [dirs[1], dirs[2], dirs[0]]
-      : [[0, 1, 0], [0, 0, 1], [0, 1, 0]]
-    const dir: Vec3T = [dirs[idx][0] * sign, dirs[idx][1] * sign, dirs[idx][2] * sign]
-    const qAlign = q4FromTo(dir, [0, 0, 1])
-    const u = rotateByQuat(
-      { x: qAlign[0], y: qAlign[1], z: qAlign[2], w: qAlign[3] },
-      ups[idx][0], ups[idx][1], ups[idx][2],
-    )
-    const phi = Math.PI / 2 - Math.atan2(u.y, u.x)
-    const qRoll: Q4 = [0, 0, Math.sin(phi / 2), Math.cos(phi / 2)]
-    const q = q4Mul(qRoll, qAlign)
+    const p = orientProj.map((s) => Number(s) || 0) as Triple3
+    const u = orientUp.map((s) => Number(s) || 0) as Triple3
+    const projCart = orientationMode === 'uvw'
+      ? orientLatticeVec(cell, p[0], p[1], p[2])
+      : orientRecipVec(cell, p[0], p[1], p[2])
+    const upCart = orientationMode === 'uvw'
+      ? orientRecipVec(cell, u[0], u[1], u[2])
+      : orientLatticeVec(cell, u[0], u[1], u[2])
+    const projNorm = Math.hypot(projCart[0], projCart[1], projCart[2])
+    const upNorm = Math.hypot(upCart[0], upCart[1], upCart[2])
+    if (projNorm < 1e-9) {
+      setOrientError(t('moleculer.orientation.invalid'))
+      return
+    }
+    setOrientError('')
+    // Camera +Z points toward the viewer; VESTA's projection points into the screen.
+    const zCam = v3Unit([-projCart[0] / projNorm, -projCart[1] / projNorm, -projCart[2] / projNorm])
+    const mixedDot = projCart[0] * upCart[0] + projCart[1] * upCart[1] + projCart[2] * upCart[2]
+    let yRaw: Triple3
+    let autoUp = false
+    if (upNorm > 1e-9 && Math.abs(mixedDot) <= 1e-4 * upNorm * projNorm) {
+      yRaw = [upCart[0] / upNorm, upCart[1] / upNorm, upCart[2] / upNorm]
+    } else {
+      // Upward vector omitted or failing hu+kv+lw=0 → pick the least-aligned basis axis.
+      autoUp = true
+      const candidates: Triple3[] = cell
+        ? [
+            orientLatticeVec(cell, 0, 1, 0), orientLatticeVec(cell, 0, 0, 1), orientLatticeVec(cell, 1, 0, 0),
+            orientRecipVec(cell, 0, 1, 0), orientRecipVec(cell, 0, 0, 1), orientRecipVec(cell, 1, 0, 0),
+          ]
+        : [[0, 1, 0], [0, 0, 1], [1, 0, 0]]
+      let best = Infinity
+      yRaw = [0, 1, 0]
+      for (const cand of candidates) {
+        const cn = v3Unit(cand)
+        const score = Math.abs(cn[0] * zCam[0] + cn[1] * zCam[1] + cn[2] * zCam[2])
+        if (score < best) { best = score; yRaw = cn }
+      }
+      if (best > 0.999) yRaw = Math.abs(zCam[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0]
+    }
+    const d = yRaw[0] * zCam[0] + yRaw[1] * zCam[1] + yRaw[2] * zCam[2]
+    const yCam = v3Unit([yRaw[0] - d * zCam[0], yRaw[1] - d * zCam[1], yRaw[2] - d * zCam[2]])
+    // Right-handed camera basis: xCam = yCam × zCam  ⇒  xCam × yCam = zCam.
+    const xCam = v3Unit([
+      yCam[1] * zCam[2] - yCam[2] * zCam[1],
+      yCam[2] * zCam[0] - yCam[0] * zCam[2],
+      yCam[0] * zCam[1] - yCam[1] * zCam[0],
+    ])
+    // Quaternion of R (rows = xCam, yCam, zCam), the model→camera rotation.
+    const m00 = xCam[0], m01 = xCam[1], m02 = xCam[2]
+    const m10 = yCam[0], m11 = yCam[1], m12 = yCam[2]
+    const m20 = zCam[0], m21 = zCam[1], m22 = zCam[2]
+    const tr = m00 + m11 + m22
+    let q: Q4
+    if (tr > 0) {
+      const s = Math.sqrt(tr + 1) * 2
+      q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4]
+    } else if (m00 > m11 && m00 > m22) {
+      const s = Math.sqrt(1 + m00 - m11 - m22) * 2
+      q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]
+    } else if (m11 > m22) {
+      const s = Math.sqrt(1 + m11 - m00 - m22) * 2
+      q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]
+    } else {
+      const s = Math.sqrt(1 + m22 - m00 - m11) * 2
+      q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]
+    }
     const cur = v.getView()
     if (isValidCamera(cur)) {
       const next = cur.slice(0, 4)
@@ -4365,6 +4527,8 @@ export default function Moleculer({ docId }: { docId: string }) {
       try { v.rotationGroup.quaternion.set(q[0], q[1], q[2], q[3]) } catch { /* noop */ }
     }
     cqRef.current = null
+    setOrientAutoUp(autoUp)
+    setOrientMatrix(orientMatrixOf(q))
     v.render()
   }
 
@@ -5467,13 +5631,6 @@ export default function Moleculer({ docId }: { docId: string }) {
     border: '0.5px solid var(--border-tertiary)',
     background: 'var(--bg-secondary)', color: 'var(--text-primary)', boxSizing: 'border-box',
   }
-  const viewAxisLabels = cellRef.current && isValidCell(cellRef.current)
-    ? ['a', 'b', 'c'] : ['X', 'Y', 'Z']
-  const axisBtnStyle: CSSProperties = {
-    padding: '4px 6px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-    border: '0.5px solid var(--border-tertiary)', background: 'var(--bg-secondary)',
-    color: 'var(--text-primary)', cursor: 'pointer',
-  }
   const toolbar = (
     <>
       <span className="module-label">Moleculer (3Dmol.js)</span>
@@ -5529,33 +5686,18 @@ export default function Moleculer({ docId }: { docId: string }) {
         <Waypoints size={16} />
       </button>
       <span style={{ opacity: 0.4 }}>|</span>
-      {/* VESTA-style one-click axis views: project straight down a/b/c (or X/Y/Z),
-          with a caret menu for the opposite directions and the oblique home view. */}
-      {viewAxisLabels.map((lbl, i) => (
-        <button
-          key={lbl}
-          type="button"
-          className="icon-btn"
-          data-testid={`toolbar-view-axis-${lbl}`}
-          onClick={() => onViewAxis(i, 1)}
-          title={`${t('moleculer.viewAxis.title')} +${lbl}`}
-          aria-label={`${t('moleculer.viewAxis.title')} +${lbl}`}
-          style={{ fontSize: 11, fontWeight: 700, width: 24, padding: '0 4px' }}
-        >
-          {lbl}
-        </button>
-      ))}
+      {/* VESTA-style Orientation dialog (Cmd/Ctrl+Shift+O). */}
       <button
-        ref={viewAxisBtnRef}
         type="button"
-        className={`icon-btn${viewAxisOpen ? ' active' : ''}`}
-        data-testid="toolbar-view-axis-more"
-        onClick={() => { setViewAxisOpen((o) => !o); setCellMenuOpen(false); setBoundaryOpen(false) }}
-        title={t('moleculer.viewAxis.title')}
-        aria-label={t('moleculer.viewAxis.title')}
+        data-testid="toolbar-orientation"
+        className={`icon-btn${orientationOpen ? ' active' : ''}`}
+        onClick={() => openOrientation()}
+        title={`${t('moleculer.orientation.title')} (Cmd/Ctrl+Shift+O)`}
+        aria-label={t('moleculer.orientation.title')}
+        style={{ gap: 5, fontSize: 11, fontWeight: 600, padding: '3px 7px', whiteSpace: 'nowrap' }}
       >
-        <Compass size={16} />
-        <ChevronDown className="tool-btn-caret-icon" size={9} strokeWidth={2.5} aria-hidden />
+        <Compass size={15} />
+        {t('moleculer.orientation.title')}
       </button>
       {cellMenuOpen && cellSupported && (
         <PortalFlyout mode="anchor-below" anchor={cellBtnRef.current} onClose={() => setCellMenuOpen(false)}>
@@ -5804,38 +5946,6 @@ export default function Moleculer({ docId }: { docId: string }) {
         </PortalFlyout>
         )
       })()}
-      {viewAxisOpen && (
-        <PortalFlyout mode="anchor-below" anchor={viewAxisBtnRef.current} onClose={() => setViewAxisOpen(false)}>
-          <div data-testid="view-axis-flyout" style={{
-            width: 208, background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
-            borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 10,
-            color: 'var(--text-primary)', fontSize: 11,
-          }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>{t('moleculer.viewAxis.title')}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-              {([1, -1] as const).map((sign) => viewAxisLabels.map((lbl, i) => (
-                <button
-                  key={`${sign}-${lbl}`}
-                  type="button"
-                  data-testid={`view-axis-${sign > 0 ? '+' : '-'}${lbl}`}
-                  style={axisBtnStyle}
-                  onClick={() => { onViewAxis(i, sign); setViewAxisOpen(false) }}
-                >
-                  {sign > 0 ? '+' : '−'}{lbl}
-                </button>
-              )))}
-            </div>
-            <button
-              type="button"
-              data-testid="view-axis-oblique"
-              style={{ ...axisBtnStyle, width: '100%', marginTop: 6 }}
-              onClick={() => { onResetToRH(); setViewAxisOpen(false) }}
-            >
-              {t('moleculer.viewAxis.oblique')}
-            </button>
-          </div>
-        </PortalFlyout>
-      )}
       <div className="fill" />
       <button
         type="button"
@@ -6895,6 +7005,114 @@ export default function Moleculer({ docId }: { docId: string }) {
         onFit={molFit}
       />
       {modal}
+      {orientationOpen && (
+        <div
+          data-testid="orientation-dialog"
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000,
+          }}
+          onClick={() => setOrientationOpen(false)}
+        >
+          <div style={{
+            background: 'var(--bg-primary,#fff)', borderRadius: 10, padding: '16px 20px', width: 400,
+            boxShadow: '0 12px 40px rgba(0,0,0,0.25)', color: 'var(--text-primary)', fontSize: 12,
+            display: 'flex', flexDirection: 'column', gap: 12,
+          }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: 14, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 8 }}>
+              {t('moleculer.orientation.title')}{' '}
+              <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(Cmd/Ctrl+Shift+O)</span>
+            </div>
+            <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
+              <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
+                {t('moleculer.orientation.manner')}
+              </legend>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5, cursor: 'pointer' }}>
+                <input type="radio" name="orientation-mode" data-testid="orientation-mode-uvw"
+                  checked={orientationMode === 'uvw'} onChange={() => setOrientationMode('uvw')} />
+                {t('moleculer.orientation.projectUvw')}
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input type="radio" name="orientation-mode" data-testid="orientation-mode-hkl"
+                  checked={orientationMode === 'hkl'} onChange={() => setOrientationMode('hkl')} />
+                {t('moleculer.orientation.projectHkl')}
+              </label>
+            </fieldset>
+            <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
+              <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
+                {t('moleculer.orientation.matrix')}
+              </legend>
+              <div data-testid="orientation-matrix" style={{
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11,
+                lineHeight: 1.7, background: 'var(--bg-secondary)', borderRadius: 4, padding: '6px 10px',
+                display: 'grid', gridTemplateRows: 'repeat(3, auto)',
+              }}>
+                {orientMatrix.map((row, i) => (
+                  <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                    {row.map((val, j) => <span key={j}>{orientMatrixFmt(val)}</span>)}
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
+              <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
+                {t('moleculer.orientation.viewDirection')}
+              </legend>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                {([
+                  [t('moleculer.orientation.projection'), orientProj, setOrientProj, 'orient-proj',
+                   orientationMode === 'uvw' ? ['u', 'v', 'w'] : ['h', 'k', 'l']],
+                  [t('moleculer.orientation.upward'), orientUp, setOrientUp, 'orient-up',
+                   orientationMode === 'uvw' ? ['h', 'k', 'l'] : ['u', 'v', 'w']],
+                ] as const).map(([label, values, setter, prefix, keys]) => (
+                  <div key={prefix}>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>{label}</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                      {([0, 1, 2] as const).map((i) => (
+                        <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>{keys[i]}</span>
+                          <input
+                            type="number" step="any" data-testid={`${prefix}-${i}`}
+                            value={values[i]}
+                            onChange={(e) => {
+                              const next = [...values] as [string, string, string]
+                              next[i] = e.target.value
+                              setter(next)
+                              setOrientError('')
+                            }}
+                            style={{
+                              width: '100%', minWidth: 0, padding: '3px 2px', borderRadius: 4,
+                              fontSize: 12, textAlign: 'center', border: '0.5px solid var(--border-tertiary)',
+                              background: 'var(--bg-secondary)', color: 'var(--text-primary)', boxSizing: 'border-box',
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+            {orientAutoUp && (
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{t('moleculer.orientation.autoUp')}</div>
+            )}
+            {orientError && (
+              <div data-testid="orientation-error" style={{ fontSize: 11, color: 'var(--danger, #f87171)' }}>{orientError}</div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" data-testid="orientation-ok" onClick={() => { applyOrientation(); setOrientationOpen(false) }}>
+                {t('moleculer.orientation.ok')}
+              </button>
+              <button type="button" data-testid="orientation-cancel" onClick={() => setOrientationOpen(false)}>
+                {t('moleculer.orientation.cancel')}
+              </button>
+              <button type="button" data-testid="orientation-apply" onClick={applyOrientation}>
+                {t('moleculer.orientation.apply')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {bondModalOpen && (
         <div style={{
           position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
