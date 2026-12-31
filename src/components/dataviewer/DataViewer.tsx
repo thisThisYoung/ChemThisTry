@@ -3058,7 +3058,6 @@ export default function DataViewer({ docId }: { docId: string }) {
           setShowFormula(true)
         }}
       />
-      <div className="tool-sep" />
       <ToolButton icon={<ArrowDownUp size={18} />} title={t('dataviewer.sort')} onClick={() => { setSortCol(dataset.columns[0]?.id ?? ''); setShowSort(true) }} />
       <ToolButton icon={<Filter size={18} />} title={t('dataviewer.filter')} onClick={() => { setFilterRules([]); setShowFilter(true) }} />
       <ToolButton icon={<Eraser size={18} />} title={t('dataviewer.missing')} onClick={() => { setMissingScope('all'); setMissingMode('deleteRow'); setMissingFixed(''); setShowMissing(true) }} />

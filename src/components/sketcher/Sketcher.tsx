@@ -5678,8 +5678,7 @@ export default function Sketcher({ docId }: { docId: string }) {
 
   // --- Ketcher TopToolbar mirror: small render helpers -----------------------
   // `KBtn` renders a Ketcher icon inside our standard icon button so the mirror
-  // is pixel-identical to Ketcher's own toolbar. `TSep` is a 1px vertical
-  // divider matching the native toolbar's group separators. When a button has a
+  // is pixel-identical to Ketcher's own toolbar. When a button has a
   // real shortcut, it is appended to the tooltip so the label advertises it
   // (shown as "Cmd/Ctrl" so the label is correct on every OS).
   const KBtn = (name: IconName, title: string, onClick: () => void, testId?: string, shortcut?: string) => (
@@ -5695,14 +5694,9 @@ export default function Sketcher({ docId }: { docId: string }) {
       <Icon name={name} title={title} />
     </button>
   )
-  const TSep = () => (
-    <span style={{ width: 1, height: 18, background: 'var(--border-tertiary)', margin: '0 4px' }} />
-  )
-
   const toolbar = (
     <div className="sketcher-topbar">
       <span className="module-label">{t('sketcher.title')} (Ketcher)</span>
-      <span style={{ width: 1, height: 18, background: 'var(--border-tertiary)', margin: '0 4px' }} />
       {/* --- Ketcher TopToolbar mirror (real icon names + real actions) -------- */}
       {KBtn('clear', t('sketcher.tool.clearCanvas'), onClear, 'ctt-clear')}
       {KBtn('save', t('sketcher.tool.save'), () => onSave(), 'ctt-save', formatShortcut({ mod: true, key: 'S' }))}
@@ -5731,10 +5725,8 @@ export default function Sketcher({ docId }: { docId: string }) {
       </div>
       {KBtn('cut', t('sketcher.tool.cut'), () => proxyClick('cut-button'), 'ctt-cut', formatShortcut({ mod: true, key: 'X' }))}
       {KBtn('paste', t('sketcher.tool.paste'), () => onPaste(), 'ctt-paste', formatShortcut({ mod: true, key: 'V' }))}
-      <TSep />
       {KBtn('undo', t('sketcher.tool.undo'), onUndo, 'ctt-undo', formatShortcut({ mod: true, key: 'Z' }))}
       {KBtn('redo', t('sketcher.tool.redo'), onRedo, 'ctt-redo', formatShortcut({ mod: true, shift: true, key: 'Z' }))}
-      <TSep />
       {KBtn('arom', t('sketcher.tool.aromatize'), () => runTransform('aromatize'), 'ctt-arom')}
       {KBtn('dearom', t('sketcher.tool.dearomatize'), () => runTransform('dearomatize'), 'ctt-dearom')}
       {KBtn('layout', t('sketcher.tool.layout'), onLayout, 'ctt-layout')}
@@ -5743,7 +5735,6 @@ export default function Sketcher({ docId }: { docId: string }) {
       {KBtn('check', t('sketcher.tool.check'), () => runCheck(), 'ctt-check')}
       {KBtn('analyse', t('sketcher.tool.calculatedValues'), () => runAnalyse(), 'ctt-calc-values')}
       {KBtn('explicit-hydrogens', t('sketcher.tool.explicitHydrogens'), () => runToggleExplicitHydrogens(), 'ctt-explicit-h')}
-      <TSep />
       {KBtn('help', t('sketcher.tool.help'), () => proxyClick('help-button'), 'ctt-help')}
       <input
         value={smiles}
@@ -5761,7 +5752,6 @@ export default function Sketcher({ docId }: { docId: string }) {
       >
         <FileInput size={16} />
       </button>
-      <TSep />
       <button
         type="button"
         className="icon-btn"

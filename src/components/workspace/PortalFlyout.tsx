@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useSubPanelDrag, useSubPanelEscape } from './subPanel'
 
 export type PortalFlyoutMode = 'anchor-right' | 'anchor-below' | 'cursor'
 
@@ -61,11 +62,13 @@ export function PortalFlyout({
 }: PortalFlyoutProps) {
   const popupRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const { offset, startDrag } = useSubPanelDrag(open)
   const openTimeRef = useRef(0)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  useSubPanelEscape(open, () => onCloseRef.current?.())
 
-  // Position computation + scroll/resize follow.
+  // Position computation + scroll/resize follow (drag offset is applied on top).
   useLayoutEffect(() => {
     if (!open) {
       setPos(null)
@@ -128,8 +131,16 @@ export function PortalFlyout({
   return createPortal(
     <div
       ref={popupRef}
-      className={className}
-      style={{ position: 'fixed', top: pos.top, left: pos.left, zIndex: 1000 }}
+      className={`module-subpanel ${className}`}
+      data-module-subpanel="true"
+      style={{
+        position: 'fixed',
+        top: pos.top + offset.y,
+        left: pos.left + offset.x,
+        zIndex: 1000,
+        cursor: 'move',
+      }}
+      onMouseDown={(e) => startDrag(e)}
     >
       {children}
     </div>,

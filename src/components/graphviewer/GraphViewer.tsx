@@ -2250,7 +2250,6 @@ export default function GraphViewer({ docId }: { docId: string }) {
       >
         <Square size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       <GvSelect
         value={String(exportDpi)}
         options={[

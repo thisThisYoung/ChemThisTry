@@ -5778,3 +5778,100 @@ body dialog[data-testid="info-modal-window"] > footer {
 .dfig-body summary { cursor: pointer; padding: 4px 0; }
 .dfig-notes p { margin: 4px 0; }
 .dfig-body pre { white-space: pre-wrap; max-height: 10em; overflow: auto; background: var(--bg-secondary); padding: 8px; margin: 6px 0 0; }
+
+/* ===== Unified module sub-panels (flyouts, popovers, modal dialogs) =====
+   Every panel opened from a module toolbar / toolbox button shares one
+   typography scale, one title treatment, draggable headers and spinner-free
+   numeric inputs. */
+.module-subpanel,
+.tool-group-popup-portal,
+.tool-group-popup,
+.mol-settings-pop,
+[data-extra-info-pop],
+.modal-panel,
+.pt-modal,
+.bulk-add-pop,
+.explorer-sort-pop,
+.frag-menu,
+.ctt-art-ask {
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.module-subpanel-title,
+.modal-title,
+.pt-head,
+.pref-head-title,
+.help-head-title,
+.bulk-add-pop > div:first-child {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: move;
+  user-select: none;
+}
+.module-subpanel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 0.5px solid var(--border-tertiary);
+}
+.module-subpanel-close,
+.pt-x {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.module-subpanel-close:hover,
+.pt-x:hover { background: var(--bg-hover); color: var(--text-primary); }
+.module-subpanel fieldset legend {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.module-subpanel button,
+.module-subpanel input,
+.module-subpanel select,
+.modal-panel button,
+.modal-panel input,
+.modal-panel select,
+.pt-modal button,
+.pt-modal input,
+.pt-modal select { font-size: 12px; }
+/* No native up/down spinner arrows on any numeric input. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.module-subpanel-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.module-dialog-card {
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--bg-primary, #fff);
+  border-radius: 10px;
+  padding: 16px 20px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  box-sizing: border-box;
+}
+.module-dialog-body { display: flex; flex-direction: column; gap: 12px; }

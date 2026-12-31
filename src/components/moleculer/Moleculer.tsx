@@ -46,6 +46,7 @@ import { ColorField } from '../common/ColorField'
 import { detectPointGroup } from '../../lib/pointGroup'
 import { convexHullMesh } from '../../lib/polyhedra3d'
 import { computePeriodicCoordination, type PeriodicCoordination } from './coordination'
+import { ModuleDialog, useSubPanelDrag, useSubPanelEscape } from '../workspace/subPanel'
 import {
   getUserPrefs,
   PREFS_CHANGED_EVENT,
@@ -1349,6 +1350,8 @@ export default function Moleculer({ docId }: { docId: string }) {
   // Non-modal dismissal: close on any outside mousedown WITHOUT swallowing the
   // event, so a single click on the viewport / Outliner both dismisses Settings
   // and performs its normal action (no modal backdrop blocking interaction).
+  useSubPanelEscape(molSettingsOpen, () => setMolSettingsOpen(false))
+  const { offset: settingsOffset, startDrag: startSettingsDrag } = useSubPanelDrag(molSettingsOpen)
   useEffect(() => {
     if (!molSettingsOpen) return
     const onDown = (ev: MouseEvent) => {
@@ -5445,10 +5448,8 @@ export default function Moleculer({ docId }: { docId: string }) {
       <ToolButton icon={<Ruler size={18} />} title={t('moleculer.measure.distanceTitle')} active={measureMode === 'distance'} onClick={() => setMode('distance')} />
       <ToolButton icon={<AngleIcon size={18} />} title={t('moleculer.measure.angleTitle')} active={measureMode === 'angle'} onClick={() => setMode('angle')} />
       <ToolButton icon={<DihedralIcon size={18} />} title={t('moleculer.measure.dihedralTitle')} active={measureMode === 'dihedral'} onClick={() => setMode('dihedral')} />
-      <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
       <ToolButton icon={<AddHIcon size={18} />} title={t('moleculer.measure.addHTitle')} active={measureMode === 'addH'} onClick={() => setMode('addH')} />
       <ToolButton icon={<DeleteAtomIcon size={18} />} title={t('moleculer.measure.deleteAtomTitle')} active={measureMode === 'deleteAtom'} onClick={() => setMode('deleteAtom')} />
-      <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
       {/* Fragment builder (GaussView-style Element / Ring fragments) */}
       <div className={`frag-group${armedFragment ? ' armed' : ''}`} ref={fragGroupRef}>
         <button
@@ -5477,7 +5478,7 @@ export default function Moleculer({ docId }: { docId: string }) {
         {fragMenu === 'ring' && (
           <PortalFlyout anchor={fragGroupRef.current} onClose={() => setFragMenu(null)}>
             <div className="frag-menu">
-              <div className="frag-menu-title">{t('moleculer.ringFragments')}</div>
+              <div className="frag-menu-title module-subpanel-title">{t('moleculer.ringFragments')}</div>
               <div className="frag-menu-ring-grid">
                 {Object.keys(RING_LIBRARY).map((r) => (
                   <button
@@ -5494,7 +5495,6 @@ export default function Moleculer({ docId }: { docId: string }) {
           </PortalFlyout>
         )}
       </div>
-      <div style={{ height: 1, width: '60%', background: 'var(--border-tertiary)', margin: '4px 0' }} />
       <ToolButton icon={<Trash2 size={18} />} title={t('moleculer.measure.clearAll')} active={false} onClick={clearMeasurements} />
     </>
   )
@@ -5659,7 +5659,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={() => volFileRef.current?.click()} title={t('moleculer.density.load')} aria-label={t('moleculer.density.load')}>
         <Layers size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       {cellSupported && (
         <button
           ref={cellBtnRef}
@@ -5698,7 +5697,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       >
         <Waypoints size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       {/* VESTA-style Orientation dialog (Cmd/Ctrl+Shift+O). */}
       <button
         type="button"
@@ -5716,9 +5714,9 @@ export default function Moleculer({ docId }: { docId: string }) {
             width: 268, maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 10,
-            color: 'var(--text-primary)', fontSize: 11,
+            color: 'var(--text-primary)', fontSize: 12,
           }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.cellParams')}</div>
+            <div className="module-subpanel-title">{t('moleculer.cellParams')}</div>
             {cellInputs && (
               <>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
@@ -5755,7 +5753,7 @@ export default function Moleculer({ docId }: { docId: string }) {
               </>
             )}
             <div style={{ borderTop: '0.5px solid var(--border-tertiary)', margin: '8px 0' }} />
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('moleculer.transform')}</div>
+            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>{t('moleculer.transform')}</div>
             {([0, 1, 2] as const).map((i) => (
               <div key={i} style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
                 {([0, 1, 2] as const).map((j) => (
@@ -5824,9 +5822,9 @@ export default function Moleculer({ docId }: { docId: string }) {
             width: 372, maxWidth: 'calc(100vw - 24px)', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto',
             background: 'var(--bg-primary, #fff)', border: '1px solid var(--border-tertiary, #ddd)',
             borderRadius: 8, boxShadow: '0 4px 16px rgba(0,0,0,0.14)', padding: 12,
-            color: 'var(--text-primary)', fontSize: bdFs, lineHeight: '18px',
+            color: 'var(--text-primary)', fontSize: 12, lineHeight: '18px',
           }}>
-            <div style={{ fontSize: bdFs, fontWeight: 600, marginBottom: 8 }}>{t('moleculer.boundary')}</div>
+            <div className="module-subpanel-title">{t('moleculer.boundary')}</div>
             <div style={{ ...bdLabel, fontWeight: 600, marginBottom: 5 }}>{t('moleculer.boundary.ranges')}</div>
             {(['x', 'y', 'z'] as const).map((axis, i) => (
               <div key={axis} style={{ display: 'grid', gridTemplateColumns: '56px 1fr 56px 1fr', alignItems: 'center', gap: 6, marginBottom: 5 }}>
@@ -5968,7 +5966,6 @@ export default function Moleculer({ docId }: { docId: string }) {
       >
         <Square size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       <ExportButton
         title={t('moleculer.export')}
         items={[
@@ -6924,11 +6921,17 @@ export default function Moleculer({ docId }: { docId: string }) {
               </button>
               {molSettingsOpen && (
                 <div
-                  className="mol-settings-pop mol-props"
+                  className="mol-settings-pop mol-props module-subpanel"
+                  data-module-subpanel="true"
                   data-testid="moleculer-settings-pop"
-                  style={{ maxHeight: settingsMaxH }}
+                  style={{
+                    maxHeight: settingsMaxH,
+                    transform: `translate(${settingsOffset.x}px, ${settingsOffset.y}px)`,
+                    cursor: 'move',
+                  }}
+                  onMouseDown={(e) => startSettingsDrag(e)}
                 >
-                    <div className="mol-settings-title" style={{ marginBottom: 8 }}>{t('moleculer.settings')}</div>
+                    <div className="module-subpanel-title" style={{ marginBottom: 0 }}>{t('moleculer.settings')}</div>
                     {settingsContent}
                 </div>
               )}
@@ -7016,24 +7019,14 @@ export default function Moleculer({ docId }: { docId: string }) {
         onFit={molFit}
       />
       {modal}
-      {orientationOpen && (
-        <div
-          data-testid="orientation-dialog"
-          style={{
-            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000,
-          }}
-          onClick={() => setOrientationOpen(false)}
-        >
-          <div style={{
-            background: 'var(--bg-primary,#fff)', borderRadius: 10, padding: '16px 20px', width: 400,
-            boxShadow: '0 12px 40px rgba(0,0,0,0.25)', color: 'var(--text-primary)', fontSize: 12,
-            display: 'flex', flexDirection: 'column', gap: 12,
-          }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontSize: 14, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 8 }}>
-              {t('moleculer.orientation.title')}{' '}
-              <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-secondary)' }}>(Cmd/Ctrl+Shift+O)</span>
-            </div>
+      <ModuleDialog
+        open={orientationOpen}
+        title={t('moleculer.orientation.title')}
+        hint="(Cmd/Ctrl+Shift+O)"
+        width={400}
+        testId="orientation-dialog"
+        onClose={() => setOrientationOpen(false)}
+      >
             <fieldset style={{ border: '1px solid var(--border-tertiary)', borderRadius: 6, margin: 0, padding: '8px 10px' }}>
               <legend style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', padding: '0 4px' }}>
                 {t('moleculer.orientation.manner')}
@@ -7191,30 +7184,25 @@ export default function Moleculer({ docId }: { docId: string }) {
                 {t('moleculer.orientation.apply')}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-      {bondModalOpen && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-          background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999
-        }} onClick={() => setBondModalOpen(false)}>
-          <div style={{
-            background: 'var(--bg-primary,#fff)', borderRadius: 10, padding: '20px 24px',
-            width: 720, maxHeight: '90vh', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', gap: 14
-          }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontSize: 15, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 8 }}>{t('moleculer.bondSearchSettings')} (Ctrl/Cmd+B)</div>
+      </ModuleDialog>
+      <ModuleDialog
+        open={bondModalOpen}
+        title={t('moleculer.bondSearchSettings')}
+        hint="(Cmd/Ctrl+B)"
+        width={720}
+        onClose={() => setBondModalOpen(false)}
+      >
             <div style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
               {/* Rule table */}
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
                 <div style={{ display: 'flex', fontSize: 11, fontWeight: 600, color: 'var(--text-tertiary)', padding: '4px 6px', borderBottom: '1px solid var(--border-tertiary)' }}>
                   <span style={{ width: 32 }}>{t('moleculer.no')}</span>
-                  <span style={{ width: 56 }}>Atom 1</span>
-                  <span style={{ width: 56 }}>Atom 2</span>
-                  <span style={{ width: 60 }}>Min (Å)</span>
-                  <span style={{ width: 60 }}>Max (Å)</span>
-                  <span style={{ width: 44 }}>Ord.</span>
-                  <span style={{ width: 36 }}>On</span>
+                  <span style={{ width: 56 }}>{t('moleculer.bondTable.atom1')}</span>
+                  <span style={{ width: 56 }}>{t('moleculer.bondTable.atom2')}</span>
+                  <span style={{ width: 60 }}>{t('moleculer.bondTable.min')}</span>
+                  <span style={{ width: 60 }}>{t('moleculer.bondTable.max')}</span>
+                  <span style={{ width: 44 }}>{t('moleculer.bondTable.order')}</span>
+                  <span style={{ width: 36 }}>{t('moleculer.bondTable.on')}</span>
                 </div>
                 <div style={{ overflowY: 'auto', maxHeight: 340, display: 'flex', flexDirection: 'column' }}>
                   {bondRules.map((r, idx) => {
@@ -7282,11 +7270,11 @@ export default function Moleculer({ docId }: { docId: string }) {
               }
               return (
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 12, padding: '8px 0', borderTop: '1px solid var(--border-tertiary)' }}>
-                  <label>A1: <input value={r.a} onChange={(e) => upd({ a: elementSymbol(e.target.value) })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
-                  <label>A2: <input value={r.b} onChange={(e) => upd({ b: elementSymbol(e.target.value) })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
-                  <label>Min: <ClearableNumber step={0.01} min={0} max={5} value={r.min} onChange={(v) => upd({ min: v })} style={{ width: 56, fontSize: 12 }} /></label>
-                  <label>Max: <ClearableNumber step={0.01} min={0} max={5} value={r.max} onChange={(v) => upd({ max: v })} style={{ width: 56, fontSize: 12 }} /></label>
-                  <label>Order: <ClearableNumber min={1} max={3} value={r.order} onChange={(v) => upd({ order: v })} style={{ width: 40, fontSize: 12 }} /></label>
+                  <label>{t('moleculer.bondTable.atom1')}: <input value={r.a} onChange={(e) => upd({ a: elementSymbol(e.target.value) })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
+                  <label>{t('moleculer.bondTable.atom2')}: <input value={r.b} onChange={(e) => upd({ b: elementSymbol(e.target.value) })} style={{ width: 36, textAlign: 'center', fontSize: 12 }} /></label>
+                  <label>{t('moleculer.bondTable.min')}: <ClearableNumber step={0.01} min={0} max={5} value={r.min} onChange={(v) => upd({ min: v })} style={{ width: 56, fontSize: 12 }} /></label>
+                  <label>{t('moleculer.bondTable.max')}: <ClearableNumber step={0.01} min={0} max={5} value={r.max} onChange={(v) => upd({ max: v })} style={{ width: 56, fontSize: 12 }} /></label>
+                  <label>{t('moleculer.bondTable.order')}: <ClearableNumber min={1} max={3} value={r.order} onChange={(v) => upd({ order: v })} style={{ width: 40, fontSize: 12 }} /></label>
                 </div>
               )
             })()}
@@ -7296,22 +7284,14 @@ export default function Moleculer({ docId }: { docId: string }) {
               <button onClick={() => setBondModalOpen(false)}
                 style={{ padding: '6px 16px', fontSize: 13, border: '1px solid var(--border-tertiary)', borderRadius: 6 }}>{t('moleculer.cancel')}</button>
             </div>
-          </div>
-        </div>
-      )}
+      </ModuleDialog>
       {/* Export Settings dialog */}
-      {exportModalOpen && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-          background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999
-        }} onClick={() => setExportModalOpen(false)}>
-          <div style={{
-            background: 'var(--bg-primary,#fff)', borderRadius: 10, padding: '24px 28px',
-            width: 820, maxWidth: '94vw', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', gap: 16
-          }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontSize: 15, fontWeight: 700, borderBottom: '1px solid var(--border-tertiary)', paddingBottom: 10 }}>
-              {t('moleculer.exportSettings')}
-            </div>
+      <ModuleDialog
+        open={exportModalOpen}
+        title={t('moleculer.exportSettings')}
+        width={820}
+        onClose={() => setExportModalOpen(false)}
+      >
 
             {/* Modes (left) + live preview (right) */}
             <div style={{ display: 'flex', flexDirection: 'row', gap: 22, alignItems: 'flex-start' }}>
@@ -7463,40 +7443,36 @@ export default function Moleculer({ docId }: { docId: string }) {
                 {t('moleculer.cancel')}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </ModuleDialog>
 
       {/* Structural-format export (PDB / CIF / XYZ / …) via ASE sidecar */}
-      {exportStructOpen && (
-        <div className="modal-overlay" onMouseDown={() => setExportStructOpen(false)}>
-          <div className="modal-panel" style={{ width: 380 }} onMouseDown={(e) => e.stopPropagation()}>
-            <div className="modal-title">{t('moleculer.exportStruct')}</div>
-            <div className="modal-sub" style={{ paddingBottom: 4 }}>
-              {t('moleculer.exportStructDesc')}
-            </div>
-            <div className="modal-body">
-              <label className="panel-label">{t('moleculer.format')}</label>
-              <select
-                className="formula-input"
-                value={exportFmt}
-                onChange={(e) => setExportFmt(e.target.value)}
-              >
-                {STRUCT_FORMATS.map((f) => (
-                  <option key={f.value} value={f.value}>{f.label}</option>
-                ))}
-              </select>
-              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 8 }}>
-                {t('moleculer.exportStructNote')}
-              </div>
-            </div>
-            <div className="modal-actions">
-              <button onClick={() => setExportStructOpen(false)}>{t('moleculer.cancel')}</button>
-              <button className="primary" onClick={() => void doExportStruct()}>{t('moleculer.export')}</button>
-            </div>
-          </div>
+      <ModuleDialog
+        open={exportStructOpen}
+        title={t('moleculer.exportStruct')}
+        width={380}
+        onClose={() => setExportStructOpen(false)}
+      >
+        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+          {t('moleculer.exportStructDesc')}
         </div>
-      )}
+        <label className="panel-label">{t('moleculer.format')}</label>
+        <select
+          className="formula-input"
+          value={exportFmt}
+          onChange={(e) => setExportFmt(e.target.value)}
+        >
+          {STRUCT_FORMATS.map((f) => (
+            <option key={f.value} value={f.value}>{f.label}</option>
+          ))}
+        </select>
+        <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+          {t('moleculer.exportStructNote')}
+        </div>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button onClick={() => setExportStructOpen(false)}>{t('moleculer.cancel')}</button>
+          <button className="primary" onClick={() => void doExportStruct()}>{t('moleculer.export')}</button>
+        </div>
+      </ModuleDialog>
     </ViewerFrame>
   )
 }

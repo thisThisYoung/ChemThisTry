@@ -29,6 +29,7 @@ import { openProjectByPath } from './lib/projectIO'
 import { getRegionUnderPointer } from './store/regionStore'
 import { dispatchFocusSelectAll } from './lib/selectAll'
 import DeleteConfirmPopup from './components/common/DeleteConfirmPopup'
+import { SubPanelHost } from './components/workspace/subPanel'
 import type { UpdateStatusPayload } from './types'
 
 export default function App() {
@@ -394,6 +395,7 @@ export default function App() {
   return (
     <ErrorBoundary label="ChemThisTry">
       <I18nProvider>
+        <SubPanelHost />
         <MainLayout />
         {/* StartScreen (and its wizard) call useT(), so they must live inside
             the I18nProvider — otherwise a cold-start screen throws

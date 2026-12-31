@@ -4962,7 +4962,6 @@ function FlowEditor({ docId }: { docId: string }) {
       >
         <Scissors size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
 
       {/* Distribute group. */}
       <button type="button" className="icon-btn" onClick={() => distributeNodes('h')} title={`${t('flow.distributeH')}(${FLOW_SHORTCUT.distributeH})`}>
@@ -4971,7 +4970,6 @@ function FlowEditor({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={() => distributeNodes('v')} title={`${t('flow.distributeV')}(${FLOW_SHORTCUT.distributeV})`}>
         <AlignVerticalSpaceBetween size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
 
       {/* Align group (6 buttons, mirrors Canvas exactly). */}
       <button type="button" className="icon-btn" onClick={() => alignNodes('left')} title={`${t('flow.alignLeft')}(${FLOW_SHORTCUT.alignLeft})`}>
@@ -4992,7 +4990,6 @@ function FlowEditor({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={() => alignNodes('bottom')} title={`${t('flow.alignBottom')}(${FLOW_SHORTCUT.alignBottom})`}>
         <AlignVerticalJustifyEnd size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
 
       {/* Group / ungroup. */}
       <button type="button" className="icon-btn" onClick={groupSelection} title={t('flow.group')}>
@@ -5008,7 +5005,6 @@ function FlowEditor({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={() => flipNodes('v')} title={`${t('canvas.flipVertical')}(${FLOW_SHORTCUT.flipV})`}>
         <FlipVertical2 size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
 
       {/* Container. */}
       <button type="button" className="icon-btn" onClick={() => addContainer()} title={t('flow.container')}>
@@ -5030,7 +5026,6 @@ function FlowEditor({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={() => exportDrawioFile()} title={t('flow.exportDrawio')}>
         <FileDown size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
 
       <div className="fill" />
 

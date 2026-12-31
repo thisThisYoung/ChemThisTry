@@ -5,6 +5,7 @@ import { useUiLayoutStore } from '../../store/uiLayoutStore'
 import { useResponsiveStore } from '../../store/responsiveStore'
 import { useResizeDrag } from '../../lib/useResizeDrag'
 import { useT } from '../../i18n'
+import { useSubPanelDrag, useSubPanelEscape } from './subPanel'
 
 /**
  * Shared bottom status bar for the viewers (Canvas / Graph / Moleculer).
@@ -145,6 +146,8 @@ export function ExtraInfoButton({
   // `overscroll-behavior: contain` keeps the wheel from chaining to the
   // canvas/document behind the popover.
   const [popMax, setPopMax] = useState(680)
+  const { offset, startDrag } = useSubPanelDrag(open)
+  useSubPanelEscape(open, () => setOpen(false))
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return
     const r = btnRef.current.getBoundingClientRect()
@@ -177,6 +180,8 @@ export function ExtraInfoButton({
     maxHeight: popMax,
     overflowY: 'auto',
     overscrollBehavior: 'contain',
+    transform: `translate(${offset.x}px, ${offset.y}px)`,
+    cursor: 'move',
   }
   if (align === 'right') popupStyle.right = 0
   else popupStyle.left = 0
@@ -214,8 +219,10 @@ export function ExtraInfoButton({
           />
           <div
             data-extra-info-pop
+            data-module-subpanel="true"
+            className="module-subpanel"
             style={popupStyle}
-            onMouseDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => { e.stopPropagation(); startDrag(e) }}
           >
             {children}
           </div>

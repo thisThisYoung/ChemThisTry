@@ -12733,14 +12733,12 @@ export default function Canvas({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={cutSel} title={t('canvas.cutShortcut')}>
         <Scissors size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       <button type="button" className="icon-btn" onClick={() => distribute('h')} title={`${t('canvas.distributeH')} (${formatShortcut({ mod: true, alt: true, key: 'H' })})`}>
         <AlignHorizontalSpaceBetween size={16} />
       </button>
       <button type="button" className="icon-btn" onClick={() => distribute('v')} title={`${t('canvas.distributeV')} (${formatShortcut({ mod: true, alt: true, key: 'V' })})`}>
         <AlignVerticalSpaceBetween size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       <button type="button" className="icon-btn" onClick={() => align('left')} title={`${t('canvas.alignLeft')} (${formatShortcut({ mod: true, shift: true, key: 'L' })})`}>
         <AlignHorizontalJustifyStart size={16} />
       </button>
@@ -12759,7 +12757,6 @@ export default function Canvas({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={() => align('bottom')} title={`${t('canvas.alignBottom')} (${formatShortcut({ mod: true, shift: true, key: 'B' })})`}>
         <AlignVerticalJustifyEnd size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       <button type="button" className="icon-btn" onClick={groupSel} title={t('canvas.groupShortcut')}>
         <GroupIcon size={16} />
       </button>
@@ -12772,7 +12769,6 @@ export default function Canvas({ docId }: { docId: string }) {
       <button type="button" className="icon-btn" onClick={() => flip('v')} title={`${t('canvas.flipVertical')} (${formatShortcut({ mod: true, shift: true, key: 'V' })})`}>
         <FlipVertical2 size={16} />
       </button>
-      <span style={{ opacity: 0.4 }}>|</span>
       <button type="button" className="icon-btn" onClick={undoCanvas} title={t('canvas.undoShortcut')}>
         <Undo2 size={16} />
       </button>

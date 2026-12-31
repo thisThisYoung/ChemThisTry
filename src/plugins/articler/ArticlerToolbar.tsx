@@ -272,7 +272,6 @@ export function ArticlerHeadingButtons({ host }: { host: ToolHost | null }) {
   useHostTick(host)
   return (
     <>
-      <span className="ctt-art-tb-sep" aria-hidden />
       {HEADINGS.map((cmd) => {
         const Icon = ICON[cmd]
         return (
@@ -328,7 +327,6 @@ export function ArticlerToolbar({ host }: { host: ToolHost | null }) {
     <>
       {LAYOUT.map((group, gi) => (
         <span key={gi} className="ctt-art-tb-group">
-          {gi > 0 && <span className="ctt-art-tb-sep" />}
           {group.map((cmd) => {
             const Icon = ICON[cmd]
             const st = state.get(cmd)

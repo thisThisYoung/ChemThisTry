@@ -316,8 +316,8 @@ export function PeriodicTableModal({
         <div className="pt-head">
           <span>
             {step === 'table'
-              ? 'Element Fragment — pick an element'
-              : `${pe?.sym} · ${pe?.name} — pick a fragment`}
+              ? t('moleculer.fragments.pickElement')
+              : t('moleculer.fragments.pickFragment').replace('{sym}', pe?.sym ?? '').replace('{name}', pe?.name ?? '')}
           </span>
           <button className="pt-x" onClick={close} title={t('common.close')}>
             ×
