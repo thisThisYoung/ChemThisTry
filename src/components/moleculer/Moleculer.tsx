@@ -4234,12 +4234,24 @@ export default function Moleculer({ docId }: { docId: string }) {
   const onToggleAtomIndices = () => { const next = !ui.showAtomIndices; setView({ showAtomIndices: next }); rebuildScene(); persistView() }
   const onToggleAtoms = () => { const next = !ui.showAtoms; setView({ showAtoms: next }); applyAllStyles(viewerRef.current); persistView() }
   const onToggleBonds = () => { const next = !ui.showBonds; setView({ showBonds: next }); applyAllStyles(viewerRef.current); rebuildScene(); persistView() }
-  // Toggle a single bond's visibility from the Outliner.
+  // Toggle a single bond's visibility from the Outliner. Checking a bond while
+  // "Show bonds" is off means "uncheck all → pick this one": re-enable the
+  // parent switch and hide all other bonds.
   const toggleBond = (key: string, visible: boolean) => {
     const next = { ...viewRef.current.bondVis }
-    if (visible) delete next[key]
-    else next[key] = false
-    setView({ bondVis: next })
+    const parentOff = viewRef.current.showBonds === false
+    if (visible && parentOff) {
+      for (const b of bondsListRef.current) {
+        const k = b.i < b.j ? `${b.i}-${b.j}` : `${b.j}-${b.i}`
+        if (k !== key) next[k] = false
+      }
+      delete next[key]
+      setView({ showBonds: true, bondVis: next })
+    } else {
+      if (visible) delete next[key]
+      else next[key] = false
+      setView({ bondVis: next })
+    }
     rebuildScene()
     persistView()
   }
@@ -4247,9 +4259,18 @@ export default function Moleculer({ docId }: { docId: string }) {
   /** Toggle a single coordination polyhedron from the Outliner. */
   const togglePolyVisible = (serial: number, visible: boolean) => {
     const next = { ...viewRef.current.polyVis }
-    if (visible) delete next[serial]
-    else next[serial] = false
-    setView({ polyVis: next })
+    const parentOff = viewRef.current.showPolyhedra === false
+    if (visible && parentOff) {
+      for (const p of polyCentersRef.current) {
+        if (p.serial !== serial) next[p.serial] = false
+      }
+      delete next[serial]
+      setView({ showPolyhedra: true, polyVis: next })
+    } else {
+      if (visible) delete next[serial]
+      else next[serial] = false
+      setView({ polyVis: next })
+    }
     rebuildScene()
     persistView()
   }
@@ -4393,19 +4414,55 @@ export default function Moleculer({ docId }: { docId: string }) {
     setView({ atomOverrides: next })
     applyAllStyles(viewerRef.current)
   }
+  /** Atom serials currently listed in the Outliner (respects boundary toggle). */
+  const outlinerAtomSerials = (): number[] => {
+    const orig = origSerialsRef.current
+    const hideBoundary = viewRef.current.showBoundaryAtoms === false && orig.size > 0
+    return atomsList
+      .filter((a) => !hideBoundary || orig.has(a.serial))
+      .map((a) => a.serial)
+  }
   const toggleAtomVisible = (serial: number, visible: boolean) => {
-    setAtomOverride(serial, { visible })
+    const next = { ...viewRef.current.atomOverrides }
+    const parentOff = viewRef.current.showAtoms === false
+    if (visible && parentOff) {
+      // "Uncheck all → pick this atom": turn the master switch back on with
+      // only this atom visible.
+      for (const s of outlinerAtomSerials()) {
+        if (s !== serial) next[s] = { ...(next[s] || {}), visible: false }
+      }
+      if (next[serial]) delete next[serial].visible
+      setView({ showAtoms: true, atomOverrides: next })
+    } else {
+      next[serial] = { ...(next[serial] || {}), visible }
+      setView({ atomOverrides: next })
+    }
+    applyAllStyles(viewerRef.current)
     rebuildScene()
     persistView()
   }
   /** Bulk visibility update for an Outliner element group (single rebuild). */
   const setAtomsVisible = (serials: Array<number | string>, visible: boolean) => {
     const next = { ...viewRef.current.atomOverrides }
-    for (const s of serials) {
-      const k = Number(s)
-      next[k] = { ...(next[k] || {}), visible }
+    const parentOff = viewRef.current.showAtoms === false
+    const picked = new Set(serials.map(Number))
+    if (visible && parentOff) {
+      // "Uncheck all → pick this element group": master switch on, only this
+      // group's atoms visible.
+      for (const s of outlinerAtomSerials()) {
+        if (!picked.has(s)) next[s] = { ...(next[s] || {}), visible: false }
+      }
+      for (const k of picked) {
+        if (next[k]) delete next[k].visible
+      }
+      setView({ showAtoms: true, atomOverrides: next })
+    } else {
+      for (const s of serials) {
+        const k = Number(s)
+        next[k] = { ...(next[k] || {}), visible }
+      }
+      setView({ atomOverrides: next })
     }
-    setView({ atomOverrides: next })
     applyAllStyles(viewerRef.current)
     rebuildScene()
     persistView()
@@ -5875,8 +5932,9 @@ export default function Moleculer({ docId }: { docId: string }) {
                 const visibleCount = eg.atoms.filter((a) => viewRef.current.atomOverrides[a.serial]?.visible !== false).length
                 const allVisible = visibleCount === eg.atoms.length
                 const anyVisible = visibleCount > 0
-                // Tri-state parent: unchecked locks its children; indeterminate
-                // allows toggling individual atoms so a subset can be shown.
+                // Tri-state parent: unchecked = all children unchecked (but
+                // still clickable — checking one re-enables the parent and
+                // selects only that subset); indeterminate = partial subset.
                 const expanded = expandedAtoms[eg.elem] !== false
                 return (
                   <div key={eg.elem}>
@@ -5900,7 +5958,6 @@ export default function Moleculer({ docId }: { docId: string }) {
                         <input
                           type="checkbox"
                           checked={atomsOn && allVisible}
-                          disabled={!atomsOn}
                           ref={(el) => { if (el) el.indeterminate = atomsOn && anyVisible && !allVisible }}
                           title={t('moleculer.visible')}
                           onChange={() => setAtomsVisible(serials, !(atomsOn && allVisible))}
@@ -5930,7 +5987,6 @@ export default function Moleculer({ docId }: { docId: string }) {
                             <input
                               type="checkbox"
                               checked={visible}
-                              disabled={!atomsOn || !anyVisible}
                               title={t('moleculer.visible')}
                               onChange={(e2) => toggleAtomVisible(a.serial, e2.target.checked)}
                             />
@@ -5991,7 +6047,7 @@ export default function Moleculer({ docId }: { docId: string }) {
                     <span className="swatch" style={{ background: effectiveColor(b.ej, b.j) }} />
                     <span className="elem">{labelOf(b.j)}</span>
                     <span className="ico" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" checked={bvis} disabled={!bondsOn} title={t('moleculer.visible')} onChange={(e) => toggleBond(bkey, e.target.checked)} />
+                      <input type="checkbox" checked={bvis} title={t('moleculer.visible')} onChange={(e) => toggleBond(bkey, e.target.checked)} />
                     </span>
                   </div>
                 )
@@ -6035,7 +6091,6 @@ export default function Moleculer({ docId }: { docId: string }) {
                       <input
                         type="checkbox"
                         checked={pvis}
-                        disabled={!polyOn}
                         title={t('moleculer.visible')}
                         onChange={(e) => togglePolyVisible(p.serial, e.target.checked)}
                       />
