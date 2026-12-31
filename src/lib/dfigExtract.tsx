@@ -3,11 +3,12 @@
  * a dFIG payload (curves, structures, context blocks) and lets the user open
  * each as a first-party document, or all at once.
  */
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
-import { FileSearch, X } from 'lucide-react'
+import { FileSearch, X, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react'
 import { useT } from '../i18n'
-import { classifyDfig, openDfigItem, type DfigDecodeResult, type DfigItem } from './dfigDecode'
+import { graphAxis, classifyDfig, openDfigItem, type DfigDecodeResult, type DfigItem } from './dfigDecode'
 
 interface DfigExtractState {
   open: boolean
@@ -25,57 +26,131 @@ export const useDfigExtractStore = create<DfigExtractState>((set) => ({
   close: () => set({ open: false, result: null, sourceName: '' }),
 }))
 
+const PAGE = 5
+function GraphPreview({ item }: { item: DfigItem }) {
+  const t = useT()
+  const [index, select] = useState(0)
+  const [start, turn] = useState(0)
+  const { curves, points } = item.data
+  const curve = curves[index]
+  const count = curve ? Math.min(curve.x.length, curve.y.length) : points.length
+  const end = Math.min(start + PAGE, count)
+  const headers = (['x', 'y'] as const).map(axis => {
+    const { label, unit } = graphAxis(item, axis, index)
+    return unit ? `${label} (${unit})` : label
+  })
+  return <>
+    {curves.length > 1 && (
+      <select aria-label={t('dfigExtract.series')} value={index} onChange={e => {
+        select(Number(e.target.value))
+        turn(0)
+      }}>
+        {curves.map((c: { label?: string }, i: number) =>
+          <option key={i} value={i}>{i + 1} · {String(c.label || graphAxis(item, 'y', i).label)}</option>)}
+      </select>
+    )}
+    <div className="dfig-table">
+      <table>
+        <thead><tr><th>#</th><th>{headers[0]}</th><th>{headers[1]}</th></tr></thead>
+        <tbody>{Array.from({ length: end - start }, (_, offset) => {
+          const i = start + offset
+          return <tr key={i}>
+            <td>{i + 1}</td>
+            <td>{String((curve ? curve.x[i] : points[i].x) ?? '—')}</td>
+            <td>{String((curve ? curve.y[i] : points[i].y) ?? '—')}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>
+    {count > PAGE && <div className="dfig-pager">
+      <button aria-label={t('dfigExtract.prev')} disabled={!start} onClick={() => turn(start - PAGE)}><ChevronLeft size={14}/></button>
+      <span aria-live="polite">{start + 1}–{end} / {count}</span>
+      <button aria-label={t('dfigExtract.next')} disabled={end >= count} onClick={() => turn(end)}><ChevronRight size={14}/></button>
+    </div>}
+  </>
+}
+
+function Preview({ item, onOpen }: { item: DfigItem; onOpen?: () => void }) {
+  const t = useT()
+  const { kind, data } = item
+  const chart = String(data.chart ?? '').replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())
+  const chartKey = 'chart.' + (chart === 'errorbar' ? 'errorBar' : chart)
+  const title = kind === 'graph' ? (t(chartKey) === chartKey ? t('menubar.graph') : t(chartKey))
+    : t('dfigExtract.' + (kind === 'article' ? 'context' : kind))
+  const count = kind === 'graph' && (data.curves.length
+    ? data.curves.reduce((n: number, c: {x: unknown[]; y: unknown[]}) => n + Math.min(c.x.length, c.y.length), 0)
+    : data.points.length)
+  return <section className="dfig-card">
+    <div className="dfig-heading">
+      <strong>{title}</strong>
+      {kind === 'graph' && <span>{data.curves.length > 0 && <>{t('dfigExtract.series')} {data.curves.length} · </>}{t('dfigExtract.points')} {count}</span>}
+      {data.format && <span>{data.format.toUpperCase()}</span>}
+      {onOpen && <button onClick={onOpen}>{t('moleculer.open')} <ArrowRight size={14}/></button>}
+    </div>
+    {kind === 'graph' ? <GraphPreview item={item}/> : kind === 'article' ?
+      Object.entries(data.context).map(([key, value]) => (
+        <details key={key}>
+          <summary>{t('dfigExtract.' + key)}</summary>
+          <pre>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>
+        </details>
+      )) : <>
+        {typeof data.formula === 'string' && <div>{t('moleculer.structure.formula')} <strong>{data.formula}</strong></div>}
+        <pre>{data.content.slice(0, 500)}{data.content.length > 500 ? '…' : ''}</pre>
+      </>}
+  </section>
+}
+
+function Notes({ result }: { result: DfigDecodeResult }) {
+  const t = useT()
+  const missing: string[] = []
+  const notes: string[] = []
+  for (const note of new Set(result.warnings ?? [])) {
+    const field = /^payload carries no "(conditions|processing|uncertainty)";/.exec(note)?.[1]
+    if (field) missing.push(t('dfigExtract.' + field))
+    else notes.push(note)
+  }
+  if (!missing.length && !notes.length) return null
+  return <details className="dfig-notes">
+    <summary>{t('dfigExtract.notes')}</summary>
+    {missing.length > 0 && <p>{t('dfigExtract.missing')} {missing.join(' · ')}</p>}
+    {notes.map(note => <p key={note}>{note}</p>)}
+  </details>
+}
+
 export function DfigExtractUI() {
   const { open, result, sourceName, close } = useDfigExtractStore()
   const t = useT()
   if (!open || !result) return null
-  const items: DfigItem[] = classifyDfig(result)
-  const p = result.payload
-  const notes = [...(result.errors ?? []).map((e) => `Error: ${e}`), ...(result.warnings ?? []).map((w) => `Note: ${w}`)]
-
-  const openItem = (item: DfigItem) => {
-    openDfigItem(item, sourceName)
+  const items = classifyDfig(result)
+  const caption = result.payload?.caption
+  const launch = (list: DfigItem[]) => {
+    list.forEach(item => openDfigItem(item, sourceName))
     close()
   }
-  const openAll = () => {
-    items.forEach((item) => openDfigItem(item, sourceName))
-    close()
-  }
-
   return createPortal(
     <div className="modal-overlay" onClick={close}>
-      <div className="modal-panel" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <FileSearch size={16} /> {t('dfigExtract.title')}
+      <div className="modal-panel dfig-panel" role="dialog" aria-modal="true" aria-labelledby="dfig-title" onClick={e => e.stopPropagation()}>
+        <div className="modal-title" id="dfig-title"><FileSearch size={17}/> {t('dfigExtract.title')}</div>
+        <div className="modal-sub" title={sourceName}>{sourceName}</div>
+        <div className="dfig-body scroll">
+          {typeof caption === 'string' && caption && caption !== sourceName && <strong>{caption}</strong>}
+          {!!result.errors?.length && <div role="alert">
+            <strong>{t('dfigExtract.errors')}</strong>
+            {result.errors.map((error, i) => <div key={i}>{error}</div>)}
+          </div>}
+          {!items.length && <div className="modal-empty">{t(result.payload ? 'dfigExtract.unsupported' : 'dfigExtract.empty')}</div>}
+          {items.map((item, i) => <div key={item.id}>
+            {item.panel && item.panel !== items[i-1]?.panel && <h4>{item.panel}{item.title && ' · ' + item.title}</h4>}
+            <Preview item={item} onOpen={items.length > 1 ? () => launch([item]) : undefined}/>
+          </div>)}
+          <Notes result={result}/>
         </div>
-        <div className="modal-sub">{sourceName} · {p?.figure_type ?? '—'}{p?.caption ? ` · ${p.caption}` : ''}</div>
-        {items.length === 0 ? (
-          <div className="modal-empty">{t('dfigExtract.empty')}</div>
-        ) : (
-          <div className="modal-list scroll" style={{ maxHeight: 260 }}>
-            {items.map((item) => (
-              <button key={item.id} className="canvas-pick" onClick={() => openItem(item)}>
-                <span className="canvas-pick-name">
-                  <strong>{item.label}</strong>
-                  <span style={{ opacity: 0.65, marginLeft: 8, fontSize: 11 }}>{item.detail}</span>
-                </span>
-                <span className="canvas-pick-add">Open →</span>
-              </button>
-            ))}
-          </div>
-        )}
-        {notes.length > 0 && (
-          <div style={{ maxHeight: 96, overflow: 'auto', fontSize: 11, color: 'var(--text-tertiary)', padding: '6px 10px', borderTop: '0.5px solid var(--border-tertiary)' }}>
-            {notes.map((n, i) => <div key={i}>{n}</div>)}
-          </div>
-        )}
         <div className="modal-actions canvas-export-actions">
-          <button className="primary" disabled={items.length === 0} onClick={openAll}>{t('dfigExtract.openAll')}</button>
+          <button className="primary" disabled={!items.length} onClick={() => launch(items)}>{t(items.length === 1 ? 'moleculer.open' : 'dfigExtract.openAll')}</button>
           <div className="fill" />
           <button onClick={close}><X size={13} style={{ verticalAlign: -2, marginRight: 4 }} />{t('common.cancel')}</button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </div>, document.body,
   )
 }

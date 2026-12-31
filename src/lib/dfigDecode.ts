@@ -5,6 +5,7 @@
  * "Open as…" action per logical piece — a figure may carry curves, a crystal
  * structure and experimental context at the same time.
  */
+import { canvasPanels, panelLabel } from './dfigPanels'
 import type { ProjectDoc } from '../types'
 import { useProjectStore } from '../store/projectStore'
 import { useDatasetStore } from '../store/datasetStore'
@@ -23,8 +24,8 @@ export type DfigItemKind = 'graph' | 'molecule' | 'sketch' | 'article'
 export interface DfigItem {
   id: string
   kind: DfigItemKind
-  label: string
-  detail: string
+  panel?: string
+  title?: string
   /** Serialised payload slice needed to open this item. */
   data: Record<string, any>
 }
@@ -38,12 +39,28 @@ const localId = (prefix: string): string => `${prefix}_${Date.now().toString(36)
 export function classifyDfig(result: DfigDecodeResult): DfigItem[] {
   const p = result.payload
   if (!p) return []
+  const items = classifyRecord(p)
+  const panels = p.panels && typeof p.panels === 'object'
+    ? Object.entries(p.panels).map(([key, child], i) => ({
+        label: Array.isArray(p.panels) ? panelLabel(i + 1) : key, child,
+      }))
+    : canvasPanels(p).map(({ child }, i) => ({ label: panelLabel(i + 1), child }))
+  for (const { label, child } of panels) {
+    if (!child || typeof child !== 'object') continue
+    for (const item of classifyRecord(child)) {
+      items.push({ ...item, id: label + ':' + item.id, panel: label, title: short((child as Record<string, unknown>).caption) })
+    }
+  }
+  return items
+}
+
+function classifyRecord(p: Record<string, any>): DfigItem[] {
   const items: DfigItem[] = []
   const caption = short(p.caption) || p.figure_type || 'Figure'
 
   // 1. Curves / points / spectrum → Graph
   const curves = Array.isArray(p.curves)
-    ? p.curves.filter((c: any) => Array.isArray(c?.x) && Array.isArray(c?.y) && c.x.length)
+    ? p.curves.filter((c: any) => Array.isArray(c?.x) && Array.isArray(c?.y) && c.x.length && c.y.length)
     : []
   const points = Array.isArray(p.points)
     ? p.points.filter((pt: any) => pt && Number.isFinite(num(pt.x)) && Number.isFinite(num(pt.y)))
@@ -52,11 +69,8 @@ export function classifyDfig(result: DfigDecodeResult): DfigItem[] {
     items.push({
       id: 'graph',
       kind: 'graph',
-      label: 'Graph',
-      detail: curves.length
-        ? `${curves.length} curve${curves.length === 1 ? '' : 's'} · ${curves.reduce((a: number, c: any) => a + c.x.length, 0)} points`
-        : `${points.length} point${points.length === 1 ? '' : 's'}`,
-      data: { curves, points, caption, axes: p.axes ?? {} },
+      data: { curves, points, caption, axes: p.axes ?? {}, chart: p.figure_type,
+        units: p.units, source: p.chemthistry },
     })
   }
 
@@ -68,18 +82,14 @@ export function classifyDfig(result: DfigDecodeResult): DfigItem[] {
     items.push({
       id: 'structure',
       kind: sketchFormats.includes(fmt) ? 'sketch' : 'molecule',
-      label: sketchFormats.includes(fmt) ? 'Structure sketch' : 'Molecular structure',
-      detail: `${fmt.toUpperCase()} · ${short(st.content, 40)}`,
-      data: { format: fmt, content: st.content },
+      data: { format: fmt, content: st.content, formula: p.formula },
     })
   }
   if (typeof p.smiles === 'string' && p.smiles.trim()) {
     items.push({
       id: 'smiles',
       kind: 'sketch',
-      label: 'SMILES',
-      detail: short(p.smiles, 60),
-      data: { format: 'smiles', content: p.smiles },
+      data: { format: 'smiles', content: p.smiles, formula: p.formula },
     })
   }
 
@@ -95,12 +105,27 @@ export function classifyDfig(result: DfigDecodeResult): DfigItem[] {
     items.push({
       id: 'context',
       kind: 'article',
-      label: 'Figure context',
-      detail: contextKeys.join(', '),
       data: { context, caption },
     })
   }
   return items
+}
+
+/** Prefer explicit axis metadata, then the corresponding source column. */
+export function graphAxis(item: DfigItem, axis: 'x' | 'y', index = 0) {
+  const { axes, curves, source, units } = item.data
+  const curve = curves[index]
+  const doc = source?.document
+  const columnId = axis === 'x' ? doc?.plotConfig?.xCol ?? doc?.binding?.xCol : curve?.yCol
+  const cols = source?.datasets?.[curve?.datasetId]?.columns
+  const col = columnId && Array.isArray(cols) ? cols.find(c => c?.id === columnId) : undefined
+  const meta = axes[axis]
+  const label = (typeof meta === 'string' ? meta : meta?.label) || col?.label || col?.name || (axis === 'y' && curve?.label)
+  const unit = meta?.unit || col?.unit || units?.[axis]
+  return {
+    label: typeof label === 'string' ? label : axis.toUpperCase(),
+    unit: typeof unit === 'string' ? unit : '',
+  }
 }
 
 /** Open one classified item as a first-party document. Returns the new doc. */
@@ -108,7 +133,7 @@ export function openDfigItem(item: DfigItem, sourceName: string): ProjectDoc | n
   const p = useProjectStore.getState()
   const w = useWorkspaceStore.getState()
   const ds = useDatasetStore.getState()
-  const base = sourceName.replace(/\.[^.]+$/, '').slice(0, 40) || 'Figure'
+  const base = (item.panel ? item.panel + ' - ' : '') + (sourceName.replace(/\.[^.]+$/, '').slice(0, 40) || 'Figure')
 
   if (item.kind === 'graph') {
     const curves = (item.data.curves as Array<{ x: number[]; y: number[]; label?: string }>) ?? []
@@ -129,18 +154,20 @@ export function openDfigItem(item: DfigItem, sourceName: string): ProjectDoc | n
     const xColId = localId('col')
     const yColIds = ys.map(() => localId('col'))
     const columns: any[] = [
-      { id: xColId, name: 'X', type: 'number', unit: '', label: '', values: xs },
+      { id: xColId, name: 'X', type: 'number', ...graphAxis(item, 'x'), values: xs },
       ...yColIds.map((cid, i) => ({
         id: cid,
         name: ys.length > 1 ? `Y${i + 1}` : 'Y',
         type: 'number',
-        unit: '',
-        label: curves[i]?.label || `Y${i + 1}`,
+        unit: graphAxis(item, 'y', i).unit,
+        label: curves[i]?.label || graphAxis(item, 'y', i).label,
         values: ys[i],
       })),
     ]
     useDatasetStore.setState({ datasets: { ...ds.datasets, [dsId]: { id: dsId, name: base, columns } as any } })
-    const doc = p.addGraphFromSheet(dsId, xColId, yColIds, 'line')
+    const chart = item.data.chart
+    const doc = p.addGraphFromSheet(dsId, xColId, yColIds,
+      chart === 'bar' || chart === 'scatter' || chart === 'step' || chart === 'area' || chart === 'scatter-line' ? chart : 'line')
     w.openDoc(doc)
     p.requestSelectDoc(doc.id)
     return doc

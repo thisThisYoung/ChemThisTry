@@ -5728,3 +5728,53 @@ body dialog[data-testid="info-modal-window"] > footer {
   border-radius: var(--radius-md);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
 }
+
+/* Embedded scientific data preview */
+.modal-panel.dfig-panel {
+  width: min(520px, 94vw);
+  max-height: 85vh;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+}
+.dfig-panel .modal-title, .dfig-heading, .dfig-pager, .dfig-heading button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dfig-panel .modal-sub {
+  flex: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-top: 4px;
+}
+.dfig-body {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 6px 14px 14px;
+  line-height: 1.5;
+}
+.dfig-body > * + * { margin-top: 10px; }
+.dfig-body h4 { margin: 14px 0 6px; color: var(--accent); }
+.dfig-body [role="alert"] { color: var(--danger, #be4444); }
+.dfig-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-md, 8px);
+}
+.dfig-heading { flex-wrap: wrap; }
+.dfig-heading span, .dfig-pager, .dfig-notes { color: var(--text-secondary); }
+.dfig-heading button { margin-left: auto; color: var(--accent); gap: 4px; }
+.dfig-card select { max-width: 100%; margin-top: 8px; }
+.dfig-table { overflow-x: auto; margin-top: 8px; border-radius: 5px; }
+.dfig-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dfig-table :is(th, td) { padding: 4px 10px; text-align: right; }
+.dfig-table tr + tr { border-top: 1px solid var(--border-tertiary); }
+.dfig-table :is(th, td):first-child { width: 2em; text-align: left; color: var(--text-secondary); }
+.dfig-table th { background: var(--bg-secondary); font-weight: 600; }
+.dfig-table td { white-space: nowrap; }
+.dfig-pager { justify-content: flex-end; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.dfig-pager button { display: flex; padding: 4px; }
+.dfig-body summary { cursor: pointer; padding: 4px 0; }
+.dfig-notes p { margin: 4px 0; }
+.dfig-body pre { white-space: pre-wrap; max-height: 10em; overflow: auto; background: var(--bg-secondary); padding: 8px; margin: 6px 0 0; }
